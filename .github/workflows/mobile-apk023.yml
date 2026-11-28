@@ -4,7 +4,7 @@ on:
     branches: [claude/project-thread-bpelzp]
     paths: [.github/workflows/mobile-apk023.yml]
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: dashfort-expo-023
   cancel-in-progress: false
@@ -165,3 +165,15 @@ jobs:
           retention-days: 7
           compression-level: 0
           include-hidden-files: false
+      - name: Publicar APK sin firmar en rama de traslado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/transfer"; rm -rf "$d"; mkdir -p "$d"
+          cp "$RUNNER_TEMP"/mobile-output/Dashfort-0.2.3-ARM64-unsigned.apk "$RUNNER_TEMP"/mobile-output/Dashfort-0.2.3-ARM64-unsigned.apk.sha256 "$RUNNER_TEMP"/mobile-output/provenance.json "$d"/
+          cd "$d"
+          git init -q -b apk-transfer-023
+          git config user.name "github-actions"; git config user.email "actions@users.noreply.github.com"
+          git add -A; git commit -qm "APK 0.2.3 sin firmar (traslado temporal)"
+          git -c http.extraheader="Authorization: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push -f "https://github.com/${GITHUB_REPOSITORY}.git" apk-transfer-023
