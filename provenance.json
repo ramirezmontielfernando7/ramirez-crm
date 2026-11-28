@@ -1,0 +1,12 @@
+{
+  "sourceSha": "a6678c222ac5b1eb8c07ea31ae02cad8c5dae3da",
+  "workflowCommit": "daaa7179aaa1880aa8878a7684cbc455d52d3e87",
+  "runId": "46170884668",
+  "version": "0.2.3",
+  "versionCode": 14,
+  "package": "com.demfort.dashfort.dev",
+  "abi": "arm64-v8a",
+  "unsigned": true,
+  "sha256": "f1f63c7083e6cfa8945d1a91be24457123ea26f0dbd61a1f566370a070dcdb12",
+  "bytes": 36483603
+}
