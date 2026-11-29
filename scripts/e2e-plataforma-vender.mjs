@@ -124,6 +124,9 @@ async function main() {
   await pAct.fill("#confirm-password", PASS);
   await pAct.getByRole("button", { name: "Guardar contraseña" }).click();
   ok("la Propietaria activa su cuenta", await visible(pAct.getByTestId("set-password-done")));
+  // Revisión primer cliente (2026-11-29): entra con un clic, sin reescribir correo y contraseña.
+  await pAct.getByTestId("set-password-enter").click();
+  ok("…y «Entrar» la lleva directo a su Bandeja", await pAct.waitForURL(/\/inbox/, { timeout: 30000 }).then(() => true, () => false), pAct.url());
   await pAct.close();
   ok("la Propietaria entra", (await B.entrar(OWNER.email, PASS)).status < 400);
   // Revisión primer cliente (2026-11-29): el agente general nace publicado pero

@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { signIn } from "@/lib/auth/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -19,6 +21,10 @@ export function SetPasswordForm({ token, kind }: { token: string; kind: "activar
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
+  const [entering, setEntering] = useState(false);
+  const [enterFailed, setEnterFailed] = useState(false);
+  const [loginEmail, setLoginEmail] = useState<string | null>(null);
+  const router = useRouter();
 
   useEffect(() => {
     void (async () => {
@@ -43,12 +49,28 @@ export function SetPasswordForm({ token, kind }: { token: string; kind: "activar
       body: JSON.stringify({ password }),
     });
     setSaving(false);
-    const json = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+    const json = (await res.json().catch(() => null)) as { email?: string | null; error?: { message?: string } } | null;
     if (!res.ok) {
       setError(json?.error?.message ?? "No se pudo guardar la contraseña.");
       return;
     }
+    setLoginEmail(json?.email ?? null);
     setDone(true);
+  }
+
+  // Revisión primer cliente (2026-11-29): entrar con un clic, sin volver a
+  // escribir correo y contraseña. Si algo falla, queda el enlace al login.
+  async function enter() {
+    if (!loginEmail) return;
+    setEntering(true);
+    const { error: err } = await signIn.email({ email: loginEmail, password });
+    if (err) {
+      setEntering(false);
+      setEnterFailed(true);
+      return;
+    }
+    router.push("/inbox");
+    router.refresh();
   }
 
   const title = kind === "activar" ? "Activa tu cuenta" : "Pon tu nueva contraseña";
@@ -66,9 +88,15 @@ export function SetPasswordForm({ token, kind }: { token: string; kind: "activar
         {done && (
           <div className="space-y-3" data-testid="set-password-done">
             <p className="text-sm">Listo: tu contraseña quedó guardada. Ya puedes entrar.</p>
-            <Link href="/login" className="block text-center text-sm font-semibold text-brand-text underline">
-              Iniciar sesión
-            </Link>
+            {loginEmail && !enterFailed ? (
+              <Button type="button" className="w-full" disabled={entering} onClick={() => void enter()} data-testid="set-password-enter">
+                {entering ? "Entrando…" : "Entrar"}
+              </Button>
+            ) : (
+              <Link href="/login" className="block text-center text-sm font-semibold text-brand-text underline">
+                Iniciar sesión
+              </Link>
+            )}
           </div>
         )}
         {info && !done && (

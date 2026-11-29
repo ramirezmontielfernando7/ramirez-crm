@@ -131,7 +131,7 @@ export async function inspectAccountLink(token: string, now = new Date()): Promi
   return { ok: true, purpose: row.purpose, name: row.name, emailMasked: maskEmail(row.email) };
 }
 
-type Consume = { ok: true; purpose: LinkPurpose } | { ok: false; reason: "invalid" | "used" | "expired" | "weak_password" };
+type Consume = { ok: true; purpose: LinkPurpose; email: string | null } | { ok: false; reason: "invalid" | "used" | "expired" | "weak_password" };
 
 /** Usa el enlace: fija la contraseña nueva y lo quema. */
 export async function consumeAccountLink(input: {
@@ -223,7 +223,9 @@ export async function consumeAccountLink(input: {
       log.error("no se pudo publicar el aviso del restablecimiento", { org: membership.organizationId, err });
     }
   }
-  return { ok: true, purpose: used.purpose };
+  // Quien acaba de poner la contraseña ya controla la cuenta: su correo
+  // completo solo sirve para que la pantalla le deje entrar con un clic.
+  return { ok: true, purpose: used.purpose, email: person?.email ?? null };
 }
 
 ;
