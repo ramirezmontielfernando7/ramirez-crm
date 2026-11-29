@@ -8,7 +8,7 @@ export type AiSwitchInput = {
   aiEnabled: boolean;
   /** 042: la pausa general (apagar desde aquí la usa). */
   orgPaused: boolean;
-  /** El agente general ya se publicó al menos una vez. */
+  /** El agente general está publicado y ya sabe algo del negocio (no nació en blanco). */
   agentReady: boolean;
   /** Nombre del agente general, para «Tu agente está listo (…)». */
   agentName: string;
@@ -47,7 +47,7 @@ export function aiSwitchState(input: AiSwitchInput): AiSwitchView {
     {
       key: "agent",
       done: input.agentReady,
-      label: input.agentReady ? `Tu agente está listo (${input.agentName})` : "Publicar tu agente",
+      label: input.agentReady ? `Tu agente está listo (${input.agentName})` : "Cuéntale de tu negocio a tu agente y publícalo",
       cta: "Ir a tu agente",
       href: input.agentHref,
     },
@@ -70,7 +70,7 @@ export function aiSwitchState(input: AiSwitchInput): AiSwitchView {
   }
   const hint =
     missing[0] === "agent"
-      ? "Se activa al publicar tu agente"
+      ? "Se activa cuando tu agente sepa de tu negocio"
       : missing[0] === "whatsapp"
         ? "Se activa al conectar WhatsApp"
         : missing[0] === "service"

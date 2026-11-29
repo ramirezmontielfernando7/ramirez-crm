@@ -126,6 +126,13 @@ async function main() {
   ok("la Propietaria activa su cuenta", await visible(pAct.getByTestId("set-password-done")));
   await pAct.close();
   ok("la Propietaria entra", (await B.entrar(OWNER.email, PASS)).status < 400);
+  // Revisión primer cliente (2026-11-29): el agente general nace publicado pero
+  // en blanco; el interruptor no debe decir «todo listo» hasta que sepa del negocio.
+  const ag0 = await B.call("GET", "/api/lab/agents");
+  ok("agente recién creado: todavía no sabe del negocio", ag0.status === 200 && ag0.json?.agentConfigured === false, JSON.stringify(ag0.json?.agentConfigured));
+  const ins = await B.call("PUT", "/api/agent/profile", { instructions: "Somos una clínica dental en Cancún; consulta 500 pesos." });
+  ok("le cuenta de su negocio", ins.status < 300, `status=${ins.status} ${JSON.stringify(ins.json)}`);
+  ok("…y ahora sí cuenta como listo", (await B.call("GET", "/api/lab/agents")).json?.agentConfigured === true);
 
   const lista = await A.call("GET", "/api/platform/organizations");
   const fila = lista.json?.organizations?.find((o) => o.id === orgId);

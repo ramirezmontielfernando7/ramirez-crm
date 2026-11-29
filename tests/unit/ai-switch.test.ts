@@ -41,7 +41,7 @@ describe("interruptor de la IA (auditoría UX 2026-11, paquete B)", () => {
   it("sin agente publicado: lo primero es publicarlo, con enlace a su editor", () => {
     const v = aiSwitchState({ ...base, agentReady: false, whatsappConnected: false });
     expect(v.missing).toEqual(["agent", "whatsapp"]);
-    expect(v.hint).toBe("Se activa al publicar tu agente");
+    expect(v.hint).toBe("Se activa cuando tu agente sepa de tu negocio");
     expect(v.checklist[0]?.href).toBe("/lab/agents/ag_1");
   });
 
