@@ -35,7 +35,7 @@ export function agoShort(iso: string | null | undefined, now: Date = new Date())
   if (!d) return "";
   if (daysAgo(d, now) <= 0) {
     const min = Math.max(0, Math.floor((now.getTime() - d.getTime()) / 60_000));
-    if (min < 1) return "hace un momento";
+    if (min < 1) return "ahora";
     if (min < 60) return `hace ${min} min`;
     return `hace ${Math.floor(min / 60)} h`;
   }

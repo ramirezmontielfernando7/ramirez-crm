@@ -144,6 +144,6 @@ describe("planes y funciones", () => {
     expect(planChangeDiff(planToggles("pro"), planToggles("esencial")).turnOff).toEqual(expect.arrayContaining(["lab"]));
   });
   it("el plan más parecido de un Personalizado", () => {
-    expect(nearestPlan({ ...planToggles("pro"), campaigns: true })).toEqual({ plan: "pro", diff: 1 });
+    expect(nearestPlan({ ...planToggles("pro"), instagram: true })).toEqual({ plan: "pro", diff: 1 });
   });
 });

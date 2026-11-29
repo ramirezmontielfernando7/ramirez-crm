@@ -70,7 +70,7 @@ describe("medidores de /platform", () => {
     const todo = Object.fromEntries(PLATFORM_MODULE_TOGGLES.map((k) => [k, true])) as Record<(typeof PLATFORM_MODULE_TOGGLES)[number], boolean>;
     const ultra = { ...todo, instagram: false, messenger: false };
     expect(planOfModules(ultra)).toBe("ultra");
-    expect(planOfModules({ ...ultra, campaigns: false, asistente: false })).toBe("pro");
+    expect(planOfModules({ ...ultra, asistente: false })).toBe("pro");
     const esencial = { ...todo, lab: false, agenda: false, atribucion: false, instagram: false, messenger: false, customNav: false, campaigns: false, asistente: false };
     expect(planOfModules(esencial)).toBe("esencial");
     const inicio = { ...esencial, agent: false, knowledge: false, results: false, trabajo: false };

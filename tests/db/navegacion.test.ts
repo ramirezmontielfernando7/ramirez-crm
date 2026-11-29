@@ -133,7 +133,7 @@ describe("módulos de la 0034", () => {
         expect(m).toMatchObject({ agent: true, lab: false, campaigns: false, agenda: false, asistente: false, knowledge: true, teamChat: true, trabajo: true, customNav: false });
         expect([...m.channels]).toEqual(["whatsapp"]);
       } else if (profile === "pro") {
-        expect(m).toMatchObject({ agent: true, lab: true, agenda: true, atribucion: true, campaigns: false, asistente: false, customNav: true });
+        expect(m).toMatchObject({ agent: true, lab: true, agenda: true, atribucion: true, campaigns: true, asistente: false, customNav: true });
         expect([...m.channels]).toEqual(["whatsapp"]);
       } else if (profile === "ultra") {
         expect(m).toMatchObject({ agent: true, lab: true, campaigns: true, asistente: true, agenda: true });

@@ -89,8 +89,8 @@ describe("registro de módulos", () => {
     // Esencial: + Tareas, Notas, Biblioteca, Resultados y UN agente (creador + prueba en vivo) sin Laboratorio.
     expect(esencial.modules).toMatchObject({ team_chat: true, trabajo: true, knowledge: true, results: true, agent: true, lab: false, asistente: false, campaigns: false });
     // Pro: + Estudio de IA completo, Agenda y CAPI; Instagram y Messenger fuera de la oferta.
-    expect(pro.modules).toMatchObject({ agent: true, lab: true, agenda: true, atribucion: true, instagram: false, messenger: false, campaigns: false, asistente: false });
-    // Ultra: + Campañas y el Asistente interno (el 13.º).
+    expect(pro.modules).toMatchObject({ agent: true, lab: true, agenda: true, atribucion: true, instagram: false, messenger: false, campaigns: true, asistente: false });
+    // Ultra: + el Asistente interno (el 13.º); Campañas ya viene desde Pro (2026-11-29).
     expect(ultra.modules).toMatchObject({ campaigns: true, asistente: true });
     expect(enc(ultra.modules)).toHaveLength(11);
   });

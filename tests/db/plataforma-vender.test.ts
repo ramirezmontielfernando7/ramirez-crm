@@ -138,16 +138,16 @@ describe("048 — cobro a mano, prueba gratis y controles de plataforma", () => 
   });
 
   it("módulos editables del plan: cambian la plantilla y el reflejo del plan guardado", async () => {
-    const pro = { ...FACTORY_PLAN_PROFILES.pro, campaigns: true };
+    const pro = { ...FACTORY_PLAN_PROFILES.pro, instagram: true };
     await changePlanModules("pro", pro, null, null);
     const profiles = await getPlanProfiles();
-    expect(profiles.pro.campaigns).toBe(true);
+    expect(profiles.pro.instagram).toBe(true);
     // Unos interruptores iguales al Pro editado se reconocen como Pro.
     expect(await syncPlanKey(B.id, pro)).toBe("pro");
     // Y los de fábrica ya no son Pro.
     expect(await syncPlanKey(B.id, FACTORY_PLAN_PROFILES.pro)).toBe("custom");
     await changePlanModules("pro", null, null, null);
-    expect((await getPlanProfiles()).pro.campaigns).toBe(FACTORY_PLAN_PROFILES.pro.campaigns);
+    expect((await getPlanProfiles()).pro.instagram).toBe(FACTORY_PLAN_PROFILES.pro.instagram);
   });
 
   it("prueba de 2 días: avisa que termina, sin frenar", async () => {

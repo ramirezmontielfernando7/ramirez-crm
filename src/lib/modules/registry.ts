@@ -354,8 +354,9 @@ export const CORE_MODULES: readonly ModuleKey[] = MODULES.filter((m) => m.core).
  * - Esencial: Bandeja (con chat de equipo), CRM Comercial (Tareas, Notas,
  *   Biblioteca) y Resultados. Sin IA.
  * - Pro: + Agente y Laboratorio, Agenda, Atribución (CAPI), Instagram,
- *   Messenger y menú personalizable.
- * - Ultra: + Campañas masivas y el Asistente interno del dueño (el 13.º).
+ *   Messenger, menú personalizable y Campañas masivas (desde 2026-11-29:
+ *   Ultra está en «Próximamente» y así se pueden vender).
+ * - Ultra: + el Asistente interno del dueño (el 13.º).
  *   «Varios agentes» es el Laboratorio (ya en Pro): hoy no hay un interruptor
  *   aparte que limite cuántos.
  */
@@ -384,8 +385,9 @@ const PRO = {
   agenda: true,
   atribucion: true,
   customNav: true,
+  campaigns: true,
 } as const;
-const ULTRA = { ...PRO, campaigns: true, asistente: true } as const;
+const ULTRA = { ...PRO, asistente: true } as const;
 
 export type ProfileModules = { readonly [K in keyof typeof INICIO]: boolean };
 

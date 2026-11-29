@@ -67,7 +67,7 @@ describe("040 — plan comercial guardado", () => {
 
   it("mover un interruptor a mano lo deja en «Personalizado»; volver a la plantilla, en su plan (y queda en la bitácora)", async () => {
     const id = await alta("pro");
-    await changeOrganizationModules(id, { campaigns: true }, ACTOR, null);
+    await changeOrganizationModules(id, { instagram: true }, ACTOR, null);
     expect(await planGuardado(id)).toBe("custom");
     const [ultimo] = await listPlatformAudit({ organizationId: id });
     expect(ultimo?.detail).toMatchObject({ plan: { de: "pro", a: "custom" } });
