@@ -133,6 +133,11 @@ async function main() {
   const ins = await B.call("PUT", "/api/agent/profile", { instructions: "Somos una clínica dental en Cancún; consulta 500 pesos." });
   ok("le cuenta de su negocio", ins.status < 300, `status=${ins.status} ${JSON.stringify(ins.json)}`);
   ok("…y ahora sí cuenta como listo", (await B.call("GET", "/api/lab/agents")).json?.agentConfigured === true);
+  // …y si pide un plan mejor, la plataforma se entera en sus Avisos (es una venta).
+  const pide = await B.call("POST", "/api/usage/plan-request", { plan: "pro", billing: "monthly" });
+  ok("la Propietaria pide el plan Pro", pide.status === 200, `status=${pide.status} ${JSON.stringify(pide.json)}`);
+  const aviso = await sql`select body from team_chat_message where organization_id = ${process.env.PLATFORM_ORG_ID} and body like ${`%«${NAME}» quiere el plan Pro%`}`;
+  ok("…y le llega a la plataforma en Avisos", aviso.length === 1, `${aviso.length} avisos`);
 
   const lista = await A.call("GET", "/api/platform/organizations");
   const fila = lista.json?.organizations?.find((o) => o.id === orgId);

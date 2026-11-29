@@ -1,0 +1,11 @@
+import { chromium } from "playwright";
+const BASE = "http://localhost:3000", OUT = "/tmp/claude-0/walk/shots";
+const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
+const c = await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { "x-forwarded-for": "10.9.0.9", origin: BASE } });
+await c.request.post(`${BASE}/api/auth/sign-in/email`, { data: { email: process.argv[2], password: "Cliente-12345" } });
+const p = await c.newPage();
+await p.goto(`${BASE}/inbox?uso=1`); await p.waitForTimeout(1500);
+await p.getByRole("button", { name: /Mejora tu plan/ }).click(); await p.waitForTimeout(1500);
+await p.screenshot({ path: `${OUT}/50-mejora.png` });
+console.log(await p.locator("[role=dialog]").last().innerText());
+await browser.close();
