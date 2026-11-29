@@ -181,6 +181,6 @@ export const DEFAULT_KB_TOTAL_BYTES = 1024 ** 3;
 export const LIMIT_MESSAGES = {
   storage:
     "Tu organización llegó a su tope de almacenamiento: este archivo no se puede subir. Borra archivos que ya no uses o pide más espacio al administrador.",
-  members: "Tu organización llegó a su tope de personas. Pide al administrador que lo amplíe.",
+  members: "Llegaste al tope de personas de tu plan. Para sumar más, abre «Uso y plan» y elige «Mejora tu plan».",
   modules: "Esta organización llegó a su tope de módulos activos: apaga otro antes de encender este.",
 } as const;

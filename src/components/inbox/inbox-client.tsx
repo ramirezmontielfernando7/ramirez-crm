@@ -38,6 +38,7 @@ import { useAssignees } from "@/components/assignment/use-assignees";
 import { useViewer } from "@/components/viewer-context";
 import { useOnboarding } from "@/components/onboarding/use-onboarding";
 import { OnboardingCard } from "@/components/onboarding/onboarding-card";
+import { OnboardingStrip } from "@/components/onboarding/onboarding-strip";
 import { WhatsAppMissingBanner } from "@/components/onboarding/whatsapp-banner";
 import { showOnboarding } from "@/lib/onboarding";
 
@@ -800,6 +801,7 @@ export function InboxClient({
           onPatchRow={patchRow}
           onRemoved={onRemoved}
           directDefaultMode={direct && !direct.metaless ? direct.defaultMode : null}
+          topNotice={onboarding && showOnboarding(onboarding) ? <OnboardingStrip state={onboarding} /> : null}
         />
       </section>
 

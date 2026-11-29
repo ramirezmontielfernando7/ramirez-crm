@@ -262,6 +262,7 @@ export const ConversationList = memo(function ConversationList({
   onSeeded,
   onPatchRow,
   onRemoved,
+  topNotice,
 }: {
   /** La lista no pudo cargar: se dice y se ofrece reintentar. */
   loadError?: boolean;
@@ -289,6 +290,8 @@ export const ConversationList = memo(function ConversationList({
   onRemoved: (id: string, kind: "archive" | "restore" | "delete") => void;
   /** Conexión directa (PR 5): el modo por defecto de la organización; null = sin el complemento. */
   directDefaultMode?: ConnectionMode | null;
+  /** Una franja bajo el encabezado (p. ej. «Primeros pasos» en el celular). */
+  topNotice?: ReactNode;
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<InboxFilter>("all");
@@ -733,6 +736,7 @@ export const ConversationList = memo(function ConversationList({
         </p>
       )}
 
+      {topNotice}
       <DemoStrip onRemoved={onSeeded} />
 
       <Collapse open={selecting}>

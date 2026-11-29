@@ -182,6 +182,13 @@ async function main() {
   const ancho = await pm.evaluate(() => document.documentElement.scrollWidth);
   ok("en el teléfono no hay scroll de lado", ancho <= 390, `scrollWidth=${ancho}`);
   await shot(pm, "5-telefono-tu-avance");
+  // Revisión primer cliente (2026-11-29): en el celular la Bandeja dice en qué paso va.
+  await pm.goto(`${BASE}/inbox`, { timeout: 180000 });
+  const franja = pm.locator("[data-onboarding-strip]");
+  ok("en el celular la Bandeja muestra «Primeros pasos»", await franja.waitFor({ timeout: 60000 }).then(() => true, () => false));
+  ok("…con el paso que sigue y su botón", /Primeros pasos/i.test(await franja.innerText().catch(() => "")) && (await franja.getByRole("link").count()) === 1);
+  await shot(pm, "6-telefono-bandeja-franja");
+  ok("en la computadora la franja no aparece (ahí está la tarjeta)", (await p.goto(`${BASE}/inbox`), await p.waitForTimeout(1500), !(await p.locator("[data-onboarding-strip]").isVisible())));
 }
 
 try {
