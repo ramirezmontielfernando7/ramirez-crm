@@ -766,9 +766,10 @@ function LeadCard({
         </div>
       )}
       <div className="mt-2 flex items-center gap-2 text-[11.5px] text-muted-foreground">
-        <span className="flex min-w-0 items-center gap-1 truncate">
+        {/* Revisión primer cliente (2026-11-29): la hora no se corta («hace un …»). */}
+        <span className="flex shrink-0 items-center gap-1 whitespace-nowrap">
           <Clock className="h-3 w-3 shrink-0" strokeWidth={1.8} />
-          <span className="truncate">
+          <span>
             {lead.lastActivityAt ? agoShort(lead.lastActivityAt) : "Sin actividad"}
           </span>
         </span>

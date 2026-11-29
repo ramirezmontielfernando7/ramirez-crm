@@ -33,8 +33,9 @@ describe("plan guardado", () => {
   });
 
   it("mover uno solo a mano → `custom`", () => {
+    // Desde Esencial: Pro y Ultra ya solo difieren en el Asistente (Campañas pasó a Pro).
     for (const k of PLATFORM_MODULE_TOGGLES) {
-      const t = { ...planToggles("pro"), [k]: !planToggles("pro")[k] };
+      const t = { ...planToggles("esencial"), [k]: !planToggles("esencial")[k] };
       expect(planKeyOfModules(t)).toBe("custom");
     }
   });

@@ -7,7 +7,7 @@ describe("agoShort", () => {
   it("hoy en minutos y horas", () => {
     expect(agoShort(new Date(2026, 10, 9, 14, 58).toISOString(), now)).toBe("hace 2 min");
     expect(agoShort(new Date(2026, 10, 9, 12, 0).toISOString(), now)).toBe("hace 3 h");
-    expect(agoShort(new Date(2026, 10, 9, 14, 59, 50).toISOString(), now)).toBe("hace un momento");
+    expect(agoShort(new Date(2026, 10, 9, 14, 59, 50).toISOString(), now)).toBe("ahora");
   });
   it("ayer, día de la semana y fecha", () => {
     expect(agoShort(new Date(2026, 10, 8, 23, 0).toISOString(), now)).toBe("Ayer");

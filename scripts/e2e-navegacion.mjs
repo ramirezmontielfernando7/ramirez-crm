@@ -134,8 +134,8 @@ async function main() {
   const P = await alta(A, `Negocio Pro ${RUN}`, OWNER_P, "pro");
   const [modP] = await sql`select * from organization_module where organization_id = ${P.orgId}`;
   ok(
-    "Pro: IA, Agenda y Atribución sin Campañas ni Asistente",
-    modP && modP.agent && modP.lab && modP.agenda && modP.atribucion && !modP.campaigns && !modP.asistente,
+    "Pro: IA, Agenda, Atribución y Campañas, sin Asistente",
+    modP && modP.agent && modP.lab && modP.agenda && modP.atribucion && modP.campaigns && !modP.asistente,
     JSON.stringify(modP)
   );
   const OWNER_M = { email: `duena.basico.${RUN}@navegacion.test`, name: `Dueña Básico ${RUN}` };
