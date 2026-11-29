@@ -3,7 +3,7 @@ import { parseBody, withAuth } from "@/lib/api";
 import { isAiConfigured } from "@/lib/env";
 import { withAgentErrors } from "@/server/agents/http";
 import { createAgent, getOrgAiEnabled, getOrgPause, listAgents, maxAgentsFor } from "@/server/agents/store";
-import { orgWhatsAppConnected } from "@/server/onboarding";
+import { orgAgentConfigured, orgWhatsAppConnected } from "@/server/onboarding";
 import { moduleOff } from "@/server/modules";
 
 export const dynamic = "force-dynamic";
@@ -12,12 +12,13 @@ export const dynamic = "force-dynamic";
 export const GET = withAuth(async (session) => {
   const off = await moduleOff(session.organizationId, "agent");
   if (off) return off;
-  const [agents, pause, maxAgents, aiEnabled, whatsappConnected] = await Promise.all([
+  const [agents, pause, maxAgents, aiEnabled, whatsappConnected, agentConfigured] = await Promise.all([
     listAgents(session.organizationId),
     getOrgPause(session.organizationId),
     maxAgentsFor(session.organizationId),
     getOrgAiEnabled(session.organizationId),
     orgWhatsAppConnected(session.organizationId),
+    orgAgentConfigured(session.organizationId),
   ]);
   // Auditoría UX 2026-11 (B): el interruptor global y lo que falta para encenderlo.
   return Response.json({
@@ -27,6 +28,7 @@ export const GET = withAuth(async (session) => {
     orgPaused: pause.paused,
     aiEnabled,
     whatsappConnected,
+    agentConfigured,
   });
 }, { permission: "agent.manage" });
 

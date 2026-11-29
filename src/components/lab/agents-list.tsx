@@ -34,6 +34,8 @@ type Listing = {
   /** Auditoría UX 2026-11 (B): el interruptor global y si hay WhatsApp. */
   aiEnabled: boolean;
   whatsappConnected: boolean;
+  /** El agente general ya sabe algo del negocio (no nació en blanco). */
+  agentConfigured: boolean;
 };
 
 /**
@@ -225,7 +227,7 @@ export function AgentsList() {
         input={{
           aiEnabled: data.aiEnabled,
           orgPaused: data.orgPaused,
-          agentReady: !!general && general.status !== "draft",
+          agentReady: !!general && general.status !== "draft" && data.agentConfigured,
           agentName: general?.internalName ?? "Agente principal",
           agentHref: general ? `/lab/agents/${general.id}` : null,
           whatsappConnected: data.whatsappConnected,

@@ -42,6 +42,30 @@ export async function orgWhatsAppConnected(organizationId: string): Promise<bool
   return conn?.status === "connected";
 }
 
+type ProfileFacts = { name: string | null; instructions: string | null; tone: string | null; greeting: string | null } | undefined;
+
+/**
+ * ¿Ya le contaron al agente de qué va el negocio? (instrucciones, tono,
+ * saludo o conocimiento propio). El agente general nace «publicado» pero en
+ * blanco: sin esto, encender la IA dejaría a un agente que no sabe nada
+ * contestando a los clientes. Con la demo cargada, su conocimiento no cuenta.
+ */
+function isAgentConfigured(profile: ProfileFacts, kbCount: number, demo: boolean): boolean {
+  if (profile?.name === DEMO_AGENT_NAME) return false;
+  return (!demo && kbCount > 0) || !!profile?.instructions || !!profile?.tone || !!profile?.greeting;
+}
+
+/** Lo mismo que el paso «Cuéntale de tu negocio» de Primeros pasos, para el interruptor de la IA. */
+export async function orgAgentConfigured(organizationId: string): Promise<boolean> {
+  const db = getDb();
+  const [profileRows, kbRows, demo] = await Promise.all([
+    db.select().from(schema.agentProfile).where(scoped(schema.agentProfile.organizationId, organizationId)).limit(1),
+    db.select({ n: count() }).from(schema.kbEntry).where(scoped(schema.kbEntry.organizationId, organizationId)),
+    hasDemo(getDb(), organizationId),
+  ]);
+  return isAgentConfigured(profileRows[0], kbRows[0]?.n ?? 0, demo);
+}
+
 export async function getOnboarding(session: SessionContext): Promise<OnboardingState> {
   const org = session.organizationId;
   const db = getDb();
@@ -69,10 +93,7 @@ export async function getOnboarding(session: SessionContext): Promise<Onboarding
   ]);
   const extras = await getExtras(org, modules.conectorIa);
   const profile = profileRows[0];
-  const demoAgent = profile?.name === DEMO_AGENT_NAME;
-  // Con la demo cargada, su conocimiento no cuenta como «ya le contaste de tu negocio».
-  const agentConfigured =
-    !demoAgent && ((!demo && (kbRows[0]?.n ?? 0) > 0) || !!profile?.instructions || !!profile?.tone || !!profile?.greeting);
+  const agentConfigured = isAgentConfigured(profile, kbRows[0]?.n ?? 0, demo);
   const done: Record<OnboardingStepKey, boolean> = {
     account: true,
     whatsapp: whatsappConnected,

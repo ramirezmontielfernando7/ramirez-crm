@@ -124,8 +124,23 @@ async function main() {
   await pAct.fill("#confirm-password", PASS);
   await pAct.getByRole("button", { name: "Guardar contraseña" }).click();
   ok("la Propietaria activa su cuenta", await visible(pAct.getByTestId("set-password-done")));
+  // Revisión primer cliente (2026-11-29): entra con un clic, sin reescribir correo y contraseña.
+  await pAct.getByTestId("set-password-enter").click();
+  ok("…y «Entrar» la lleva directo a su Bandeja", await pAct.waitForURL(/\/inbox/, { timeout: 30000 }).then(() => true, () => false), pAct.url());
   await pAct.close();
   ok("la Propietaria entra", (await B.entrar(OWNER.email, PASS)).status < 400);
+  // Revisión primer cliente (2026-11-29): el agente general nace publicado pero
+  // en blanco; el interruptor no debe decir «todo listo» hasta que sepa del negocio.
+  const ag0 = await B.call("GET", "/api/lab/agents");
+  ok("agente recién creado: todavía no sabe del negocio", ag0.status === 200 && ag0.json?.agentConfigured === false, JSON.stringify(ag0.json?.agentConfigured));
+  const ins = await B.call("PUT", "/api/agent/profile", { instructions: "Somos una clínica dental en Cancún; consulta 500 pesos." });
+  ok("le cuenta de su negocio", ins.status < 300, `status=${ins.status} ${JSON.stringify(ins.json)}`);
+  ok("…y ahora sí cuenta como listo", (await B.call("GET", "/api/lab/agents")).json?.agentConfigured === true);
+  // …y si pide un plan mejor, la plataforma se entera en sus Avisos (es una venta).
+  const pide = await B.call("POST", "/api/usage/plan-request", { plan: "pro", billing: "monthly" });
+  ok("la Propietaria pide el plan Pro", pide.status === 200, `status=${pide.status} ${JSON.stringify(pide.json)}`);
+  const aviso = await sql`select body from team_chat_message where organization_id = ${process.env.PLATFORM_ORG_ID} and body like ${`%«${NAME}» quiere el plan Pro%`}`;
+  ok("…y le llega a la plataforma en Avisos", aviso.length === 1, `${aviso.length} avisos`);
 
   const lista = await A.call("GET", "/api/platform/organizations");
   const fila = lista.json?.organizations?.find((o) => o.id === orgId);

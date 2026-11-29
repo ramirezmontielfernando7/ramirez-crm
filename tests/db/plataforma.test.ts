@@ -94,7 +94,7 @@ describe("alta de organizaciones", () => {
     creadas.push(r.organizationId);
     const token = r.activationUrl.split("/").pop()!;
     expect(await consumeAccountLink({ token, password: "corta", ip: "1.1.1.1", userAgent: "ua" })).toEqual({ ok: false, reason: "weak_password" });
-    expect(await consumeAccountLink({ token, password: "una-contraseña-larga", ip: "1.1.1.1", userAgent: "ua-prueba" })).toEqual({ ok: true, purpose: "activate" });
+    expect(await consumeAccountLink({ token, password: "una-contraseña-larga", ip: "1.1.1.1", userAgent: "ua-prueba" })).toMatchObject({ ok: true, purpose: "activate", email: expect.any(String) });
     // Segundo uso: nada.
     expect(await consumeAccountLink({ token, password: "otra-contraseña-larga", ip: "1.1.1.1", userAgent: "ua" })).toMatchObject({ ok: false });
     const [fila] = await getSystemDb()
@@ -269,7 +269,7 @@ describe("reautenticación del administrador y enlace de restablecimiento", () =
     const otro = await createAccountLink(persona.id, "reset", admin.userId);
     expect(await inspectAccountLink(link.url.split("/").pop()!)).toMatchObject({ ok: false, reason: "expired" });
     const r = await consumeAccountLink({ token: otro.url.split("/").pop()!, password: "nueva-de-la-persona", ip: "8.8.8.8", userAgent: "ua" });
-    expect(r).toEqual({ ok: true, purpose: "reset" });
+    expect(r).toMatchObject({ ok: true, purpose: "reset", email: expect.any(String) });
     expect(await db.select().from(schema.session).where(eq(schema.session.userId, persona.id))).toHaveLength(0);
     const avisos = await db
       .select({ body: schema.teamChatMessage.body, author: schema.teamChatMessage.authorUserId })

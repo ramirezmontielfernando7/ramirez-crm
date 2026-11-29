@@ -49,5 +49,5 @@ export async function POST(req: Request, { params }: Params) {
     }
     return apiError(410, result.reason, REASON[result.reason] ?? "El enlace no es válido.");
   }
-  return Response.json({ ok: true, purpose: result.purpose });
+  return Response.json({ ok: true, purpose: result.purpose, email: result.email });
 }
