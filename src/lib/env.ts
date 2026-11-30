@@ -118,6 +118,17 @@ const envSchema = z.object({
   // Prefijos de los modelos e5 («query: » / «passage: »). auto = si el nombre
   // del modelo es e5; e5 = siempre; none = nunca.
   EMBEDDINGS_PREFIX_MODE: z.enum(["auto", "e5", "none"]).default("auto").catch("auto"),
+  // Notas de voz: servicio de transcripción OpenAI-compatible
+  // (POST {base}/v1/audio/transcriptions). Opcional: sin él el agente sabe que
+  // llegó un audio y pide que lo escriban. Ej. contenedor local con Whisper
+  // (speaches): http://vocero-voz:8000 (docs/notas-de-voz.md). No se valida
+  // como URL aquí: src/lib/ai/transcription.ts lo trata como «sin servicio».
+  TRANSCRIBE_BASE_URL: z.string().optional(),
+  TRANSCRIBE_MODEL: z.string().default("deepdml/faster-whisper-large-v3-turbo-ct2"),
+  // Solo con un proveedor de pago (Groq, OpenAI); el contenedor local no la usa.
+  TRANSCRIBE_API_TOKEN: z.string().optional(),
+  // Idioma por defecto de las notas de voz (ISO-639-1). Vacío = que lo detecte.
+  TRANSCRIBE_LANGUAGE: z.string().default("es"),
   // 035: límites por organización (valores por defecto; cada organización puede
   // tener los suyos en kb_document_limit — scripts/kb-limits.mjs).
   KB_DOCS_MAX_FILE_MB: z.coerce.number().positive().max(50).default(20).catch(20),

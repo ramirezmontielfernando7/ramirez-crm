@@ -1,4 +1,4 @@
-import type { ChatMessage, LlmUsage } from "@/lib/ai";
+import type { ChatImage, ChatMessage, LlmUsage } from "@/lib/ai";
 
 /**
  * Formato «Messages» de Anthropic para Claude en Amazon Bedrock. Claude 5.5 en
@@ -22,7 +22,8 @@ export function messagesUrl(baseUrl: string): string {
   return `${baseUrl.replace(/\/+$/, "")}/anthropic/v1/messages`;
 }
 
-type Turn = { role: "user" | "assistant"; content: string; cache?: boolean };
+type Turn = { role: "user" | "assistant"; content: string; cache?: boolean; images?: ChatImage[] };
+type ImageBlock = { type: "image"; source: { type: "base64"; media_type: string; data: string } };
 type CacheControl = { type: "ephemeral"; ttl?: "1h" };
 type TextBlock = { type: "text"; text: string; cache_control?: CacheControl };
 /** Duración de la caché de prompts: 5 minutos (por defecto) o 1 hora (escribir cuesta más). */
@@ -56,10 +57,12 @@ export function toMessagesBody(model: string, messages: ChatMessage[], effort: "
   for (const m of messages) {
     if (m.role === "system") continue;
     const prev = turns[turns.length - 1];
+    const images = m.role === "user" && m.images?.length ? m.images : undefined;
     if (prev && prev.role === m.role) {
       prev.content += `\n\n${m.content}`;
       if (m.cache) prev.cache = true;
-    } else turns.push({ role: m.role, content: m.content, ...(m.cache ? { cache: true } : {}) });
+      if (images) prev.images = [...(prev.images ?? []), ...images];
+    } else turns.push({ role: m.role, content: m.content, ...(m.cache ? { cache: true } : {}), ...(images ? { images } : {}) });
   }
   if (turns[0]?.role !== "user") turns.unshift({ role: "user", content: "(inicio de la conversación)" });
   if (turns[turns.length - 1]?.role === "assistant") turns.push({ role: "user", content: "(continúa)" });
@@ -69,11 +72,15 @@ export function toMessagesBody(model: string, messages: ChatMessage[], effort: "
     model,
     max_tokens: MAX_TOKENS,
     ...(system.length > 0 ? { system } : {}),
-    messages: turns.map((t, i) =>
-      i === lastCached
-        ? { role: t.role, content: [{ type: "text" as const, text: t.content, cache_control: EPHEMERAL }] }
-        : { role: t.role, content: t.content }
-    ),
+    messages: turns.map((t, i) => {
+      // Las fotos van antes del texto del turno (así lo recomienda Anthropic).
+      const pics: ImageBlock[] = (t.images ?? []).map((img) => ({
+        type: "image",
+        source: { type: "base64", media_type: img.mediaType, data: img.dataBase64 },
+      }));
+      if (i === lastCached) return { role: t.role, content: [...pics, { type: "text" as const, text: t.content, cache_control: EPHEMERAL }] };
+      return pics.length ? { role: t.role, content: [...pics, { type: "text" as const, text: t.content }] } : { role: t.role, content: t.content };
+    }),
     output_config: { effort },
   };
 }

@@ -43,6 +43,7 @@ externas: el trabajo en segundo plano (agente, Laboratorio) es in-process.
 | Qué agente atiende cada etapa del pipeline | `src/server/agents/assignments.ts` |
 | El conocimiento | `src/server/agents/kb.ts` |
 | Los documentos que consulta el agente | `src/server/kb-docs/` |
+| Que la IA vea fotos y entienda notas de voz | `src/server/media-understanding/` |
 | La vista previa del editor de agentes | `src/server/agents/preview.ts` |
 | Las pantallas del Laboratorio | `src/app/(app)/lab/` |
 | Los clientes simulados del Estudio de IA | `src/server/lab/simulated.ts` |

@@ -89,6 +89,8 @@ export type MessageMediaDto = {
   fileSize: number | null;
   caption: string | null;
   fetchStatus: "available" | "pending" | "failed";
+  /** Nota de voz: su texto, cuando ya se transcribió. */
+  transcript?: string | null;
   /** location {latitude, longitude, name?, address?} / contacts (subset). */
   payload: unknown;
 };

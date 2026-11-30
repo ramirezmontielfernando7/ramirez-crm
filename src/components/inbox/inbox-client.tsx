@@ -578,6 +578,9 @@ export function InboxClient({
     onMessageReaction: ({ conversationId }) => {
       if (selectedIdRef.current === conversationId) void refetchMessages(conversationId);
     },
+    onMessageUpdated: ({ conversationId }) => {
+      if (selectedIdRef.current === conversationId) void refetchMessages(conversationId);
+    },
     onMessageStatus: ({ conversationId, messageId, status, error }) => {
       if (selectedIdRef.current !== conversationId) return;
       setMessages((prev) =>

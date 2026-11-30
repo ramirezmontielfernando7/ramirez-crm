@@ -198,7 +198,14 @@ function MediaBlock({ media }: { media: MessageMediaDto }) {
   }
   if (media.kind === "audio") {
     return (
-      <audio controls preload="metadata" src={src} className="max-w-full" />
+      <div className="flex max-w-full flex-col gap-1.5">
+        <audio controls preload="metadata" src={src} className="max-w-full" />
+        {media.transcript ? (
+          <p className="text-[13px] italic leading-snug text-muted-foreground" title="Texto de la nota de voz">
+            «{media.transcript}»
+          </p>
+        ) : null}
+      </div>
     );
   }
   // document

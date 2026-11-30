@@ -400,6 +400,18 @@ jobs:
           for i in $(seq 1 120); do curl -sf localhost:3000/api/health >/dev/null && break; sleep 1; done
           node --env-file=.env scripts/e2e-documentos.mjs
           kill -- -"$(cat app.pid)"; sleep 2
+      # Notas de voz y fotos: transcripción ENCENDIDA con su mock (las demás
+      # filas corren sin TRANSCRIBE_BASE_URL: el conector apagado y encendido).
+      - name: e2e de notas de voz y fotos
+        if: ${{ matrix.shard.rag }}
+        run: |
+          set -a; . ./.env; set +a
+          export TRANSCRIBE_BASE_URL=http://localhost:3000/api/dev/ai-mock
+          setsid node_modules/.bin/next start -p 3000 > app4.log 2>&1 &
+          echo $! > app.pid
+          for i in $(seq 1 120); do curl -sf localhost:3000/api/health >/dev/null && break; sleep 1; done
+          node --env-file=.env scripts/e2e-voz-y-fotos.mjs
+          kill -- -"$(cat app.pid)"; sleep 2
       # Operación 1 (spec 043): APAGADO LIMPIO con el server.js standalone y
       # un SIGTERM de verdad a mitad de una campaña. Arranca y apaga la app él
       # mismo (dos veces), así que va solo.

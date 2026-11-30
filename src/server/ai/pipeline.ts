@@ -1,12 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { isOrgActive } from "@/server/platform-admin/org-status";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { moveLeadToStage as moveLeadThroughHistory } from "@/server/leads/stage-history";
 import { getEnv, isAiConfigured } from "@/lib/env";
-import type { ChatMessage } from "@/lib/ai";
+import type { ChatImage, ChatMessage } from "@/lib/ai";
+import { describeInboundMedia, ensureTranscript, imageForModel, transcriptOf } from "@/server/media-understanding";
 import { chatJsonForOrg } from "@/server/ai-quota/llm";
 import { publish } from "@/server/events/bus";
 import { logActivity, logActivitySafe } from "@/server/activity/log";
@@ -132,7 +133,8 @@ type DecideInput = {
   kb: KbItem[];
   stages: Stage[];
   agenda: boolean;
-  history: { role: "user" | "assistant"; content: string }[];
+  /** `images`: fotos del cliente que el modelo ve en ese turno (si sabe ver). */
+  history: { role: "user" | "assistant"; content: string; images?: ChatImage[] }[];
   /** System al FINAL (el mapa de huecos de la agenda), si lo hay. */
   tail?: string | null;
   /**
@@ -277,7 +279,10 @@ async function loadTurnContext(conversationId: string, opts: TurnOptions): Promi
     return { kind: "paused_handoff", conversation };
   }
 
-  if (lastInbound.text && matchesHandoffIntent(lastInbound.text)) {
+  // Fotos y notas de voz: el agente las «ve» y «escucha» (antes se perdían).
+  const { turns: turnHistory, transcripts } = await buildTurnHistory(organizationId, history);
+  const lastInboundSaid = lastInbound.text ?? transcripts.get(lastInbound.id) ?? null;
+  if (lastInboundSaid && matchesHandoffIntent(lastInboundSaid)) {
     return { kind: "backup_handoff", conversation };
   }
   const kb = agent.kb ?? (await kbForConfig(organizationId, { id: agent.agentId, isGeneral: agent.isGeneral }, agent.config));
@@ -316,12 +321,6 @@ async function loadTurnContext(conversationId: string, opts: TurnOptions): Promi
   const hoyAgenda = agenda ? await lineaDeHoy(organizationId) : null;
   const colaAgenda = [hoyAgenda, mapaDeHuecos].filter(Boolean).join("\n\n") || null;
 
-  const turnHistory = history
-    .filter((m) => m.text)
-    .map((m) => ({
-      role: m.direction === "in" ? ("user" as const) : ("assistant" as const),
-      content: m.text!,
-    }));
   // 035 — Los documentos del negocio que vienen al caso (nada si no hay).
   // 037: solo de las fuentes del agente que responde (general, de etapa o el
   // del Laboratorio, con su config congelada en el snapshot).
@@ -693,4 +692,73 @@ async function appendLeadNote(
     source: "bot",
     detail: { text: note },
   });
+}
+
+/** Cuántas fotos y notas de voz (las más recientes) se procesan por turno. */
+export const MEDIA_PER_TURN = 3;
+
+type HistoryRow = typeof schema.message.$inferSelect;
+
+/**
+ * El historial como lo lee el modelo. Lo que el cliente mandó con adjunto ya
+ * no se pierde: las notas de voz van transcritas, las fotos van como imagen
+ * (las 3 más recientes) y lo demás con un aviso de qué fue. Los salientes sin
+ * texto se siguen omitiendo. Nunca lanza: lo que no se pudo, queda en aviso.
+ */
+export async function buildTurnHistory(
+  organizationId: string,
+  history: HistoryRow[]
+): Promise<{ turns: DecideInput["history"]; transcripts: Map<string, string> }> {
+  const withMedia = history.filter((m) => m.direction === "in" && m.mediaAssetId);
+  const assets = withMedia.length
+    ? await getDb()
+        .select()
+        .from(schema.mediaAsset)
+        .where(scoped(schema.mediaAsset.organizationId, organizationId, inArray(schema.mediaAsset.id, withMedia.map((m) => m.mediaAssetId!))))
+    : [];
+  const byId = new Map(assets.map((a) => [a.id, a]));
+  const recent = (kind: string) =>
+    withMedia.filter((m) => byId.get(m.mediaAssetId!)?.kind === kind).slice(-MEDIA_PER_TURN);
+
+  const transcripts = new Map<string, string>();
+  const images = new Map<string, ChatImage>();
+  await Promise.all([
+    ...recent("audio").map(async (m) => {
+      const asset = byId.get(m.mediaAssetId!)!;
+      const text = transcriptOf(asset) ?? (await ensureTranscript(organizationId, asset.id));
+      if (text !== null) transcripts.set(m.id, text);
+    }),
+    ...recent("image").map(async (m) => {
+      const img = await imageForModel(organizationId, m.mediaAssetId!);
+      if (img) images.set(m.id, img);
+    }),
+  ]);
+  // Audios viejos (fuera de los 3 recientes) con texto ya guardado también cuentan.
+  for (const m of withMedia) {
+    const t = transcriptOf(byId.get(m.mediaAssetId!));
+    if (t !== null && !transcripts.has(m.id)) transcripts.set(m.id, t);
+  }
+
+  const turns: DecideInput["history"] = [];
+  for (const m of history) {
+    const asset = m.direction === "in" && m.mediaAssetId ? byId.get(m.mediaAssetId) : undefined;
+    if (asset) {
+      const image = images.get(m.id);
+      turns.push({
+        role: "user",
+        content: describeInboundMedia({
+          kind: asset.kind,
+          caption: asset.caption,
+          fileName: asset.fileName,
+          text: m.text,
+          transcript: transcripts.has(m.id) ? transcripts.get(m.id)! : null,
+          imageAttached: !!image,
+        }),
+        ...(image ? { images: [image] } : {}),
+      });
+    } else if (m.text) {
+      turns.push({ role: m.direction === "in" ? "user" : "assistant", content: m.text });
+    }
+  }
+  return { turns, transcripts };
 }

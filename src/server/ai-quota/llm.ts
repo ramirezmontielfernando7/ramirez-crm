@@ -155,9 +155,14 @@ export async function chatJsonForOrg<T>(
   return result;
 }
 
-/** Cota conservadora para tres intentos: UTF-8 + encuadre + salida máxima. */
+/**
+ * Cota conservadora para tres intentos: UTF-8 + encuadre + salida máxima.
+ * Una foto cuesta como mucho ~1,600 tokens al modelo (Claude la reescala),
+ * no lo que pesa su base64: se cuenta fija.
+ */
+export const IMAGE_BUDGET = 2_000;
 function reservationBudget(messages: ChatMessage[]): number {
-  return 3 * (messages.reduce((n, m) => n + Buffer.byteLength(m.content, "utf8") + 64, 0) + 1024 + 8192);
+  return 3 * (messages.reduce((n, m) => n + Buffer.byteLength(m.content, "utf8") + 64 + (m.images?.length ?? 0) * IMAGE_BUDGET, 0) + 1024 + 8192);
 }
 
 /**
