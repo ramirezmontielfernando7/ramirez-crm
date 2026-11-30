@@ -21,6 +21,7 @@ export async function canSeeEvent(access: Access, event: SseEvent): Promise<bool
   if (seesAllChats(access)) return true;
   switch (event.type) {
     case "message.reaction":
+    case "message.updated":
     case "message.new":
     case "message.status":
       return conversationVisible(access, event.data.conversationId);

@@ -35,7 +35,34 @@ export type ChatMessage = {
    * mínimo de tokens del modelo la caché simplemente no actúa.
    */
   cache?: boolean;
+  /**
+   * Fotos que acompañan este turno del cliente (solo `user`). Van al modelo
+   * como imagen si sabe ver (`supportsVision`); si no, se quitan y queda el
+   * texto, que ya dice que hubo una foto. El binario nunca se registra.
+   */
+  images?: ChatImage[];
 };
+
+/** Una imagen en base64 para el modelo (jpeg, png, webp o gif). */
+export type ChatImage = { mediaType: string; dataBase64: string };
+
+/**
+ * ¿El modelo sabe ver imágenes? Claude (Bedrock u OpenRouter), GPT-4o/4.1/5/6
+ * y Gemini sí. Ante la duda, no: mandarle una imagen a un modelo que no ve
+ * hace fallar la llamada entera, y quitarla solo pierde la foto.
+ */
+export function supportsVision(model: string): boolean {
+  const m = model.trim().toLowerCase();
+  if (isBedrockClaudeModel(m) || /(^|\/)claude-/.test(m)) return true;
+  if (/gpt-oss/.test(m)) return false;
+  return /(^|[/.])(gpt-4o|gpt-4\.1|gpt-5|gpt-6)|gemini/.test(m);
+}
+
+/** Quita las imágenes si el modelo no las ve. */
+export function forModel(messages: ChatMessage[], model: string): ChatMessage[] {
+  if (supportsVision(model) || !messages.some((m) => m.images?.length)) return messages;
+  return messages.map(({ images: _images, ...rest }) => rest);
+}
 
 /**
  * Tokens que reportó el proveedor (`usage`), sumados entre reintentos.
@@ -132,6 +159,7 @@ export async function chatJson<T>(
     };
   }
 
+  messages = forModel(messages, model);
   let lastDetail = "";
   let proseRaw: string | undefined;
   const invalidResponses = new Set<string>();
@@ -214,7 +242,17 @@ async function callProvider(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   // `cache` es solo nuestro: estos proveedores no deben recibirlo.
-  messages = messages.map(({ role, content }) => ({ role, content }));
+  const wire = messages.map(({ role, content, images }) =>
+    images?.length && role === "user"
+      ? {
+          role,
+          content: [
+            { type: "text", text: content },
+            ...images.map((img) => ({ type: "image_url", image_url: { url: `data:${img.mediaType};base64,${img.dataBase64}` } })),
+          ],
+        }
+      : { role, content }
+  );
   try {
     const res = await fetch(bedrock?.url ?? `${env.OPENROUTER_BASE_URL}/v1/chat/completions`, {
       method: "POST",
@@ -225,8 +263,8 @@ async function callProvider(
       },
       body: JSON.stringify(
         bedrock
-          ? { model, messages, max_completion_tokens: 8192, reasoning_effort: bedrock.effort }
-          : { model, messages, max_tokens: 8192 }
+          ? { model, messages: wire, max_completion_tokens: 8192, reasoning_effort: bedrock.effort }
+          : { model, messages: wire, max_tokens: 8192 }
       ),
       signal: controller.signal,
     });

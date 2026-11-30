@@ -64,6 +64,12 @@ export async function GET(
     });
   }
 
+  // Notas de voz: «falla» hace que el mock de transcripción responda 503.
+  if (id.includes("voz")) {
+    return new Response(Buffer.from(id.includes("falla") ? "FALLA" : `voz:${id}`), {
+      headers: { "content-type": "audio/ogg" },
+    });
+  }
   const isPdf = id.includes("pdf");
   return new Response(Buffer.from("wa-mock-media"), {
     headers: {

@@ -68,6 +68,10 @@ services:
       EMBEDDINGS_BASE_URL: ${EMBEDDINGS_BASE_URL:-}
       EMBEDDINGS_MODEL: ${EMBEDDINGS_MODEL:-intfloat/multilingual-e5-small}
       EMBEDDINGS_API_TOKEN: ${EMBEDDINGS_API_TOKEN:-}
+      # Notas de voz (opcional): con --profile voz, http://voz:8000.
+      TRANSCRIBE_BASE_URL: ${TRANSCRIBE_BASE_URL:-}
+      TRANSCRIBE_MODEL: ${TRANSCRIBE_MODEL:-deepdml/faster-whisper-large-v3-turbo-ct2}
+      TRANSCRIBE_API_TOKEN: ${TRANSCRIBE_API_TOKEN:-}
     volumes:
       # Adjuntos, logo e icono (la imagen ya trae MEDIA_DIR=/data/media): sin
       # este volumen se pierden al recrear el contenedor.
@@ -115,6 +119,21 @@ services:
     mem_limit: ${EMBEDDINGS_MEM_LIMIT:-1g}
     cpus: ${EMBEDDINGS_CPUS:-2}
 
+  # Notas de voz → texto con Whisper (Hugging Face) en CPU, OPCIONAL y apagado:
+  #   docker compose --profile voz up -d
+  # y en .env: TRANSCRIBE_BASE_URL=http://voz:8000. Habla la API de OpenAI
+  # (/v1/audio/transcriptions). Fija una versión probada en vez de latest-cpu.
+  # Límites: si se pasa, Docker reinicia SOLO este contenedor y el agente
+  # pide que le escriban mientras tanto. Guía: docs/notas-de-voz.md.
+  voz:
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    profiles: ["voz"]
+    restart: unless-stopped
+    volumes:
+      - vocero_voz:/home/ubuntu/.cache/huggingface/hub
+    mem_limit: ${VOZ_MEM_LIMIT:-3g}
+    cpus: ${VOZ_CPUS:-2}
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -141,3 +160,4 @@ volumes:
   vocero_caddy_data:
   vocero_caddy_config:
   vocero_embeddings:
+  vocero_voz:

@@ -9,6 +9,7 @@ import { resolveWhatsAppNumber } from "@/server/credentials/resolve";
 import { latest } from "@/lib/db/latest";
 import { recordUnrouted, unroutedReasonFor } from "@/server/webhooks/unrouted";
 import { ensureAssetAvailable } from "@/server/whatsapp/media";
+import { transcribeInBackground, transcriptOf } from "@/server/media-understanding";
 import type { Channel } from "@/lib/channels";
 import type {
   WebhookMediaPayload,
@@ -153,9 +154,12 @@ export async function attachMediaAsset(
       .where(eq(schema.message.id, messageId));
     if (asset.fetchStatus === "pending") {
       // Descarga in-process, sin bloquear la ingesta; on-demand reintenta.
-      void ensureAssetAvailable(organizationId, asset.id).catch((err: unknown) =>
-        log.warn("la descarga del adjunto falló; se reintenta al abrirlo", { org: organizationId, adjunto: asset.id, err })
-      );
+      void ensureAssetAvailable(organizationId, asset.id)
+        // Notas de voz: el texto, en cuanto el audio está en disco.
+        .then((ready) => { if (ready) transcribeInBackground(organizationId, ready); })
+        .catch((err: unknown) =>
+          log.warn("la descarga del adjunto falló; se reintenta al abrirlo", { org: organizationId, adjunto: asset.id, err })
+        );
     }
     return asset;
   } catch (err) {
@@ -697,7 +701,8 @@ export function serializeMessage(
           fileSize: media.fileSize,
           caption: media.caption,
           fetchStatus: media.fetchStatus,
-          payload: media.payload,
+          payload: media.kind === "audio" ? null : media.payload,
+          ...(media.kind === "audio" ? { transcript: transcriptOf(media) } : {}),
         }
       : null,
     createdAt: (m.waTimestamp ?? m.createdAt).toISOString(),

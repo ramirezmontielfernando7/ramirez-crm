@@ -4,6 +4,8 @@ import { useEffect, useRef } from "react";
 
 type EventHandlers = {
   onMessageReaction?: (data: { conversationId: string; messageId: string }) => void;
+  /** Un mensaje cambió (la transcripción de una nota de voz): refetch. */
+  onMessageUpdated?: (data: { conversationId: string; messageId: string }) => void;
   onMessageNew?: (data: { conversationId: string; message: unknown }) => void;
   onMessageStatus?: (data: {
     conversationId: string;
@@ -71,6 +73,7 @@ type EventHandlers = {
 /** Los tipos de evento que la app escucha (contrato sse.md). */
 const EVENT_TYPES = {
   "message.reaction": "onMessageReaction",
+  "message.updated": "onMessageUpdated",
   "message.new": "onMessageNew",
   "message.status": "onMessageStatus",
   "conversation.updated": "onConversationUpdated",
