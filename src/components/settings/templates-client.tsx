@@ -231,7 +231,14 @@ export function TemplatesClient({ shell = false }: { shell?: boolean }) {
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border bg-card" data-testid="template-list">
+      <div
+        className="overflow-x-auto rounded-lg border bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        data-testid="template-list"
+        // En el teléfono la tabla se desliza a lo ancho: con teclado también.
+        tabIndex={0}
+        role="region"
+        aria-label="Plantillas"
+      >
         <table className="w-full min-w-[760px] text-sm">
           <thead className="bg-subtle text-left text-xs text-text-3">
             <tr>
@@ -241,7 +248,9 @@ export function TemplatesClient({ shell = false }: { shell?: boolean }) {
               <th className="px-3 py-2.5 font-medium">Idioma</th>
               <th className="px-3 py-2.5 font-medium">Calidad</th>
               {usage && <th className="px-3 py-2.5 font-medium">Usada en</th>}
-              <th className="w-10 px-3 py-2.5" />
+              <th className="w-10 px-3 py-2.5">
+                <span className="sr-only">Acciones</span>
+              </th>
             </tr>
           </thead>
           {visible.map((t) => {

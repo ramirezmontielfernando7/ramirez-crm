@@ -400,7 +400,9 @@ export function ContactsClient() {
               <span role="columnheader">Asesor</span>
               <span role="columnheader">Consentimiento</span>
               <span role="columnheader">Último mensaje</span>
-              <span role="columnheader" aria-label="Acciones" className="w-[120px]" />
+              <span role="columnheader" className="w-[120px]">
+                <span className="sr-only">Acciones</span>
+              </span>
             </div>
             {contacts.map((c) => {
               const dot = stageDot(null, c.stageName);
