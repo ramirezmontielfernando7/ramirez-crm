@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadError } from "@/components/ui/load-error";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -58,6 +59,12 @@ export function CampaignDetail({ campaignId }: { campaignId: string }) {
   const router = useRouter();
   const [campaign, setCampaign] = useState<CampaignDto | null>(null);
   const [recipients, setRecipients] = useState<CampaignRecipientDto[]>([]);
+  /**
+   * V-CAMP-D01: la pestaña a la que pertenece la lista que se ve, y si la
+   * lectura de la pestaña actual falló (aparte del estado de la campaña).
+   */
+  const [recipientsTab, setRecipientsTab] = useState<RecipientStatus | "all" | null>(null);
+  const [recipientsError, setRecipientsError] = useState<string | null>(null);
   const [tab, setTab] = useState<RecipientStatus | "all">("all");
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -75,14 +82,16 @@ export function CampaignDetail({ campaignId }: { campaignId: string }) {
 
   const loadRecipients = useCallback(async () => {
     const qs = tab === "all" ? "" : `?status=${tab}`;
+    setRecipientsError(null);
     const res = await fetchJson<{ recipients: CampaignRecipientDto[] }>(
       `/api/campaigns/${campaignId}/recipients${qs}`
     );
     if (!res.ok) {
-      setError(`No se pudo cargar el detalle de envíos: ${res.error}`);
+      setRecipientsError(`No se pudo cargar el detalle de envíos: ${res.error}`);
       return;
     }
     setRecipients(res.data.recipients);
+    setRecipientsTab(tab);
   }, [campaignId, tab]);
 
   useEffect(() => {
@@ -388,7 +397,12 @@ export function CampaignDetail({ campaignId }: { campaignId: string }) {
                     </Button>
                   ))}
                 </div>
-                {recipients.length === 0 ? (
+                {recipientsError && (
+                  <LoadError className="mb-2" message={recipientsError} onRetry={() => void loadRecipients()} />
+                )}
+                {recipientsTab !== tab ? (
+                  !recipientsError && <p className="text-sm text-muted-foreground">Cargando…</p>
+                ) : recipients.length === 0 ? (
                   <p className="text-sm text-muted-foreground">Nadie en esta vista.</p>
                 ) : (
                   <ul className="divide-y text-sm" data-testid="campaign-recipients">

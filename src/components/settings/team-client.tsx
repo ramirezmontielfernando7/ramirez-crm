@@ -5,6 +5,7 @@ import { Copy, KeyRound, MessageCircle, UserPlus } from "lucide-react";
 import { ContactAvatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { LoadError } from "@/components/ui/load-error";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -100,6 +101,8 @@ export function TeamClient() {
   const canManage = viewer.can("users.manage");
   const canAssign = viewer.can("assignment.manage");
   const [members, setMembers] = useState<Member[]>([]);
+  /** V-EQ-01: «loading» y «error» no son «0 personas». */
+  const [load, setLoad] = useState<"loading" | "error" | "ok">("loading");
   const [role, setRole] = useState<Role>("asesor");
   const [notice, setNotice] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -112,9 +115,14 @@ export function TeamClient() {
 
   const refetch = useCallback(async () => {
     const res = await fetch("/api/settings/team").catch(() => null);
-    if (!res?.ok) return;
-    const data = (await res.json()) as { members: Member[] };
+    const data = res?.ok ? ((await res.json().catch(() => null)) as { members: Member[] } | null) : null;
+    if (!data) {
+      // Si ya había una lista, se conserva; solo se avisa que no se actualizó.
+      setLoad("error");
+      return;
+    }
     setMembers(data.members);
+    setLoad("ok");
   }, []);
 
   useEffect(() => {
@@ -221,7 +229,12 @@ export function TeamClient() {
         <div className="min-w-[min(100%,16rem)] flex-1 space-y-1">
           <h2 className="text-[22px] font-semibold tracking-tight max-lg:hidden">Equipo y permisos</h2>
           <p className="text-[13.5px] leading-relaxed text-text-2">
-            {members.length} {members.length === 1 ? "persona" : "personas"} en tu equipo. Los roles se explican con palabras, no con una matriz.
+            {load === "ok"
+              ? `${members.length} ${members.length === 1 ? "persona" : "personas"} en tu equipo. `
+              : load === "loading"
+                ? "Cargando tu equipo… "
+                : ""}
+            Los roles se explican con palabras, no con una matriz.
           </p>
         </div>
         {canManage && (
@@ -299,6 +312,12 @@ export function TeamClient() {
         </p>
       )}
       {!canManage && error && <p className="text-sm text-destructive">{error}</p>}
+      {load === "error" && (
+        <LoadError
+          message={members.length ? "No pudimos actualizar la lista del equipo; ves la última que cargó." : "No pudimos cargar tu equipo."}
+          onRetry={() => void refetch()}
+        />
+      )}
 
       <div className="overflow-x-auto rounded-xl border bg-card">
         <table className="w-full min-w-[640px] text-sm">

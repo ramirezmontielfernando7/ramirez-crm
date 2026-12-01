@@ -62,6 +62,7 @@
     "test:e2e:prioridad": "node --env-file=.env scripts/e2e-prioridad.mjs",
     "test:e2e:responsive": "node --env-file=.env scripts/e2e-responsive.mjs",
     "test:e2e:accesibilidad": "node --env-file=.env scripts/e2e-accesibilidad.mjs",
+    "test:e2e:respuestas-viejas": "node --env-file=.env scripts/e2e-respuestas-viejas.mjs",
     "test:e2e:search-filters": "node --env-file=.env scripts/e2e-search-filters.mjs",
     "test:e2e:send-failure": "node --env-file=.env scripts/e2e-send-failure.mjs",
     "test:e2e:templates-multivar": "node --env-file=.env scripts/e2e-templates-multivar.mjs",

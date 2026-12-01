@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadError } from "@/components/ui/load-error";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -30,8 +31,10 @@ export function OptOutSettings() {
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     void (async () => {
+      setError(null);
       const res = await fetchJson<{ settings: Settings; defaults: Settings }>("/api/settings/messaging");
       if (!res.ok) {
         setError(res.error);
@@ -41,10 +44,17 @@ export function OptOutSettings() {
       setDefaults(res.data.defaults);
       setKeywordsText(res.data.settings.stopKeywords.join(", "));
     })();
-  }, []);
+  }, [attempt]);
 
+  // V-BAJA-01: se ve que carga, y un fallo se anuncia con Reintentar.
   if (!settings) {
-    return error ? <p className="text-sm text-danger-text">{error}</p> : null;
+    return error ? (
+      <LoadError message={`No pudimos cargar tus ajustes de bajas: ${error}`} onRetry={() => setAttempt((n) => n + 1)} />
+    ) : (
+      <p className="text-sm text-text-3" aria-busy="true">
+        Cargando…
+      </p>
+    );
   }
 
   async function save() {

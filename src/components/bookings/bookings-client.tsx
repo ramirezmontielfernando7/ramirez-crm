@@ -359,7 +359,7 @@ export function BookingsClient({
             }}
           />
 
-          {(loadError || loaded?.truncated || notice) && (
+          {(loadError || (ready && loaded?.truncated) || notice) && (
             <div className="space-y-1 px-4 pb-2 sm:px-6">
               {loadError && (
                 <p role="alert" className="text-sm text-danger-text">
@@ -373,7 +373,8 @@ export function BookingsClient({
                   </button>
                 </p>
               )}
-              {loaded?.truncated && (
+              {/* V-AGEN-02: el aviso de recorte es SOLO del rango que lo trajo. */}
+              {ready && !loadError && loaded?.truncated && (
                 <p className="text-sm text-warning-text">
                   Este rango tiene demasiadas citas para mostrarlas todas: acórtalo para verlas
                   completas.
@@ -412,6 +413,7 @@ export function BookingsClient({
               />
             ) : (
               <AgendaList
+                ready={ready && !loadError}
                 range={range}
                 bookings={visible}
                 timezone={timezone}

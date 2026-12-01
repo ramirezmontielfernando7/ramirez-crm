@@ -5,6 +5,7 @@ import { companyChat, scoped, scopedContacts } from "@/lib/db/tenant";
 import { getBranding } from "@/server/branding";
 import { isTagColor } from "@/lib/tags";
 import { tagsForContacts } from "@/server/tags/tags";
+import { contactSearchCondition } from "@/server/contact-filter";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,9 @@ export const GET = withAuth(async (session, req: Request) => {
   const onlyStage = url.searchParams.get("stageId");
   const offsetParam = Number(url.searchParams.get("offset"));
   const offset = onlyStage && Number.isInteger(offsetParam) && offsetParam > 0 ? offsetParam : 0;
+  // V-VENT-01: `?q=` busca en TODA la columna (no solo en lo ya cargado),
+  // con la misma regla de nombre/teléfono que Contactos.
+  const search = contactSearchCondition(url.searchParams.get("q")?.trim().slice(0, 100) || undefined);
   // Posición de cada tarjeta dentro de su columna (en el orden del tablero).
   const ranked = db
     .select({
@@ -34,7 +38,14 @@ export const GET = withAuth(async (session, req: Request) => {
       rn: sql<number>`row_number() over (partition by ${schema.lead.stageId} order by ${schema.lead.position} asc, ${schema.lead.id} asc)`.as("rn"),
     })
     .from(schema.lead)
-    .where(onlyStage ? and(scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId), eq(schema.lead.stageId, onlyStage)) : scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId))
+    .innerJoin(schema.contact, eq(schema.contact.id, schema.lead.contactId))
+    .where(
+      and(
+        scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId),
+        onlyStage ? eq(schema.lead.stageId, onlyStage) : undefined,
+        search
+      )
+    )
     .as("ranked");
 
   const stages = await db

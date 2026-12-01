@@ -19,6 +19,20 @@ export function digitsOnly(value: string): string {
 }
 
 /**
+ * Los dígitos con que se busca un teléfono (V-INB-06 / V-CON-02). Un número
+ * COMPLETO se compara por sus últimos 10 dígitos (el número nacional): así
+ * «+52 998…», «+52 1 998…», «521998…» y «998…» encuentran la misma ficha
+ * aunque la columna lo guarde con o sin el «1» histórico. Un fragmento
+ * (menos de 10 dígitos, o con letras) se busca tal cual.
+ */
+export function phoneSearchDigits(query: string): string {
+  const digits = digitsOnly(query);
+  const q = query.trim();
+  const shape = /^[\d\s\-().+]+$/.test(q);
+  return shape && digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+/**
  * Mínimo de dígitos para tratar la consulta como teléfono: un "1" suelto
  * emparejaría con medio directorio.
  */
@@ -36,7 +50,7 @@ export function matchesQuery(
   );
   if (inText) return true;
 
-  const queryDigits = digitsOnly(query);
+  const queryDigits = phoneSearchDigits(query);
   if (queryDigits.length < MIN_PHONE_DIGITS || !fields.phone) return false;
   return digitsOnly(fields.phone).includes(queryDigits);
 }

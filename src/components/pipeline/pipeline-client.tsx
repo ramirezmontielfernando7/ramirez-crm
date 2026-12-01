@@ -121,6 +121,36 @@ export function PipelineClient() {
     void refetch();
   }, [refetch]);
 
+  /**
+   * V-VENT-01: la búsqueda va al servidor y alcanza TODAS las tarjetas de
+   * cada columna, no solo las cargadas. null = sin búsqueda (o aún sin
+   * respuesta: mientras, se filtra lo cargado).
+   */
+  const [searchLeads, setSearchLeads] = useState<{ q: string; leads: BoardLead[] } | null>(null);
+  const [searchError, setSearchError] = useState(false);
+  const q = query.trim();
+  useEffect(() => {
+    setSearchError(false);
+    if (q.length < 2) {
+      setSearchLeads(null);
+      return;
+    }
+    let vigente = true;
+    const t = setTimeout(() => {
+      void (async () => {
+        const res = await fetch(`/api/pipeline/board?take=200&q=${encodeURIComponent(q)}`).catch(() => null);
+        const data = res?.ok ? ((await res.json().catch(() => null)) as { leads: BoardLead[] } | null) : null;
+        if (!vigente) return;
+        if (!data) setSearchError(true);
+        else setSearchLeads({ q, leads: data.leads });
+      })();
+    }, 300);
+    return () => {
+      vigente = false;
+      clearTimeout(t);
+    };
+  }, [q]);
+
   /** «Mostrar más» de una columna: la siguiente página, sin recargar todo el tablero. */
   async function showMore(stageId: string) {
     const loaded = leads.filter((l) => l.stageId === stageId).length;
@@ -250,7 +280,14 @@ export function PipelineClient() {
       leads.flatMap((l) => (l.assignee ? [[l.assignee.id, l.assignee.name] as const] : []))
     ).entries(),
   ].sort((a, b) => a[1].localeCompare(b[1], "es"));
-  const visibleLeads = leads.filter(
+  // Con la respuesta del servidor para ESTA búsqueda, se usa esa (todas las
+  // páginas); los cambios que se hagan en el tablero se reflejan con su id.
+  const byId = new Map(leads.map((l) => [l.id, l]));
+  const pool =
+    searchLeads && searchLeads.q === q
+      ? [...searchLeads.leads.map((l) => byId.get(l.id) ?? l), ...leads.filter((l) => !searchLeads.leads.some((x) => x.id === l.id))]
+      : leads;
+  const visibleLeads = pool.filter(
     (l) =>
       matchesQuery(query, { text: [l.contact.name], phone: l.contact.phone }) &&
       (assigneeFilter === "all" ||
@@ -370,6 +407,11 @@ export function PipelineClient() {
             Entendido
           </button>
         </div>
+      )}
+      {searchError && (
+        <p role="status" className="mx-3 mt-3 text-sm text-warning-text sm:mx-4">
+          No pudimos buscar en todo el pipeline; solo se buscó entre los prospectos que ya se ven.
+        </p>
       )}
       {loadError && stages.length === 0 && (
         <div role="alert" className="m-6 rounded-lg border bg-card p-6 text-center text-sm">
@@ -592,7 +634,7 @@ function StageColumn({
           </span>
         )}
       </div>
-      <div className="flex-1 space-y-2 overflow-y-auto p-2">
+      <div data-pm="col-list" className="flex-1 space-y-2 overflow-y-auto p-2">
         {leads.map((lead) => (
           <DraggableLead
             key={lead.id}

@@ -102,7 +102,7 @@ async function getTask(v: Viewer, id: string): Promise<Row | null> {
 
 export class TaskInputError extends Error {
   constructor(
-    readonly code: "invalid_assignee" | "invalid_link",
+    readonly code: "invalid_assignee" | "invalid_link" | "duplicate_id",
     message: string
   ) {
     super(message);
@@ -146,8 +146,13 @@ type TaskInput = {
   conversationId?: string | null;
 };
 
-export async function createTask(v: Viewer, input: TaskInput): Promise<TaskDto> {
+export async function createTask(v: Viewer, input: TaskInput & { id?: string }): Promise<TaskDto> {
   const orgId = v.access.organizationId;
+  // Reintento del mismo borrador (`src/lib/retry-id.ts`): la que ya se guardó.
+  if (input.id) {
+    const prev = await getTask(v, input.id);
+    if (prev) return (await serialize(v, [prev]))[0]!;
+  }
   // Sin responsable elegido, es de quien la anota.
   const assignee = input.assigneeUserId === undefined ? v.access.userId : input.assigneeUserId;
   await checkAssignee(orgId, assignee);
@@ -155,7 +160,7 @@ export async function createTask(v: Viewer, input: TaskInput): Promise<TaskDto> 
   const [row] = await getDb()
     .insert(schema.workTask)
     .values({
-      id: newId("workTask"),
+      id: input.id ?? newId("workTask"),
       organizationId: orgId,
       title: input.title,
       description: input.description || null,
@@ -164,8 +169,15 @@ export async function createTask(v: Viewer, input: TaskInput): Promise<TaskDto> 
       createdBy: v.access.userId,
       ...link,
     })
+    .onConflictDoNothing()
     .returning();
-  return (await serialize(v, [row!]))[0]!;
+  if (!row) {
+    // Dos reintentos a la vez: el otro la guardó primero.
+    const prev = input.id ? await getTask(v, input.id) : null;
+    if (!prev) throw new TaskInputError("duplicate_id", "No se pudo guardar la tarea; vuelve a intentarlo");
+    return (await serialize(v, [prev]))[0]!;
+  }
+  return (await serialize(v, [row]))[0]!;
 }
 
 type TaskPatch = Partial<TaskInput> & { done?: boolean };

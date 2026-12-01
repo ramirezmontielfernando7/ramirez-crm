@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Plus, Users } from "lucide-react";
 import { fetchJson } from "@/lib/fetch-json";
+import { retryIdFor } from "@/lib/retry-id";
 import { NOTE_BODY_MAX, NOTE_VISIBILITY_HINT, type NoteDto } from "@/lib/work";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -31,6 +32,7 @@ export function ContactNotes({
   const [writing, setWriting] = useState(false);
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
+  const retry = useRef<{ key: string; id: string } | null>(null);
 
   const load = useCallback(async () => {
     const res = await fetchJson<{ notes: NoteDto[] }>(`/api/work/notes?contactId=${encodeURIComponent(contactId)}`);
@@ -53,13 +55,15 @@ export function ContactNotes({
     const res = await fetchJson<{ note: NoteDto }>("/api/work/notes", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ body: text, conversationId }),
+      // El mismo id en cada reintento del mismo texto: no duplica.
+      body: JSON.stringify({ body: text, conversationId, id: retryIdFor(retry, "nte", `${conversationId}\n${text}`) }),
     });
     setSaving(false);
     if (!res.ok) {
       setError(res.error);
       return;
     }
+    retry.current = null;
     setText("");
     setWriting(false);
     setNotes((prev) => [res.data.note, ...(prev ?? [])]);

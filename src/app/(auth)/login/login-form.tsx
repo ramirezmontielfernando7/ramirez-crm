@@ -26,7 +26,7 @@ export function LoginForm({ signupOpen }: { signupOpen: boolean }) {
     e.preventDefault();
     setError(null);
     setLoading(true);
-    const { error: err } = await signIn.email({ email, password });
+    const { error: err } = await signIn.email({ email, password }).catch(() => ({ error: { status: 0, code: undefined } }));
     setLoading(false);
     if (err) {
       setError(
@@ -35,7 +35,10 @@ export function LoginForm({ signupOpen }: { signupOpen: boolean }) {
           : // Fase 3: el negocio está suspendido (la contraseña era correcta).
             err.code === "ORGANIZATION_SUSPENDED"
             ? "Tu negocio está suspendido. Contacta a soporte de la plataforma."
-            : "Correo o contraseña incorrectos."
+            : // V-LOGIN-01: un fallo del servidor o de la red NO es una contraseña mala.
+              !err.status || err.status >= 500
+              ? "No pudimos conectar con el servidor. Tus datos no cambiaron: intenta de nuevo en un momento."
+              : "Correo o contraseña incorrectos."
       );
       return;
     }
@@ -73,7 +76,11 @@ export function LoginForm({ signupOpen }: { signupOpen: boolean }) {
               onChange={(e) => setPassword(e.target.value)}
             />
           </div>
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
           <Button type="submit" className="w-full" disabled={loading}>
             {loading ? "Entrando…" : "Entrar"}
           </Button>

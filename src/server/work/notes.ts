@@ -91,7 +91,7 @@ export async function getNote(v: Viewer, id: string): Promise<NoteDto | null> {
 
 export class NoteInputError extends Error {
   constructor(
-    readonly code: "invalid_link" | "empty_note",
+    readonly code: "invalid_link" | "empty_note" | "duplicate_id",
     message: string
   ) {
     super(message);
@@ -129,13 +129,18 @@ function emptyNote(title: string | null | undefined, body: string | undefined): 
   return !(title ?? "").trim() && !(body ?? "").trim();
 }
 
-export async function createNote(v: Viewer, input: NoteInput): Promise<NoteDto> {
+export async function createNote(v: Viewer, input: NoteInput & { id?: string }): Promise<NoteDto> {
   if (emptyNote(input.title, input.body)) throw new NoteInputError("empty_note", "Escribe algo en la nota");
+  // Reintento del mismo borrador (`src/lib/retry-id.ts`): la que ya se guardó.
+  if (input.id) {
+    const prev = await getNoteRow(v, input.id);
+    if (prev) return (await serialize(v, [prev]))[0]!;
+  }
   const link = await resolveLink(v, input);
   const [row] = await getDb()
     .insert(schema.workNote)
     .values({
-      id: newId("workNote"),
+      id: input.id ?? newId("workNote"),
       organizationId: v.access.organizationId,
       title: input.title?.trim() || null,
       body: input.body ?? "",
@@ -143,8 +148,15 @@ export async function createNote(v: Viewer, input: NoteInput): Promise<NoteDto> 
       authorUserId: v.access.userId,
       ...link,
     })
+    .onConflictDoNothing()
     .returning();
-  return (await serialize(v, [row!]))[0]!;
+  if (!row) {
+    // Dos reintentos a la vez: el otro la guardó primero.
+    const prev = input.id ? await getNoteRow(v, input.id) : null;
+    if (!prev) throw new NoteInputError("duplicate_id", "No se pudo guardar la nota; vuelve a intentarlo");
+    return (await serialize(v, [prev]))[0]!;
+  }
+  return (await serialize(v, [row]))[0]!;
 }
 
 type NotePatch = NoteInput & { pinned?: boolean; archived?: boolean };
