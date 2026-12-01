@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Download,
   MessageSquareText,
+  Pencil,
   Plus,
   Search,
   SearchX,
@@ -46,7 +47,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 const PAGE_SIZE = 50;
 
 /** Nielsen 4: en celular cada acción del contacto lleva su nombre bajo el icono. */
-const ROW_ICON = "max-md:h-auto max-md:w-auto max-md:flex-col max-md:gap-0.5 max-md:px-2 max-md:py-1";
+const ROW_ICON = "max-md:h-auto max-md:w-full max-md:flex-col max-md:gap-0.5 max-md:px-1 max-md:py-1.5";
 
 export function ContactsClient() {
   const router = useRouter();
@@ -473,9 +474,10 @@ export function ContactsClient() {
                   </span>
                   {/* Las acciones de la fila aparecen al pasar el ratón (como en
                       la maqueta, la tabla queda limpia); en el teléfono, siempre. */}
-                  <div role="cell" className="ml-auto flex shrink-0 items-center gap-0.5 md:opacity-0 md:transition-opacity md:focus-within:opacity-100 md:group-hover:opacity-100">
-                    <Button data-pm="row-secondary" variant="ghost" size="sm" className="px-2" onClick={() => setEditing(c)}>
-                      Editar
+                  <div role="cell" className="grid shrink-0 grid-cols-4 items-start gap-0.5 max-md:w-full md:ml-auto md:flex md:items-center md:opacity-0 md:transition-opacity md:focus-within:opacity-100 md:group-hover:opacity-100">
+                    <Button data-pm="row-secondary" variant="ghost" size="sm" className={`px-2 ${ROW_ICON}`} onClick={() => setEditing(c)}>
+                      <Pencil className="h-4 w-4 md:hidden" />
+                      <span className="max-md:text-xs">Editar</span>
                     </Button>
                     {/* A quien nunca escribió hay que abrirle la conversación con
                         una plantilla: es regla de Meta, no del CRM. */}
@@ -491,7 +493,7 @@ export function ContactsClient() {
                       <Send className="h-4 w-4" />
                       <span className="text-xs md:hidden" aria-hidden>Plantilla</span>
                     </Button>
-                    <Link href={`/inbox?contact=${c.id}`}>
+                    <Link href={`/inbox?contact=${c.id}`} className="max-md:block">
                       <Button variant="ghost" size="icon" aria-label="Abrir conversación" className={ROW_ICON}>
                         <MessageSquareText className="h-4 w-4" />
                         <span className="text-xs md:hidden" aria-hidden>Chat</span>
