@@ -96,7 +96,7 @@ export function InboxListHeader({
       <NavRevealButton />
       {/* App móvil (maqueta B): en el teléfono, el título grande como WhatsApp.
           Equipo y Mi número se abren desde «Más». */}
-      <h1 data-testid="inbox-mobile-title" className={cn("text-[24px] font-bold tracking-[-0.3px] text-brand-text lg:hidden", searchBar && "max-lg:hidden")}>
+      <h1 data-testid="inbox-mobile-title" className={cn("text-[24px] font-bold tracking-[-0.3px] text-brand-text lg:sr-only", searchBar && "max-lg:sr-only")}>
         {current === "inbox" ? "Bandeja" : current === "chat" ? "Equipo" : labelOf(viewer, TABS[1]!)}
       </h1>
       {tabs.length < 2 ? (

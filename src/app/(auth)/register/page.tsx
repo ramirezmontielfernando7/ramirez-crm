@@ -44,7 +44,7 @@ export default function RegisterPage() {
   return (
     <Card className="shadow-md">
       <CardHeader>
-        <CardTitle>Crear cuenta</CardTitle>
+        <CardTitle as="h2">Crear cuenta</CardTitle>
         <CardDescription>
           El primer registro crea la organización de esta instancia y queda
           como propietario.

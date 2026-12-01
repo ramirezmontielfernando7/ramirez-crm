@@ -252,7 +252,9 @@ export function AgentsList() {
             <span role="columnheader">Atiende</span>
             <span role="columnheader">Chats (7 días)</span>
             <span role="columnheader">Resueltos sin persona</span>
-            <span role="columnheader" aria-label="Acciones" className="w-[150px]" />
+            <span role="columnheader" className="w-[150px]">
+                <span className="sr-only">Acciones</span>
+              </span>
           </div>
           {data.agents.map((a) => {
             const st = statFor(a);

@@ -265,7 +265,7 @@ jobs:
           # Espera ~2 min un temporizador real (chats olvidados): va solo
           # para no alargar la fila de arriba.
           - name: mensajes automáticos
-            scripts: "e2e-mensajes-automaticos"
+            scripts: "e2e-mensajes-automaticos e2e-accesibilidad"
           - name: Bandeja
             scripts: "e2e-numero-nuevo e2e-bandeja-capsulas e2e-bandeja-virtual e2e-bandeja-paginada"
           - name: responsive y varios números

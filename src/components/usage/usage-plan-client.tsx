@@ -49,7 +49,7 @@ function renovacion(period: string): string {
 function Card({ title, children, testId }: { title: string; children: React.ReactNode; testId?: string }) {
   return (
     <section className="min-w-0 rounded-md border bg-card p-4" data-testid={testId}>
-      <h3 className="text-sm font-semibold">{title}</h3>
+      <h2 className="text-sm font-semibold">{title}</h2>
       <div className="mt-3 space-y-3">{children}</div>
     </section>
   );
@@ -205,7 +205,7 @@ export function UsagePlanClient({ embedded = false }: { embedded?: boolean } = {
       <section className="rounded-xl border bg-brand-soft/40 p-5" data-testid="usage-plan-ai">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h3 className="text-base font-semibold">Inteligencia artificial</h3>
+            <h2 className="text-base font-semibold">Inteligencia artificial</h2>
             <p className="text-sm text-text-2">Agentes, asistente y creador de agentes</p>
           </div>
           <div className="shrink-0 whitespace-nowrap text-right" data-testid="usage-plan-ai-meter" title={iaMes.detail}>
@@ -252,7 +252,7 @@ export function UsagePlanClient({ embedded = false }: { embedded?: boolean } = {
 
       <section className="rounded-xl border bg-card p-4" data-testid="usage-plan-modules">
         <div className="flex items-baseline justify-between gap-3">
-          <h3 className="text-sm font-semibold">Incluido en tu plan</h3>
+          <h2 className="text-sm font-semibold">Incluido en tu plan</h2>
         </div>
         <ul className="mt-3 flex flex-wrap gap-1.5">
           {usage.modules.items.filter(({ key, on }) => on || !HIDDEN_UNLESS_ON.has(key)).map(({ key, on }) => {

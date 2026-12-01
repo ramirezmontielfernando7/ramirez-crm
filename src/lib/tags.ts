@@ -24,7 +24,7 @@ export const TAG_COLOR_CLASS: Record<TagColor, string> = {
   gris: "bg-muted text-muted-foreground",
   azul: "bg-brand-tint text-brand-text",
   verde: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-  ambar: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  ambar: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
   rojo: "bg-red-500/15 text-red-700 dark:text-red-300",
   morado: "bg-violet-500/15 text-violet-700 dark:text-violet-300",
 };
