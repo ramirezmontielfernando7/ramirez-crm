@@ -90,13 +90,14 @@ export function RangePicker({
           </button>
         ))}
       </div>
-      <div className="flex items-center gap-1.5 text-xs text-text-3">
+      {/* Nielsen 5: las dos fechas en un solo renglón también en celular. */}
+      <div className="flex min-w-0 flex-nowrap items-center gap-1.5 text-xs text-text-3">
         <input
           type="date"
           value={value.from}
           max={value.to}
           onChange={(e) => e.target.value && onChange({ ...value, from: e.target.value })}
-          className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+          className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-1.5 text-xs text-foreground sm:flex-none sm:px-2"
           aria-label="Desde"
         />
         <span aria-hidden>a</span>
@@ -105,7 +106,7 @@ export function RangePicker({
           value={value.to}
           min={value.from}
           onChange={(e) => e.target.value && onChange({ ...value, to: e.target.value })}
-          className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+          className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-1.5 text-xs text-foreground sm:flex-none sm:px-2"
           aria-label="Hasta"
         />
       </div>

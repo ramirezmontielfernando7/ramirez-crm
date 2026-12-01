@@ -44,8 +44,9 @@ const TAB_CLASS = {
 } as const;
 
 const NAV_CLASS = {
-  inline: "-mb-px mt-2 flex gap-1 overflow-x-auto",
-  pill: "flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]",
+  // Nielsen 5: en celular el borde derecho se desvanece para avisar que hay más pestañas.
+  inline: "-mb-px mt-2 flex gap-1 overflow-x-auto max-md:[mask-image:linear-gradient(to_right,#000_85%,transparent)] max-md:pr-6",
+  pill: "flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] max-md:[mask-image:linear-gradient(to_right,#000_85%,transparent)] max-md:pr-6",
   segmented: "inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-md bg-muted p-[3px] [scrollbar-width:none]",
 } as const;
 

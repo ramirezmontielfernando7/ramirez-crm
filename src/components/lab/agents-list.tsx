@@ -313,10 +313,13 @@ export function AgentsList() {
               <span role="cell" className="truncate text-[13px] text-text-2">{servesLabel(a, stages)}</span>
               <span role="cell" className="text-[14px] font-semibold tabular-nums">
                 {a.status === "draft" ? 0 : stats ? st.chats : <span className="text-text-3" title="No se pudo leer">—</span>}
+                {/* Nielsen 2: en celular no hay encabezados; el número dice qué cuenta. */}
+                <span className="ml-1 text-xs font-normal text-text-3 md:hidden">chats en 7 días</span>
               </span>
               <span role="cell" className="flex items-center gap-2 text-[13px] tabular-nums">
+                <span className="text-xs text-text-3 md:hidden">Resueltos sin persona:</span>
                 {pct === null || a.status === "draft" || !stats ? (
-                  <span className="text-text-3">—</span>
+                  <span className="text-text-3">{stats ? "aún sin chats" : "—"}</span>
                 ) : (
                   <>
                     <span className="h-1.5 w-16 overflow-hidden rounded-full bg-secondary">
@@ -331,13 +334,15 @@ export function AgentsList() {
                   className="mr-1 flex items-center gap-1.5 text-xs text-text-2"
                   title={!aiLive ? "La IA está apagada: enciéndela arriba" : undefined}
                 >
+                  {/* Nielsen 1: con la IA apagada el interruptor se ve apagado y lo dice. */}
                   <Switch
                     size="sm"
-                    checked={!a.paused}
+                    checked={aiLive && !a.paused}
                     disabled={!aiLive}
                     label={`Agente «${a.internalName}» activo`}
                     onCheckedChange={(on) => void togglePaused(a, !on)}
                   />
+                  <span>{!aiLive ? "Se activa al encender la IA" : a.paused ? "Apagado" : "Activo"}</span>
                 </span>
                 <Link href={`/lab/agents/${a.id}`} className={buttonVariants({ size: "sm", variant: "outline" })}>
                   Abrir

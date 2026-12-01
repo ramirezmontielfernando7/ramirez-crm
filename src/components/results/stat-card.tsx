@@ -50,7 +50,7 @@ export function StatCard({
         >
           <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
           {d === null ? (
-            <span>sin base previa ({compare.previous})</span>
+            <span>sin datos del periodo anterior</span>
           ) : (
             <span>
               {d > 0 ? "+" : ""}

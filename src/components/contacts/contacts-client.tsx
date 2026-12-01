@@ -45,6 +45,9 @@ import { EmptyState } from "@/components/ui/empty-state";
 
 const PAGE_SIZE = 50;
 
+/** Nielsen 4: en celular cada acción del contacto lleva su nombre bajo el icono. */
+const ROW_ICON = "max-md:h-auto max-md:w-auto max-md:flex-col max-md:gap-0.5 max-md:px-2 max-md:py-1";
+
 export function ContactsClient() {
   const router = useRouter();
   const [contacts, setContacts] = useState<ContactDto[]>([]);
@@ -182,8 +185,7 @@ export function ContactsClient() {
           {viewer.can("contacts.import") && (
             <Button size="sm" variant="outline" onClick={() => setImportando(true)}>
               <Upload className="h-4 w-4 sm:mr-1.5" strokeWidth={1.8} />
-              <span className="hidden sm:inline">Importar</span>
-              <span className="sr-only sm:hidden">Importar</span>
+              Importar
             </Button>
           )}
           {viewer.can("contacts.export") && (
@@ -192,15 +194,15 @@ export function ContactsClient() {
             <a href={`/api/contacts/export?${filterParams()}`} download className="inline-flex">
               <Button size="sm" variant="outline" type="button" title={filtering ? "Exporta solo los filtrados" : undefined}>
                 <Download className="h-4 w-4 sm:mr-1.5" strokeWidth={1.8} />
-                <span className="hidden sm:inline">Exportar</span>
-                <span className="sr-only sm:hidden">Exportar{filtering ? " filtrados" : ""}</span>
+                Exportar
+                {filtering && <span className="sr-only"> filtrados</span>}
               </Button>
             </a>
           )}
           <Button size="sm" onClick={() => setCreando(true)}>
             <Plus className="h-4 w-4 sm:mr-1" strokeWidth={2} />
+            <span className="sm:hidden">Nuevo</span>
             <span className="hidden sm:inline">Nuevo contacto</span>
-            <span className="sr-only sm:hidden">Nuevo contacto</span>
           </Button>
         </>
       }
@@ -484,12 +486,15 @@ export function ContactsClient() {
                       aria-label="Escribir primero"
                       title="Escribir primero (con plantilla)"
                       onClick={() => setEscribiendo(c)}
+                      className={ROW_ICON}
                     >
                       <Send className="h-4 w-4" />
+                      <span className="text-xs md:hidden" aria-hidden>Plantilla</span>
                     </Button>
                     <Link href={`/inbox?contact=${c.id}`}>
-                      <Button variant="ghost" size="icon" aria-label="Abrir conversación">
+                      <Button variant="ghost" size="icon" aria-label="Abrir conversación" className={ROW_ICON}>
                         <MessageSquareText className="h-4 w-4" />
+                        <span className="text-xs md:hidden" aria-hidden>Chat</span>
                       </Button>
                     </Link>
                     <Button
@@ -498,8 +503,10 @@ export function ContactsClient() {
                       size="icon"
                       aria-label={c.archivedAt ? "Desarchivar" : "Archivar"}
                       onClick={() => void patch(c.id, { archived: !c.archivedAt })}
+                      className={ROW_ICON}
                     >
                       {c.archivedAt ? <ArchiveRestore className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
+                      <span className="text-xs md:hidden" aria-hidden>{c.archivedAt ? "Recuperar" : "Archivar"}</span>
                     </Button>
                   </div>
                 </div>
