@@ -81,6 +81,9 @@ const html = await (await login.request.get(`${BASE}/login`)).text();
 if (process.env.CLARITY_PROJECT_ID) {
   ok("Clarity encendido: carga su etiqueta", html.includes("clarity.ms/tag/"));
   ok("Clarity encendido: el texto va tapado", html.includes('data-clarity-mask="True"'));
+  // Ningún elemento con id="clarity": el navegador lo publicaría como
+  // window.clarity y la etiqueta oficial dejaría de funcionar.
+  ok("Clarity encendido: nada pisa window.clarity", !/id="clarity"/.test(html));
 } else {
   ok("Clarity apagado: nada de Clarity en la página", !html.includes("clarity.ms/tag/") && !html.includes(`data-clarity-mask="True"`));
 }
