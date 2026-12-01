@@ -20,6 +20,7 @@ import { normalizeThemePreference, THEME_BAR_COLOR, THEME_COOKIE } from "@/lib/t
 import { getViewerBrandingContext } from "@/server/branding";
 import "./globals.css";
 import { RegisterServiceWorker } from "@/components/register-sw";
+import { clarityProjectId, claritySnippet } from "@/lib/clarity";
 
 // Fase D: Geist, Plus Jakarta Sans y DM Sans vienen de paquetes npm
 // (@fontsource-variable, empaquetados con la app: sin Google Fonts en
@@ -90,6 +91,7 @@ export default async function RootLayout({
   const { branding, organizationId } = await getViewerBrandingContext();
   const jar = await cookies();
   const theme = normalizeThemePreference(jar.get(THEME_COOKIE)?.value);
+  const clarityId = clarityProjectId();
   // Fase D: la preferencia personal (cookie) pisa la de la organización.
   const look = resolveAppearance(
     await getOrgAppearance(organizationId),
@@ -120,9 +122,14 @@ export default async function RootLayout({
           }}
         />
       </head>
-      <body className="font-sans">
+      {/* Clarity (opcional): con él encendido TODO el texto va tapado en las
+          grabaciones (src/lib/clarity.ts). */}
+      <body className="font-sans" data-clarity-mask={clarityId ? "True" : undefined}>
         {children}
         <RegisterServiceWorker />
+        {clarityId && (
+          <script id="clarity" dangerouslySetInnerHTML={{ __html: claritySnippet(clarityId) }} />
+        )}
       </body>
     </html>
   );

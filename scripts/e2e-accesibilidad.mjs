@@ -75,6 +75,15 @@ if (!r.ok())
 console.log("== Setup ==");
 ok("login", r.ok());
 const sesion = (await login.cookies()).filter((c) => c.name.includes("session"));
+// Clarity (conector opcional): apagado no deja rastro; encendido carga su
+// etiqueta y tapa TODO el texto de las grabaciones (src/lib/clarity.ts).
+const html = await (await login.request.get(`${BASE}/login`)).text();
+if (process.env.CLARITY_PROJECT_ID) {
+  ok("Clarity encendido: carga su etiqueta", html.includes("clarity.ms/tag/"));
+  ok("Clarity encendido: el texto va tapado", html.includes('data-clarity-mask="True"'));
+} else {
+  ok("Clarity apagado: nada de Clarity en la página", !html.includes("clarity.ms/tag/") && !html.includes(`data-clarity-mask="True"`));
+}
 await login.close();
 
 for (const tema of TEMAS) {
