@@ -172,6 +172,7 @@ try {
     join member m on m.organization_id = om.organization_id join "user" u on u.id = m.user_id
     where u.email = ${ADMIN.email} limit 1`;
   await sql`update organization_module set trabajo = true where organization_id = ${org}`;
+  await page.waitForTimeout(5500); // el servidor guarda los módulos 5 s en memoria (src/server/modules/store.ts)
   try {
     const id = `tsk_${RUN.padStart(20, "0")}`;
     const t1 = await api("POST", "/api/work/tasks", { title: `Reintento ${RUN}`, id });
