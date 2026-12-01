@@ -3,6 +3,7 @@ import type { Db } from "@/lib/db";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
+import { isPriceTopic, LEARNING_MAX_ENTRIES, STYLE_TITLE, textSimilar, type LearnedItem } from "@/lib/learning";
 
 /**
  * 031 — ÚNICA puerta de escritura de `kb_entry` (el conocimiento que lee el
@@ -101,7 +102,8 @@ export async function updateKbEntry(
 ): Promise<KbEntry | null> {
   const [row] = await getDb()
     .update(schema.kbEntry)
-    .set({ ...patch, updatedAt: new Date() })
+    // 050: lo que el dueño edita (o confirma) ya es suyo: el aprendizaje no lo pisa.
+    .set({ ...patch, origin: "manual", status: "active", updatedAt: new Date() })
     .where(scoped(schema.kbEntry.organizationId, organizationId, and(eq(schema.kbEntry.id, id), owner(agentId))))
     .returning();
   return row ?? null;
@@ -140,7 +142,8 @@ export async function kbForAgent(
   return getDb()
     .select()
     .from(schema.kbEntry)
-    .where(scoped(schema.kbEntry.organizationId, organizationId, or(...parts)))
+    // 050: lo aprendido sobre precios espera la confirmación del dueño.
+    .where(scoped(schema.kbEntry.organizationId, organizationId, or(...parts), eq(schema.kbEntry.status, "active")))
     .orderBy(asc(schema.kbEntry.createdAt));
 }
 
@@ -154,5 +157,97 @@ export function toKbItems(entries: KbEntry[]): KbItem[] {
  * es el del general y no debe ver el conocimiento privado de otros agentes.
  */
 export function generalKbCondition(organizationId: string): SQL {
-  return sql`(${schema.kbEntry.agentId} is null or ${schema.kbEntry.agentId} in (select ${schema.agent.id} from ${schema.agent} where ${schema.agent.organizationId} = ${organizationId} and ${schema.agent.isGeneral} and ${schema.agent.archivedAt} is null))`;
+  return sql`(${schema.kbEntry.status} = 'active' and (${schema.kbEntry.agentId} is null or ${schema.kbEntry.agentId} in (select ${schema.agent.id} from ${schema.agent} where ${schema.agent.organizationId} = ${organizationId} and ${schema.agent.isGeneral} and ${schema.agent.archivedAt} is null)))`;
+}
+
+/**
+ * 050 — Guarda lo que aprendió «Aprender de mis chats» como conocimiento
+ * COMPARTIDO (lo lee el agente general). Reglas:
+ * - Lo que el dueño ya escribió o editó (`manual`) manda: una pregunta
+ *   aprendida igual a una suya no se guarda.
+ * - Una aprendida que vuelve a salir suma veces (no se duplica).
+ * - Precios y promociones quedan `pending` hasta que el dueño los confirma.
+ * - El estilo es UN bloque aprendido; si el dueño lo editó, ya no se toca.
+ * Devuelve cuántas entradas nuevas escribió.
+ */
+export async function saveLearnedKb(
+  organizationId: string,
+  items: LearnedItem[],
+  style: string | null,
+  db: Db = getDb()
+): Promise<number> {
+  const existing = await db
+    .select()
+    .from(schema.kbEntry)
+    .where(scoped(schema.kbEntry.organizationId, organizationId, isNull(schema.kbEntry.agentId)));
+  const now = new Date();
+  let created = 0;
+  let learnedLeft = LEARNING_MAX_ENTRIES - existing.filter((e) => e.origin === "learned" && e.kind === "qa").length;
+
+  for (const it of items) {
+    const question = it.kind === "objection" ? `Si el cliente dice: «${it.question}»` : it.question;
+    const same = existing.find((e) => e.kind === "qa" && e.question && textSimilar(e.question, question));
+    if (same) {
+      if (same.origin === "learned") {
+        await db
+          .update(schema.kbEntry)
+          .set({ learnedCount: same.learnedCount + it.count, learnedAt: now, updatedAt: now })
+          .where(scoped(schema.kbEntry.organizationId, organizationId, eq(schema.kbEntry.id, same.id)));
+        same.learnedCount += it.count;
+      }
+      continue;
+    }
+    if (learnedLeft <= 0) continue;
+    const [row] = await db
+      .insert(schema.kbEntry)
+      .values({
+        id: newId("kbEntry"),
+        organizationId,
+        agentId: null,
+        kind: "qa",
+        question,
+        answer: it.answer,
+        origin: "learned",
+        status: isPriceTopic(question, it.answer) ? "pending" : "active",
+        learnedCount: it.count,
+        learnedAt: now,
+      })
+      .returning();
+    existing.push(row!);
+    learnedLeft--;
+    created++;
+  }
+
+  if (style) {
+    const block = existing.find((e) => e.kind === "block" && e.content?.startsWith(STYLE_TITLE));
+    if (!block) {
+      await db.insert(schema.kbEntry).values({
+        id: newId("kbEntry"),
+        organizationId,
+        agentId: null,
+        kind: "block",
+        content: style,
+        origin: "learned",
+        status: "active",
+        learnedCount: 1,
+        learnedAt: now,
+      });
+      created++;
+    } else if (block.origin === "learned") {
+      await db
+        .update(schema.kbEntry)
+        .set({ content: style, learnedAt: now, updatedAt: now })
+        .where(scoped(schema.kbEntry.organizationId, organizationId, eq(schema.kbEntry.id, block.id)));
+    }
+  }
+  return created;
+}
+
+/** 050 — Borra TODO lo aprendido (el dueño empieza de cero). Lo suyo no se toca. */
+export async function deleteLearnedKb(organizationId: string, db: Db = getDb()): Promise<number> {
+  const rows = await db
+    .delete(schema.kbEntry)
+    .where(scoped(schema.kbEntry.organizationId, organizationId, eq(schema.kbEntry.origin, "learned")))
+    .returning({ id: schema.kbEntry.id });
+  return rows.length;
 }

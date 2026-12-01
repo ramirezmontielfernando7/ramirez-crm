@@ -62,6 +62,10 @@ function qa(question: string, answer: string): KbEntry {
     answer,
     content: null,
     agentId: null,
+    origin: "manual",
+    status: "active",
+    learnedCount: 0,
+    learnedAt: null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };

@@ -33,6 +33,11 @@ export const TENANT_QUERY_EXCEPTIONS: Record<string, { max: number; motivo: stri
     motivo:
       "Fase 3, PR 2 — El administrador de plataforma gestiona organizaciones (está POR ENCIMA de ellas): cuántas personas tiene cada una, sus Propietarios, si tiene WhatsApp conectado, sus miembros (nombre, correo, rol) y cerrar sus sesiones al suspender. Solo metadatos, nunca contenido; detrás de withPlatformAdmin (404 a todos los demás) y con el pool de sistema.",
   },
+  "server/learning/index.ts": {
+    max: 1,
+    motivo:
+      "050 — «Aprender de mis chats»: la revisión cada hora lista las organizaciones ACTIVAS con el aprendizaje encendido y sin pasada en 24 h; cruza organizaciones a propósito, pool de sistema. Cada pasada corre después a nombre de la suya (runWithOrganization).",
+  },
   "server/meta-sync/daily.ts": {
     max: 2,
     motivo:

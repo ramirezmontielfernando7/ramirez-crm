@@ -44,6 +44,7 @@ externas: el trabajo en segundo plano (agente, Laboratorio) es in-process.
 | El conocimiento | `src/server/agents/kb.ts` |
 | Los documentos que consulta el agente | `src/server/kb-docs/` |
 | Que la IA vea fotos y entienda notas de voz | `src/server/media-understanding/` |
+| «Aprender de mis chats» (el agente aprende solo) | `src/server/learning/` |
 | La vista previa del editor de agentes | `src/server/agents/preview.ts` |
 | Las pantallas del Laboratorio | `src/app/(app)/lab/` |
 | Los clientes simulados del Estudio de IA | `src/server/lab/simulated.ts` |
