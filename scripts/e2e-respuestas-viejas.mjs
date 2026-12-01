@@ -214,10 +214,65 @@ try {
     await page.waitForTimeout(2000);
     const [{ n: n2b }] = await sql`select count(*)::int as n from work_task where organization_id = ${org} and title = ${titulo}`;
     ok("un alta nueva intencional sí crea otra", n2b === 2, String(n2b));
+
+    console.log("\n== Un error no es un cero (bloque 3) ==");
+    // Cada pantalla con SU lectura fallando: se ve el aviso con Reintentar y
+    // NO el texto que haría pensar que no hay datos.
+    const casos = [
+      { ruta: "/settings/team", falla: "**/api/settings/team", nunca: /personas? en tu equipo/, nombre: "Equipo (V-EQ-01)" },
+      { ruta: "/lab", falla: "**/api/lab/agents/stats", nunca: null, nombre: "Agentes: estadísticas (V-LAB-02)" },
+      { ruta: "/lab", falla: "**/api/lab/assignments", nunca: /Sin asignar/, nombre: "Agentes: etapas (V-LAB-01)" },
+      { ruta: "/lab/evaluaciones", falla: "**/api/lab/runs", nunca: /Todavía no pruebas/, nombre: "Pruebas del agente (V-LAB-04)" },
+      { ruta: "/trabajo/tareas", falla: "**/api/work/notes", nunca: /Aún no tienes notas/, nombre: "Notas recientes en Tareas (V-TAR-01)" },
+      { ruta: "/settings/opt-out", falla: "**/api/settings/messaging", nunca: null, nombre: "Bajas automáticas (V-BAJA-01)" },
+      { ruta: "/settings/auto-mensajes", falla: "**/api/settings/auto-replies", nunca: null, nombre: "Mensajes automáticos (V-AUTO-02)" },
+      { ruta: "/settings/calendar", falla: "**/api/calendar/availability", nunca: /Sin huecos/, nombre: "Próximos huecos (V-ACAL-01)" },
+      { ruta: "/settings/calendar", falla: "**/api/calendar/settings", nunca: null, nombre: "Ajustes de agenda (V-ACAL-02)" },
+      { ruta: "/campaigns/metrics", falla: "**/api/campaigns/metrics?*", nunca: null, nombre: "Métricas de campañas (V-CAMP-M01)" },
+    ];
+    for (const c of casos) {
+      await page.route(c.falla, (route) =>
+        route.request().method() === "GET" ? route.fulfill({ status: 503, contentType: "application/json", body: '{"error":{"message":"falla simulada"}}' }) : route.continue()
+      );
+      await page.goto(`${BASE}${c.ruta}`, { timeout: 180000, waitUntil: "domcontentloaded" });
+      const aviso = page.getByTestId("load-error").first();
+      const hay = await visible(aviso, 60000);
+      ok(`${c.nombre}: dice que falló, con Reintentar`, hay && (await aviso.getByRole("button", { name: "Reintentar" }).isVisible()));
+      if (c.nunca) ok(`${c.nombre}: no aparenta «vacío»`, !c.nunca.test(await page.locator("main").innerText().catch(() => "")));
+      await page.unroute(c.falla);
+      if (hay) {
+        await aviso.getByRole("button", { name: "Reintentar" }).click();
+        ok(`${c.nombre}: Reintentar quita el aviso`, await aviso.waitFor({ state: "detached", timeout: 30000 }).then(() => true, () => false));
+      }
+    }
+
+    // Notas: la lista de «Notas» no queda bajo «Archivadas» si esa lectura falla (V-NOT-01).
+    await page.goto(`${BASE}/trabajo/notas`, { timeout: 180000 });
+    await page.getByText(`Nota ${RUN}`).first().waitFor({ timeout: 45000 }).catch(() => {});
+    await page.route("**/api/work/notes?archived=1", (route) => route.fulfill({ status: 503, body: "{}" }));
+    await page.getByRole("button", { name: "Archivadas" }).click();
+    ok("Archivadas con fallo: lo dice con Reintentar", await visible(page.getByTestId("load-error")));
+    ok("…y no muestra notas activas como archivadas", (await page.getByText(`Nota ${RUN}`).count()) === 0);
+    await page.unroute("**/api/work/notes?archived=1");
   } finally {
     await sql`update organization_module set trabajo = ${antes ?? false} where organization_id = ${org}`;
     await sql.end();
   }
+
+  console.log("\n== Iniciar sesión con el servidor caído (V-LOGIN-01) ==");
+  const anon = await browser.newContext();
+  const lp = await anon.newPage();
+  await lp.route("**/api/auth/sign-in/email", (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
+  await lp.goto(`${BASE}/login`, { timeout: 180000 });
+  await lp.getByLabel("Correo").fill(ADMIN.email);
+  await lp.getByLabel("Contraseña").fill("lo-que-sea");
+  await lp.getByRole("button", { name: "Entrar" }).click();
+  const msg = lp.getByRole("alert").filter({ hasText: /servidor|incorrectos/ });
+  await msg.first().waitFor({ timeout: 30000 }).catch(() => {});
+  const texto = await msg.first().innerText().catch(() => "");
+  ok("un 503 NO dice «Correo o contraseña incorrectos»", /No pudimos conectar/.test(texto) && !/incorrectos/.test(texto), texto);
+  ok("…y el correo sigue escrito", (await lp.getByLabel("Correo").inputValue()) === ADMIN.email);
+  await anon.close();
 } finally {
   await browser.close();
 }

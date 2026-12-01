@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ContactSearch } from "./contact-search";
 import { EmptyState } from "@/components/ui/empty-state";
+import { LoadError } from "@/components/ui/load-error";
 
 /**
  * 033, PR 2 — Notas, como Google Keep: tarjetas de colores (las fijadas
@@ -43,6 +44,8 @@ export function NotesClient({ initialNoteId, draftLink }: { initialNoteId: strin
   const [notes, setNotes] = useState<NoteDto[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** La nota del enlace `?nota=` no se pudo abrir (no es un fallo de la lista). */
+  const [linkError, setLinkError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Selected>(draftLink ? { kind: "new", link: draftLink } : null);
   const seq = useRef(0);
 
@@ -59,7 +62,12 @@ export function NotesClient({ initialNoteId, draftLink }: { initialNoteId: strin
     setNotes(res.data.notes);
   }, [archived]);
 
+  // V-NOT-01: al cambiar de pestaña, la lista anterior no se queda bajo el
+  // título nuevo (las activas no aparecen como «Archivadas»).
   useEffect(() => {
+    setNotes([]);
+    setLoaded(false);
+    setError(null);
     void refetch();
   }, [refetch]);
 
@@ -74,7 +82,7 @@ export function NotesClient({ initialNoteId, draftLink }: { initialNoteId: strin
     if (!initialNoteId) return;
     void fetchJson<{ note: NoteDto }>(`/api/work/notes/${encodeURIComponent(initialNoteId)}`).then((res) => {
       if (res.ok) setSelected({ kind: "note", note: res.data.note });
-      else setError(res.status === 404 ? "Esa nota no existe o no la puedes ver" : res.error);
+      else setLinkError(res.status === 404 ? "Esa nota no existe o no la puedes ver" : res.error);
     });
   }, [initialNoteId]);
 
@@ -115,14 +123,17 @@ export function NotesClient({ initialNoteId, draftLink }: { initialNoteId: strin
           Aquí están las notas que escribiste. Las del equipo sobre un cliente se ven en su chat, en «Notas de trabajo».
         </p>
 
-        {error && (
+        {linkError && (
           <p role="alert" className="mx-4 mb-2 rounded-md border border-danger-soft bg-danger-tint px-3 py-2 text-sm text-danger-text sm:mx-6">
-            {error}
+            {linkError}
           </p>
+        )}
+        {error && (
+          <LoadError className="mx-4 mb-2 sm:mx-6" message={error} onRetry={() => void refetch()} />
         )}
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 sm:px-6">
-          {loaded && notes.length === 0 ? (
+          {loaded && notes.length === 0 && !error ? (
             <EmptyState
               className="mt-4"
               icon={StickyNote}

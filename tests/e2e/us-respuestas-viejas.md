@@ -11,3 +11,10 @@ Origen: auditoría de Codex del 2026-12 (hallazgos V-CAMP-01 y V-MARCA-01).
 ## Marca del CRM (V-MARCA-01)
 1. Si la lectura de la marca guardada falla, no se abre el formulario (guardar mandaría moneda y color por defecto) y hay **Reintentar**.
 2. Con la lectura bien, cambiar la moneda pide confirmarlo aparte («Sí, cambiar moneda») antes de guardar.
+
+## Un error no es un cero (bloque 3)
+Con la lectura de cada pantalla fallando (503 simulado), se ve un aviso con **Reintentar** y no el texto de «vacío»; Reintentar con el servidor bien quita el aviso:
+Equipo (no «0 personas»), Agentes (etapas: no «Sin asignar»; estadísticas: no ceros), Pruebas del agente (no «Todavía no pruebas»), Notas recientes en Tareas (no «Aún no tienes notas»), Bajas automáticas, Mensajes automáticos, Agenda (no «Sin huecos»; ajustes sin «Cargando…» eterno), Métricas de campañas (las cifras viejas se rotulan como del periodo anterior y el CSV sigue a las cifras que se ven), Notas archivadas (no se muestran las activas). Citas: «Nada agendado» solo con la lista vacía del rango vigente; el aviso de recorte solo para su rango.
+
+## Iniciar sesión (V-LOGIN-01)
+Un 503 dice «No pudimos conectar con el servidor», no «Correo o contraseña incorrectos», y el correo se queda escrito.

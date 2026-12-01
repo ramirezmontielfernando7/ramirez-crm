@@ -22,6 +22,7 @@ import { ContactSearch } from "./contact-search";
 import { noteBackground } from "./notes-client";
 import type { NoteDto } from "@/lib/work";
 import { EmptyState } from "@/components/ui/empty-state";
+import { LoadError } from "@/components/ui/load-error";
 
 /**
  * 033 — Tareas, como los Recordatorios del iPhone: una lista con alta rápida
@@ -98,15 +99,21 @@ function groupTasks(tasks: TaskDto[], now: Date, shownDone: (t: TaskDto) => bool
 /** Notas recientes: lo que se ve a la derecha mientras no hay una tarea abierta. */
 function NotesPreview() {
   const [notes, setNotes] = useState<NoteDto[] | null>(null);
+  // V-TAR-01: un fallo no es «Aún no tienes notas».
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
+    setFailed(false);
     void fetchJson<{ notes: NoteDto[] }>("/api/work/notes").then((res) => {
-      if (alive) setNotes(res.ok ? res.data.notes : []);
+      if (!alive) return;
+      if (res.ok) setNotes(res.data.notes);
+      else setFailed(true);
     });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [attempt]);
   return (
     <div className="flex h-full min-h-0 flex-col" aria-label="Notas">
       <div className="flex items-center justify-between px-4 pb-2 pt-3 sm:px-6">
@@ -116,7 +123,9 @@ function NotesPreview() {
         </Link>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 sm:px-6">
-        {notes === null ? (
+        {failed && notes === null ? (
+          <LoadError message="No pudimos cargar tus notas." onRetry={() => setAttempt((n) => n + 1)} />
+        ) : notes === null ? (
           <p className="text-sm text-text-3">Cargando…</p>
         ) : notes.length === 0 ? (
           <EmptyState

@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadError } from "@/components/ui/load-error";
 import { useEffect, useState } from "react";
 import { Download, Info } from "lucide-react";
 import { fetchJson } from "@/lib/fetch-json";
@@ -70,24 +71,30 @@ export function MetricsClient({ today, timezone }: { today: string; timezone: st
   const [data, setData] = useState<CampaignMetricsDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  /** V-CAMP-M01: el filtro al que pertenecen las cifras que se ven. */
+  const [dataQuery, setDataQuery] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   const query = `from=${range.from}&to=${range.to}${phone ? `&phone=${encodeURIComponent(phone)}` : ""}`;
+  const stale = !!data && dataQuery !== query;
 
   useEffect(() => {
     let vivo = true;
     setLoading(true);
+    setError(null);
     void fetchJson<CampaignMetricsDto>(`/api/campaigns/metrics?${query}`).then((res) => {
       if (!vivo) return;
       setLoading(false);
       if (res.ok) {
         setData(res.data);
+        setDataQuery(query);
         setError(null);
       } else setError(res.error);
     });
     return () => {
       vivo = false;
     };
-  }, [query]);
+  }, [query, attempt]);
 
   const t = data?.totals;
   const cur = data?.cost.estimatedCurrency ?? data?.cost.reportedCurrency ?? null;
@@ -120,7 +127,8 @@ export function MetricsClient({ today, timezone }: { today: string; timezone: st
             </select>
           )}
           <a
-            href={`/api/campaigns/metrics/export?${query}`}
+            // El CSV es del MISMO periodo que las cifras que se ven.
+            href={`/api/campaigns/metrics/export?${dataQuery ?? query}`}
             data-testid="metrics-export"
             className="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium text-text-2 hover:bg-accent hover:text-foreground"
           >
@@ -129,11 +137,20 @@ export function MetricsClient({ today, timezone }: { today: string; timezone: st
         </div>
       </div>
 
-      {error && <p className="text-sm text-danger-text">{error}</p>}
+      {error && (
+        <LoadError
+          message={
+            stale
+              ? `No pudimos cargar las métricas del periodo elegido (${error}). Las cifras de abajo son del periodo anterior.`
+              : `No pudimos cargar las métricas: ${error}`
+          }
+          onRetry={() => setAttempt((n) => n + 1)}
+        />
+      )}
       {loading && !data && <p className="text-sm text-muted-foreground">Cargando métricas…</p>}
 
       {data && t && (
-        <div className={loading ? "space-y-4 opacity-60 transition-opacity" : "space-y-4"}>
+        <div className={loading || stale ? "space-y-4 opacity-60 transition-opacity" : "space-y-4"} data-stale={stale || undefined}>
           <section aria-label="Indicadores" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi testId="kpi-sent" label="Enviados" value={nf.format(t.sent)} hint="aceptados por Meta" />
             <Kpi testId="kpi-delivered" label="Entregados" value={nf.format(t.delivered)} hint={formatPct(t.delivered, t.sent)} good />

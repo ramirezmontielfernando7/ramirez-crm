@@ -18,7 +18,13 @@ export function AgendaList({
   today,
   selectedId,
   onSelect,
+  ready = true,
 }: {
+  /**
+   * V-AGEN-01: la lista vacía de ESTE rango ya llegó bien. Mientras carga o
+   * si falló, no se dice «Nada agendado» (el aviso de fallo va arriba).
+   */
+  ready?: boolean;
   range: DateRange;
   bookings: Booking[];
   timezone: string;
@@ -42,6 +48,9 @@ export function AgendaList({
       .map(([day, items]) => ({ day, items: items.sort((a, b) => a.startMin - b.startMin) }));
   }, [bookings, timezone, range.from, range.to]);
 
+  if (groups.length === 0 && !ready) {
+    return <div className="flex min-h-0 flex-1 rounded-lg border bg-card" aria-busy="true" />;
+  }
   if (groups.length === 0) {
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 rounded-lg border bg-card p-8 text-center">

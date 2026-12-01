@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { LoadError } from "@/components/ui/load-error";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -58,32 +59,34 @@ export function AgendaClient() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // V-ACAL-01/02: un fallo de lectura no es «Sin huecos» ni un «Cargando…» eterno.
+  const [settingsFailed, setSettingsFailed] = useState(false);
+  const [slotsFailed, setSlotsFailed] = useState(false);
 
-  useEffect(() => {
-    void (async () => {
-      const [cfg, avail] = await Promise.all([
-        fetch("/api/calendar/settings").catch(() => null),
-        fetch("/api/calendar/availability").catch(() => null),
-      ]);
-      if (cfg?.ok) {
-        const data = (await cfg.json()) as { settings: Settings };
-        setSettings(data.settings);
-      }
-      if (avail?.ok) {
-        const data = (await avail.json()) as { slots: { label: string }[] };
-        setSlots(data.slots.slice(0, 5));
-      } else {
-        setSlots([]);
-      }
-    })();
+  const loadSettings = useCallback(async () => {
+    setSettingsFailed(false);
+    const cfg = await fetch("/api/calendar/settings").catch(() => null);
+    const data = cfg?.ok ? ((await cfg.json().catch(() => null)) as { settings: Settings } | null) : null;
+    if (data) setSettings(data.settings);
+    else setSettingsFailed(true);
   }, []);
 
-  async function refreshPreview() {
+  const refreshPreview = useCallback(async () => {
+    setSlotsFailed(false);
+    setSlots(null);
     const res = await fetch("/api/calendar/availability").catch(() => null);
-    if (!res?.ok) return setSlots([]);
-    const data = (await res.json()) as { slots: { label: string }[] };
+    const data = res?.ok ? ((await res.json().catch(() => null)) as { slots: { label: string }[] } | null) : null;
+    if (!data) {
+      setSlotsFailed(true);
+      return;
+    }
     setSlots(data.slots.slice(0, 5));
-  }
+  }, []);
+
+  useEffect(() => {
+    void loadSettings();
+    void refreshPreview();
+  }, [loadSettings, refreshPreview]);
 
   function patch(next: Partial<Settings>) {
     setSettings((s) => (s ? { ...s, ...next } : s));
@@ -161,7 +164,12 @@ export function AgendaClient() {
     void refreshPreview();
   }
 
-  if (!settings) return <p className="text-sm text-text-3">Cargando…</p>;
+  if (!settings)
+    return settingsFailed ? (
+      <LoadError message="No pudimos cargar tus ajustes de agenda. No cambió nada." onRetry={() => void loadSettings()} />
+    ) : (
+      <p className="text-sm text-text-3">Cargando…</p>
+    );
 
   return (
     <div className="space-y-6">
@@ -391,7 +399,8 @@ export function AgendaClient() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {slots === null && <p className="text-sm text-text-3">Calculando…</p>}
+          {slotsFailed && <LoadError message="No pudimos calcular los próximos huecos." onRetry={() => void refreshPreview()} />}
+          {slots === null && !slotsFailed && <p className="text-sm text-text-3">Calculando…</p>}
           {slots?.length === 0 && (
             <p className="text-sm text-text-3">
               Sin huecos: revisa el horario, el aviso mínimo o si ya está todo

@@ -7,6 +7,7 @@ import { ArrowRight, Bot, Info, MoreHorizontal, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { LoadError } from "@/components/ui/load-error";
 import { ArchiveExclusiveDocsChoice } from "@/components/lab/agent-doc-sources";
 import { PAUSE_CHANGED_EVENT } from "@/components/lab/agent-pause-bar";
 import { AiSwitchCard } from "@/components/lab/ai-switch-card";
@@ -20,8 +21,10 @@ import { call, type AgentSummary } from "@/components/lab/agents-api";
 
 type StageView = { stageName: string; agent: { id: string } | null };
 
-function servesLabel(a: AgentSummary, stages: StageView[]): string {
+function servesLabel(a: AgentSummary, stages: StageView[] | null): string {
   if (a.isGeneral) return "Todos los chats sin etapa asignada";
+  // V-LAB-01: sin la lectura de etapas no se sabe; no es «Sin asignar».
+  if (stages === null) return "No se pudo leer";
   const mine = stages.filter((s) => s.agent?.id === a.id).map((s) => s.stageName);
   return mine.length ? mine.join(", ") : "Sin asignar";
 }
@@ -47,8 +50,11 @@ export function AgentsList() {
   const router = useRouter();
   const [data, setData] = useState<Listing | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [stages, setStages] = useState<StageView[]>([]);
+  /** null = la lectura de etapas falló (no es «Sin asignar»). */
+  const [stages, setStages] = useState<StageView[] | null>([]);
   const [stats, setStats] = useState<AgentStatsDto | null>(null);
+  /** V-LAB-02: las estadísticas no cargaron (no son ceros). */
+  const [statsFailed, setStatsFailed] = useState(false);
   const [aiPercent, setAiPercent] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,9 +72,10 @@ export function AgentsList() {
       setLoadError(null);
     } else setLoadError(r.message);
     const st = await call<{ stages: StageView[] }>("/api/lab/assignments");
-    if (st.ok) setStages(st.data.stages);
+    setStages(st.ok ? st.data.stages : null);
     const sx = await call<AgentStatsDto>("/api/lab/agents/stats");
     if (sx.ok) setStats(sx.data);
+    setStatsFailed(!sx.ok);
     // Solo el Propietario ve «Uso y plan»; a los demás la tarjeta no aparece.
     const u = await call<{ usage: { ai: { total: { percent: number | null } } } }>("/api/usage");
     setAiPercent(u.ok ? u.data.usage.ai.total.percent : null);
@@ -244,6 +251,20 @@ export function AgentsList() {
             {error}
           </p>
         )}
+        {(stages === null || statsFailed) && (
+          <LoadError
+            message={
+              stages === null && statsFailed
+                ? "No pudimos cargar qué etapa atiende cada agente ni sus estadísticas."
+                : stages === null
+                  ? "No pudimos cargar qué etapa atiende cada agente."
+                  : stats
+                    ? "No pudimos actualizar las estadísticas; ves las últimas que cargaron."
+                    : "No pudimos cargar las estadísticas de los agentes."
+            }
+            onRetry={() => void load()}
+          />
+        )}
 
         <div role="table" aria-label="Agentes" className="overflow-hidden rounded-lg border bg-card">
           <div role="row" className={cn("hidden gap-4 border-b bg-subtle px-4 py-2 text-xs font-medium text-text-2 md:grid", cols)}>
@@ -290,9 +311,11 @@ export function AgentsList() {
                 )}
               </span>
               <span role="cell" className="truncate text-[13px] text-text-2">{servesLabel(a, stages)}</span>
-              <span role="cell" className="text-[14px] font-semibold tabular-nums">{a.status === "draft" ? 0 : st.chats}</span>
+              <span role="cell" className="text-[14px] font-semibold tabular-nums">
+                {a.status === "draft" ? 0 : stats ? st.chats : <span className="text-text-3" title="No se pudo leer">—</span>}
+              </span>
               <span role="cell" className="flex items-center gap-2 text-[13px] tabular-nums">
-                {pct === null || a.status === "draft" ? (
+                {pct === null || a.status === "draft" || !stats ? (
                   <span className="text-text-3">—</span>
                 ) : (
                   <>

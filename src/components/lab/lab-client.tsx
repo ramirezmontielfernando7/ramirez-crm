@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Loader2, Play, RotateCw, ShieldCheck, Sparkles } from "lucide-react";
 import { useEvents } from "@/components/use-events";
+import { LoadError } from "@/components/ui/load-error";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { AgentReview, type ReviewSuggestionDto } from "@/components/lab/agent-review";
@@ -74,6 +75,7 @@ export function LabClient() {
   const [count, setCount] = useState<(typeof COUNTS)[number]>(5);
   const [runs, setRuns] = useState<Run[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [runsFailed, setRunsFailed] = useState(false);
   const [aiConfigured, setAiConfigured] = useState(true);
   const [runId, setRunId] = useState<string | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -100,9 +102,11 @@ export function LabClient() {
 
   const refetchRuns = useCallback(async () => {
     const res = await fetch("/api/lab/runs").catch(() => null);
+    const data = res?.ok ? ((await res.json().catch(() => null)) as { runs: Run[]; aiConfigured: boolean } | null) : null;
     setLoaded(true);
-    if (!res?.ok) return;
-    const data = (await res.json()) as { runs: Run[]; aiConfigured: boolean };
+    // V-LAB-04: un fallo no es «Todavía no pruebas a este agente».
+    setRunsFailed(!data);
+    if (!data) return;
     setRuns(data.runs);
     setAiConfigured(data.aiConfigured);
   }, []);
@@ -245,6 +249,8 @@ export function LabClient() {
             <p className="m-4 rounded-lg border border-dashed p-4 text-sm text-text-2">Configura el proveedor de IA de la instancia para probar a tus agentes.</p>
           ) : !loaded ? (
             <p className="p-4 text-sm text-text-3">Cargando…</p>
+          ) : runsFailed && !selectedRun ? (
+            <LoadError className="m-4" message="No pudimos cargar las pruebas de este agente." onRetry={() => void refetchRuns()} />
           ) : !selectedRun ? (
             <p className="m-4 rounded-lg border border-dashed p-6 text-center text-sm text-text-2" data-testid="lab-sim-empty">
               Todavía no pruebas a este agente. Inventamos clientes con lo que sabe tu agente (instrucciones, conocimiento y documentos): elige
