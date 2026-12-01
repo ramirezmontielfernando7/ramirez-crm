@@ -164,8 +164,11 @@ describe("C1-A2 · contrato web y móvil con Postgres y RLS", () => {
     const native = await mobileToken();
     const browser = await webCookie();
     const auth = native.get("authorization")!;
-    const tail = auth.at(-1);
-    const altered = new Headers({ authorization: auth.slice(0, -16) + (tail === "a" ? "b" : "a") + auth.slice(-15) });
+    // Se cambia el carácter en -16 por OTRO distinto: antes se elegía según el
+    // último carácter y, si el de -16 ya era esa letra, el token no cambiaba
+    // y la prueba fallaba al azar (200 en vez de 401).
+    const target = auth.at(-16);
+    const altered = new Headers({ authorization: auth.slice(0, -16) + (target === "a" ? "b" : "a") + auth.slice(-15) });
     for (const headers of [bearer("raw"), altered]) {
       expect((await getPage(headers)).status).toBe(401);
       expect(await sessionFromHeaders(headers)).toBeNull();
