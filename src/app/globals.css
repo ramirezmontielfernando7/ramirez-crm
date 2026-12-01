@@ -220,7 +220,7 @@
     --accent-soft: #184f5f;
     --accent-tint: #1a3f51;
     --accent-wash: color-mix(in srgb, var(--accent) 22%, var(--surface));
-    --accent-text: #63bcbe;
+    --accent-text: #80c8cb;
     --accent-fg: #0f1419;
     --accent-ink: var(--accent-text);
     --ring: var(--accent-hover);

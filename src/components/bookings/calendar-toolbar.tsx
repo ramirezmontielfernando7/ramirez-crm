@@ -153,7 +153,7 @@ export function CalendarToolbar({
               onClick={() => onView(v)}
               className={cn(
                 "h-7 rounded-full px-3 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
-                view === v ? "bg-background text-foreground shadow-sm" : "text-text-3 hover:text-foreground"
+                view === v ? "bg-background text-foreground shadow-sm" : "text-text-2 hover:text-foreground"
               )}
             >
               {VIEW_LABEL[v]}

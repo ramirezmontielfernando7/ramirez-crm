@@ -666,8 +666,12 @@ function DraggableLead({
   onEditAmount: (lead: BoardLead) => void;
   onOpen: (lead: BoardLead) => void;
 }) {
+  // `group` y no `button`: la tarjeta lleva botones dentro (monto) y un botón
+  // no puede contener otro (axe: nested-interactive). Sigue enfocable y abre
+  // con Enter/Espacio.
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: lead.id,
+    attributes: { role: "group" },
   });
   return (
     <div

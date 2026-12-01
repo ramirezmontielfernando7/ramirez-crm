@@ -23,13 +23,14 @@ function contentSecurityPolicy(dev: boolean): string {
   return [
     "default-src 'self'",
     // Tech Provider: el SDK de Facebook abre «Conectar con Facebook».
-    `script-src 'self' 'unsafe-inline' https://connect.facebook.net${dev ? " 'unsafe-eval'" : ""}`,
+    // Microsoft Clarity (opcional, src/lib/clarity.ts): sus dominios oficiales.
+    `script-src 'self' 'unsafe-inline' https://connect.facebook.net https://*.clarity.ms${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    "img-src 'self' data: blob: https://*.clarity.ms https://c.bing.com",
     "media-src 'self' data: blob:",
     "font-src 'self' data:",
     // En desarrollo, el recargado en caliente de Next usa un WebSocket.
-    `connect-src 'self' https://*.facebook.com${dev ? " ws: wss:" : ""}`,
+    `connect-src 'self' https://*.facebook.com https://*.clarity.ms https://c.bing.com${dev ? " ws: wss:" : ""}`,
     "frame-src https://*.facebook.com",
     "object-src 'none'",
     "base-uri 'self'",

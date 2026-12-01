@@ -238,14 +238,19 @@ function darkAccentSet(accentHex: string, r: DarkRecipe): AccentSet {
     base = mix(base, WHITE, 0.1);
   }
   const tint = mix(base, r.bg, r.tint);
+  const soft = mix(base, r.bg, r.soft);
   let text = mix(base, WHITE, r.text);
-  while (contrast(text, tint) < 4.5 && luminance(text) < 0.95) {
+  // AA sobre tint Y sobre soft: el menú activo y las pastillas usan soft.
+  while (
+    (contrast(text, tint) < 4.5 || contrast(text, soft) < 4.5) &&
+    luminance(text) < 0.95
+  ) {
     text = mix(text, WHITE, 0.1);
   }
   return {
     accent: rgbToHex(base),
     hover: rgbToHex(mix(base, WHITE, 0.16)),
-    soft: rgbToHex(mix(base, r.bg, r.soft)),
+    soft: rgbToHex(soft),
     tint: rgbToHex(tint),
     text: rgbToHex(text),
     fg: inkOn(base),

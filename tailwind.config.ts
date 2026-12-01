@@ -19,6 +19,10 @@ import animate from "tailwindcss-animate";
  *    silencio. Usa un token propio (p. ej. `--accent-veil`) o `opacity-*`.
  */
 const config: Config = {
+  // `dark:` sigue al tema de la APP (`data-theme` en <html>), no al del
+  // sistema operativo: con el tema oscuro elegido y el teléfono en claro, las
+  // etiquetas de color salían ilegibles (auditoría de accesibilidad 2026-12).
+  darkMode: ["selector", '[data-theme="dark"]'],
   content: ["./src/**/*.{ts,tsx}"],
   theme: {
     extend: {

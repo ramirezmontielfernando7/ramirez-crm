@@ -47,7 +47,7 @@ export function LoginForm({ signupOpen }: { signupOpen: boolean }) {
   return (
     <Card className="shadow-md">
       <CardHeader>
-        <CardTitle>Iniciar sesión</CardTitle>
+        <CardTitle as="h2">Iniciar sesión</CardTitle>
       </CardHeader>
       <CardContent>
         <form onSubmit={onSubmit} className="space-y-4">

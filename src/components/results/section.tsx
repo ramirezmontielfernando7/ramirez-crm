@@ -46,7 +46,7 @@ export function Section({
     >
       <header className="flex flex-wrap items-start justify-between gap-2 border-b px-4 py-3 sm:px-5">
         <div className="min-w-0">
-          <h3 className="text-[15px] font-bold tracking-tight">{title}</h3>
+          <h2 className="text-[15px] font-bold tracking-tight">{title}</h2>
           {hint && <p className="mt-0.5 text-xs text-text-3">{hint}</p>}
         </div>
         {right}
@@ -104,5 +104,5 @@ export function Rate({
 
 /** Subtítulo de un bloque dentro de una sección. */
 export function Subhead({ children }: { children: ReactNode }) {
-  return <h4 data-pm="subhead" className="mb-2 text-[13px] font-semibold text-text-2">{children}</h4>;
+  return <h3 data-pm="subhead" className="mb-2 text-[13px] font-semibold text-text-2">{children}</h3>;
 }
