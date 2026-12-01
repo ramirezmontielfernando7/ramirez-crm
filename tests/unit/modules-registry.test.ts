@@ -155,7 +155,7 @@ describe("menú por rol", () => {
     expect(pestañas("contacts")).toEqual(["/contacts"]);
     expect(pestañas("agenda")).toEqual(["/trabajo/tareas", "/bookings", "/trabajo/notas"]);
     expect(pestañas("knowledge")).toEqual(["/knowledge", "/lab/documentos"]);
-    expect(pestañas("lab")).toEqual(["/lab", "/lab/asignacion", "/lab/aprendizaje", "/lab/evaluaciones"]);
+    expect(pestañas("lab")).toEqual(["/lab", "/lab/asignacion", "/lab/evaluaciones"]);
     expect(pestañas("campaigns")).toEqual(["/campaigns", "/campaigns/audiences", "/campaigns/templates", "/campaigns/metrics"]);
     expect(pestañas("results")).toEqual(["/results"]);
     expect(pestañas("asistente")).toEqual(["/asistente"]);

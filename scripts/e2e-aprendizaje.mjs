@@ -235,6 +235,7 @@ async function main() {
         await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 20000 });
         await page.goto(`${BASE}/lab/aprendizaje`);
         await page.getByRole("heading", { name: "Aprender de mis chats" }).waitFor({ timeout: 20000 });
+        ok(`(${nombre}) vive dentro del agente general, en su pestaña «Aprendizaje»`, /\/lab\/agents\//.test(page.url()) && (await page.getByRole("button", { name: "Aprendizaje", pressed: true }).count()) === 1, page.url());
         const texto = await page.textContent("body");
         ok(`(${nombre}) la pantalla muestra lo aprendido`, /Lo que aprendí/.test(texto ?? "") && /Mérida/.test(texto ?? ""));
         const scroll = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
@@ -242,6 +243,11 @@ async function main() {
         ok(`(${nombre}) se ve la tarjeta del sitio web`, /Aprender de mi sitio web/.test(texto ?? ""));
         if (SHOTS) await page.screenshot({ path: `${SHOTS}/aprendizaje-${nombre}.png`, fullPage: false });
         if (nombre === "escritorio") {
+          await page.goto(`${BASE}/lab`);
+          const fila = page.locator('[data-principal="true"]');
+          await fila.waitFor({ timeout: 20000 }).catch(() => {});
+          ok("en «Mis agentes» el principal se distingue (etiqueta «Principal»)", (await fila.count()) === 1 && /principal/i.test(await fila.innerText()));
+          if (SHOTS) await page.screenshot({ path: `${SHOTS}/mis-agentes-principal.png`, fullPage: false });
           // «Mejorar esta respuesta» en la vista previa del agente general.
           const gen = ((await api("/api/lab/agents")).json?.agents ?? []).find((a) => a.isGeneral);
           await page.goto(`${BASE}/lab/agents/${gen?.id}`);

@@ -10,7 +10,7 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
   await requirePagePermission("agent.manage");
   const session = await requireModulePage("agent");
   const { id } = await params;
-  // Los documentos de la IA son del Laboratorio (Pro).
-  const documents = kbDocsEnabled() && (await orgHasModule(session.organizationId, "lab"));
-  return <AgentEditor id={id} documents={documents} />;
+  // Los documentos de la IA y «Aprender de mis chats» son del Laboratorio (Pro).
+  const lab = await orgHasModule(session.organizationId, "lab");
+  return <AgentEditor id={id} documents={kbDocsEnabled() && lab} learning={lab} />;
 }

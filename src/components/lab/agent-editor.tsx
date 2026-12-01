@@ -9,6 +9,7 @@ import { AgentDocSources, AgentExclusiveDocs, ArchiveExclusiveDocsChoice } from 
 import { AgentCreator } from "@/components/lab/agent-creator";
 import { AgentKbPanel } from "@/components/lab/agent-kb-panel";
 import { AgentPauseBar } from "@/components/lab/agent-pause-bar";
+import { LearningClient } from "@/components/lab/learning-client";
 import { AgentPreview } from "@/components/lab/agent-preview";
 import { ConfirmDialog } from "@/components/lab/confirm-dialog";
 import {
@@ -64,7 +65,7 @@ type Dialog = "publish" | "general" | "archive" | null;
  * 037 (PR 2): `documents` (KB_DOCS encendido) muestra «Documentos»: de qué
  * documentos lee el agente.
  */
-export function AgentEditor({ id, documents = false }: { id: string; documents?: boolean }) {
+export function AgentEditor({ id, documents = false, learning = false }: { id: string; documents?: boolean; learning?: boolean }) {
   const router = useRouter();
   const [agent, setAgent] = useState<AgentDetail | null>(null);
   const [cfg, setCfg] = useState<AgentConfig | null>(null);
@@ -76,7 +77,10 @@ export function AgentEditor({ id, documents = false }: { id: string; documents?:
   // La portada del Estudio manda aquí la idea escrita (?idea=) o pide el formulario (?modo=formulario).
   const params = useSearchParams();
   const idea = params.get("idea")?.slice(0, 2000) || undefined;
-  const [mode, setMode] = useState<"creator" | "form" | "versions">(params.get("modo") === "formulario" ? "form" : "creator");
+  const modo = params.get("modo");
+  const [mode, setMode] = useState<"creator" | "form" | "versions" | "learning">(
+    modo === "formulario" ? "form" : modo === "aprendizaje" && learning ? "learning" : "creator"
+  );
   const [section, setSection] = useState("identidad");
   const [dialog, setDialog] = useState<Dialog>(null);
   const [restoring, setRestoring] = useState<AgentVersion | null>(null);
@@ -298,6 +302,8 @@ export function AgentEditor({ id, documents = false }: { id: string; documents?:
           ["creator", "Creador"],
           ["form", "Formulario"],
           ["versions", "Versiones"],
+          // 050 — Lo aprendido lo usa el agente general: vive dentro de él (como en Meta).
+          ...(agent.isGeneral && learning ? ([["learning", "Aprendizaje"]] as const) : []),
         ] as const
       ).map(([m, label]) => (
         <button
@@ -357,9 +363,9 @@ export function AgentEditor({ id, documents = false }: { id: string; documents?:
         ))}
       </div>
 
-      <div className={cn("grid min-h-0 flex-1", mode === "creator" ? "lg:grid-cols-[45fr_55fr]" : "lg:grid-cols-[190px_minmax(0,1fr)_minmax(0,1fr)]")}>
+      <div className={cn("grid min-h-0 flex-1", mode === "creator" || mode === "learning" ? "lg:grid-cols-[45fr_55fr]" : "lg:grid-cols-[190px_minmax(0,1fr)_minmax(0,1fr)]")}>
         {/* Índice de secciones (solo formulario) */}
-        {mode !== "creator" && (
+        {mode !== "creator" && mode !== "learning" && (
           <nav aria-label="Secciones" className="hidden min-h-0 overflow-y-auto border-r px-3 py-4 lg:block">
             {mode === "form" ? (
               <>
@@ -392,6 +398,11 @@ export function AgentEditor({ id, documents = false }: { id: string; documents?:
           {mode === "creator" && (
             <div className="min-h-0 flex-1">
               <AgentCreator config={cfg} onField={setField} initialMessage={idea} />
+            </div>
+          )}
+          {mode === "learning" && (
+            <div className="min-h-0 flex-1">
+              <LearningClient embedded />
             </div>
           )}
           {mode === "versions" && (

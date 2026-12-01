@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ConfirmDialog } from "@/components/lab/confirm-dialog";
-import { LabActions } from "@/components/lab/lab-shell";
 import { call, formatDate } from "@/components/lab/agents-api";
 
 type Learning = {
@@ -36,7 +35,7 @@ type Data = { learning: Learning; entries: Entry[] };
  * conocimiento del agente. Lo de precios y promociones espera su
  * confirmación; editar o confirmar algo lo vuelve suyo (sale de esta lista).
  */
-export function LearningClient() {
+export function LearningClient({ embedded = false }: { embedded?: boolean } = {}) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -144,18 +143,10 @@ export function LearningClient() {
 
   return (
     <div className="h-full overflow-y-auto">
-      {learning.enabled && (
-        <LabActions>
-          <Button variant="outline" size="sm" onClick={() => void learnNow()} disabled={busy || running}>
-            <RefreshCw className={running ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} strokeWidth={1.7} />
-            {running ? "Aprendiendo…" : "Aprender ahora"}
-          </Button>
-        </LabActions>
-      )}
-      <div className="mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
+      <div className={embedded ? "space-y-4 p-4 sm:p-6" : "mx-auto max-w-3xl space-y-4 p-4 sm:p-6"}>
         <section className="rounded-lg border bg-card p-4" aria-label="Aprender de mis chats">
           <div className="flex items-start gap-3">
-            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-brand/10 text-brand">
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-brand-soft text-brand-text">
               <Sparkles className="h-[18px] w-[18px]" strokeWidth={1.7} />
             </span>
             <div className="min-w-0 flex-1">
@@ -177,6 +168,12 @@ export function LearningClient() {
                       : "Empieza en un momento."}
                 </p>
               )}
+              {learning.enabled && (
+                <Button variant="outline" size="sm" className="mt-3" onClick={() => void learnNow()} disabled={busy || running}>
+                  <RefreshCw className={running ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} strokeWidth={1.7} />
+                  {running ? "Aprendiendo…" : "Aprender ahora"}
+                </Button>
+              )}
               {learning.lastError && !running && (
                 <p className="mt-1 text-xs text-warning-text">{learning.lastError}. Lo demás sí se aprendió; se reintenta mañana.</p>
               )}
@@ -186,7 +183,7 @@ export function LearningClient() {
 
         <section className="rounded-lg border bg-card p-4" aria-label="Aprender de mi sitio web">
           <div className="flex items-start gap-3">
-            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-brand/10 text-brand">
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-brand-soft text-brand-text">
               <Globe className="h-[18px] w-[18px]" strokeWidth={1.7} />
             </span>
             <div className="min-w-0 flex-1">
@@ -205,7 +202,7 @@ export function LearningClient() {
                   aria-label="Dirección de tu sitio web"
                   inputMode="url"
                   placeholder="misitio.com"
-                  className="h-9 min-w-0 flex-1 rounded-md border border-border-strong bg-background px-2.5 text-sm"
+                  className="h-9 w-full min-w-0 rounded-md border border-border-strong bg-background px-2.5 text-sm sm:flex-1"
                   value={site}
                   onChange={(ev) => setSite(ev.target.value)}
                 />
