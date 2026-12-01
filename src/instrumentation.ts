@@ -60,6 +60,10 @@ export async function register(): Promise<void> {
     // 049: aviso de chats que un cliente dejó sin respuesta, cada 5 minutos.
     const { startForgottenChatsCheck } = await import("@/server/auto-replies/forgotten");
     startForgottenChatsCheck();
+    // 050: «Aprender de mis chats», una pasada al día por organización que lo
+    // tiene encendido (revisa cada hora; no frena el arranque).
+    const { startDailyLearning } = await import("@/server/learning");
+    startDailyLearning();
     // Conexión directa (PR 2): estado del dispositivo vinculado, cada 5 minutos.
     const { startDirectConnectionCheck } = await import("@/server/direct-connection/link");
     startDirectConnectionCheck();

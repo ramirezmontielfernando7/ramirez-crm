@@ -151,6 +151,10 @@ const PROTEGIDAS: [string, Method, Permission][] = [
   ["lab/assignments/[stageId]", "PUT", "agent.manage"],
   ["lab/assignments/[stageId]", "DELETE", "agent.manage"],
   // 035 — Documentos del agente (Laboratorio → Documentos).
+  ["lab/learning", "GET", "agent.manage"],
+  ["lab/learning", "PUT", "agent.manage"],
+  ["lab/learning", "DELETE", "agent.manage"],
+  ["lab/learning/run", "POST", "agent.manage"],
   ["lab/documents", "GET", "agent.manage"],
   ["lab/documents", "POST", "agent.manage"],
   ["lab/documents/[id]", "GET", "agent.manage"],

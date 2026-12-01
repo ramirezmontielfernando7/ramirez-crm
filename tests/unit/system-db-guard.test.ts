@@ -163,6 +163,10 @@ const PERMITIDOS: Record<string, { usos: number; motivo: string }> = {
     usos: 1,
     motivo: "036 PR 3a: la revisión periódica de avisos de consumo lista las organizaciones ACTIVAS con algún tope de almacenamiento, personas o módulos (cruza organizaciones); la revisión de cada una corre luego a nombre de la suya",
   },
+  "src/server/learning/index.ts": {
+    usos: 1,
+    motivo: "050: la revisión de cada hora lista las organizaciones ACTIVAS con «Aprender de mis chats» encendido y sin pasada en 24 h (cruza organizaciones); cada pasada corre luego a nombre de la suya",
+  },
   "src/server/auto-replies/forgotten.ts": {
     usos: 1,
     motivo: "049: la revisión periódica de chats olvidados lista las organizaciones ACTIVAS con el aviso encendido (cruza organizaciones); la revisión de cada una corre luego a nombre de la suya",

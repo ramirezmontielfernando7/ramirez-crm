@@ -1451,6 +1451,13 @@ export const kbEntry = pgTable(
     content: text("content"),
     /** 031 — NULL = conocimiento compartido; si no, solo de ese agente. */
     agentId: text("agent_id"),
+    /** 050 — `learned` = lo escribió «Aprender de mis chats»; editarlo lo vuelve `manual`. */
+    origin: text("origin", { enum: ["manual", "learned"] }).notNull().default("manual"),
+    /** 050 — `pending` = aprendido sobre precios o promociones: el agente no lo usa hasta que el dueño lo confirma. */
+    status: text("status", { enum: ["active", "pending"] }).notNull().default("active"),
+    /** 050 — En cuántos chats apareció (lo aprendido). */
+    learnedCount: integer("learned_count").notNull().default(0),
+    learnedAt: timestamp("learned_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -1464,6 +1471,24 @@ export const kbEntry = pgTable(
     }).onDelete("cascade"),
   ]
 );
+
+/** 050 — Estado de «Aprender de mis chats» de una organización (una fila). */
+export const aiLearning = pgTable("ai_learning", {
+  organizationId: text("organization_id")
+    .primaryKey()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").notNull().default(false),
+  status: text("status", { enum: ["idle", "running", "failed"] }).notNull().default("idle"),
+  progressDone: integer("progress_done").notNull().default(0),
+  progressTotal: integer("progress_total").notNull().default(0),
+  learnedTotal: integer("learned_total").notNull().default(0),
+  lastError: text("last_error"),
+  /** Hasta qué mensaje se leyó: las pasadas diarias solo leen lo nuevo. */
+  watermarkAt: timestamp("watermark_at"),
+  lastRunAt: timestamp("last_run_at"),
+  startedAt: timestamp("started_at"),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
 
 /**
  * 024 — Conocimientos: material que el EQUIPO consulta y envía a los clientes
