@@ -452,7 +452,7 @@ function OfficialNumberCard({
         <div>
           <p className="text-xl font-semibold">{connection.displayPhoneNumber ?? connection.phoneNumberId}</p>
           <p className="text-sm text-muted-foreground">
-            {connection.verifiedName ? `${connection.verifiedName} · ` : ""}token …{connection.tokenLast4}
+            {connection.verifiedName ? `${connection.verifiedName} · ` : ""}llave de acceso guardada (termina en {connection.tokenLast4})
           </p>
         </div>
         <div className="space-y-1.5" data-testid="numero-nombre">
