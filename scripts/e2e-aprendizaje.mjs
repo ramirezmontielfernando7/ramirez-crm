@@ -122,7 +122,7 @@ async function main() {
     select m.organization_id from member m join "user" u on u.id = m.user_id where u.email = ${ADMIN.email}`;
   ok("su organización existe", Boolean(org));
   // Re-ejecutable: lo que dejó una corrida anterior (SQL de sistema: limpieza de la prueba).
-  await sql`delete from kb_entry where organization_id = ${org} and (origin = 'learned' or question like '%Mérida%' or question like '%plan Pro%')`;
+  await sql`delete from kb_entry where organization_id = ${org} and (origin = 'learned' or question like '%Mérida%' or question like '%plan Pro%' or question like '%chocolate%')`;
   await sql`delete from ai_learning where organization_id = ${org}`;
   // Solo los chats de esta corrida: los anteriores ya quedan «viejos» para la marca.
   await sql`insert into ai_learning (organization_id, enabled, watermark_at) values (${org}, false, now())`;
@@ -176,9 +176,42 @@ async function main() {
     const tras2 = await esperarPasada(antes);
     ok("sin chats nuevos, nada se duplica", (tras2?.entries ?? []).filter((e) => /Mérida/.test(e.question ?? "")).length === 1, JSON.stringify(tras2?.entries?.map((e) => e.question)));
 
+    console.log("\n== 4b. Un chat que tomó el equipo se aprende sin esperar al día ==");
+    const quieto = await post("/api/dev/learning-tick");
+    const tras4 = await estado();
+    ok("sin traspasos nuevos, la revisión de cada hora no relee nada", quieto.status === 200 && tras4?.learning?.lastRunAt === tras2?.learning?.lastRunAt, JSON.stringify(quieto.json));
+    ok("chat tomado por una persona", await chat(pn, 5, "¿Dan factura?", "Sí, damos factura electrónica al momento."));
+    const conv5 = await conversacionDe(`521462${RUN}5`);
+    // Simula el paso del tiempo: el traspaso fue hace 90 min y el chat lleva 1 h quieto.
+    await sql`update conversation set handoff_at = now() at time zone 'utc' - interval '90 minutes', last_message_at = now() at time zone 'utc' - interval '1 hour' where organization_id = ${org} and id = ${conv5?.id}`;
+    await sql`update ai_learning set last_run_at = now() at time zone 'utc' - interval '2 hours', watermark_at = now() at time zone 'utc' - interval '3 hours' where organization_id = ${org}`;
+    const antes4 = (await estado())?.learning?.lastRunAt;
+    const tick = await post("/api/dev/learning-tick");
+    ok("la revisión de cada hora lanza la pasada por el traspaso", tick.status === 200 && tick.json?.started >= 1, JSON.stringify(tick.json));
+    const tras5 = await esperarPasada(antes4);
+    ok("…y aprende lo que contestó el equipo", (tras5?.entries ?? []).some((e) => /factura/i.test(e.question ?? "") && /electrónica/.test(e.answer ?? "")), JSON.stringify(tras5?.entries?.map((e) => e.question)));
+    ok("…sin duplicar lo que ya sabía", (tras5?.entries ?? []).filter((e) => /Mérida/.test(e.question ?? "")).length === 1);
+
+    console.log("\n== 4c. Aprender de mi sitio web ==");
+    const sitio = await post("/api/lab/learning/website", { url: `${BASE}/api/dev/sitio-mock` });
+    ok("leer el sitio → 200", sitio.status === 200, sitio.text.slice(0, 300));
+    ok("leyó la portada y la página del MISMO sitio (no el otro dominio)", sitio.json?.pages === 2, JSON.stringify(sitio.json));
+    const tras6 = (await estado())?.entries ?? [];
+    const ubic = tras6.find((e) => /ubicados/.test(e.question ?? ""));
+    const choco = tras6.find((e) => /chocolate/.test(e.question ?? ""));
+    ok("aprendió dónde están", ubic?.status === "active" && /Tulum/.test(ubic?.answer ?? ""), JSON.stringify(ubic ?? null));
+    ok("el precio del sitio queda «Por confirmar»", choco?.status === "pending", JSON.stringify(choco ?? null));
+    ok("no leyó el texto de los scripts", !tras6.some((e) => /no debe leerse/.test(e.question ?? "")));
+    const otraVez = await post("/api/lab/learning/website", { url: `${BASE}/api/dev/sitio-mock` });
+    ok("leerlo otra vez no duplica", otraVez.json?.created === 0, JSON.stringify(otraVez.json));
+    const malo = await post("/api/lab/learning/website", { url: "ftp://algo" });
+    ok("una dirección inválida → 400", malo.status === 400, String(malo.status));
+    const noHay = await post("/api/lab/learning/website", { url: `${BASE}/api/dev/sitio-mock/no-existe` });
+    ok("una página que no existe → 422 con mensaje claro", noHay.status === 422 && /No pude abrir/.test(noHay.text), noHay.text.slice(0, 200));
+
     console.log("\n== 5. Caminos infelices ==");
     ok("chat que hace fallar al proveedor", await chat(pn, 4, "FALLA-APRENDER ¿y los domingos?", "Los domingos cerramos."));
-    const antes3 = tras2?.learning?.lastRunAt;
+    const antes3 = (await estado())?.learning?.lastRunAt;
     await post("/api/lab/learning/run");
     const tras3 = await esperarPasada(antes3);
     ok("el lote fallido deja aviso y la app sigue", Boolean(tras3?.learning?.lastError) && tras3?.learning?.status !== "running", JSON.stringify(tras3?.learning));
@@ -206,7 +239,29 @@ async function main() {
         ok(`(${nombre}) la pantalla muestra lo aprendido`, /Lo que aprendí/.test(texto ?? "") && /Mérida/.test(texto ?? ""));
         const scroll = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
         ok(`(${nombre}) sin scroll horizontal`, !scroll);
+        ok(`(${nombre}) se ve la tarjeta del sitio web`, /Aprender de mi sitio web/.test(texto ?? ""));
         if (SHOTS) await page.screenshot({ path: `${SHOTS}/aprendizaje-${nombre}.png`, fullPage: false });
+        if (nombre === "escritorio") {
+          // «Mejorar esta respuesta» en la vista previa del agente general.
+          const gen = ((await api("/api/lab/agents")).json?.agents ?? []).find((a) => a.isGeneral);
+          await page.goto(`${BASE}/lab/agents/${gen?.id}`);
+          const caja = page.getByPlaceholder("Escribe un mensaje de prueba…");
+          await caja.waitFor({ timeout: 20000 });
+          await caja.fill("¿Tienen estacionamiento?");
+          await caja.press("Enter");
+          const mejorar = page.getByRole("button", { name: "Mejorar esta respuesta" });
+          await mejorar.waitFor({ timeout: 30000 });
+          await mejorar.click();
+          await page.getByLabel("¿Cómo debió contestar?").fill("Sí, tenemos estacionamiento gratis para clientes.");
+          if (SHOTS) await page.screenshot({ path: `${SHOTS}/mejorar-respuesta.png`, fullPage: false });
+          await page.getByRole("button", { name: "Guardar", exact: true }).click();
+          await page.getByText("Guardado. Tu agente ya contesta así.").waitFor({ timeout: 15000 });
+          const suyo = ((await api(`/api/kb?agentId=${gen?.id}`)).json?.entries ?? []).find((e) => /estacionamiento/.test(e.question ?? ""));
+          ok("«Mejorar esta respuesta» guarda la respuesta del dueño en su agente", /gratis/.test(suyo?.answer ?? "") && suyo?.origin === "manual", JSON.stringify(suyo ?? null));
+          const usa = (await post("/api/lab/preview", { agentId: gen?.id, config: { displayName: "", useSharedKb: true }, history: [], message: "¿Tienen estacionamiento?" })).json?.debug?.kbEntryIds ?? [];
+          ok("…y el agente ya la usa", usa.includes(suyo?.id), JSON.stringify(usa));
+          if (suyo?.id) await api(`/api/kb/${suyo.id}`, { method: "DELETE" });
+        }
         await ctx.close();
       }
     } finally {

@@ -14,3 +14,14 @@ Automatizado en `scripts/e2e-aprendizaje.mjs` (CI: fila «agentes, navegación y
    sin colgarse, y lo demás sigue igual.
 7. Apagado, «Aprender ahora» responde que está apagado (409).
 8. La pantalla se ve bien en escritorio (1440) y celular (390).
+
+## PR B
+
+9. Un chat que el equipo tomó (traspaso) y que ya lleva 30 min quieto se
+   aprende en la siguiente revisión de cada hora, sin esperar al día.
+10. «Aprender de mi sitio web»: lee la portada y las páginas del MISMO sitio
+    (nunca otro dominio), sin el texto de scripts; lo de precios queda «Por
+    confirmar»; leerlo otra vez no duplica; dirección inválida → 400; página
+    que no existe → 422 con mensaje claro.
+11. En la vista previa del agente, «Mejorar esta respuesta» guarda lo que el
+    dueño escribe como conocimiento suyo de ese agente, y el agente ya lo usa.

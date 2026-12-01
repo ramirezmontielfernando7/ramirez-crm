@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BookOpenCheck, Check, MessagesSquare, Pencil, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { BookOpenCheck, Check, Globe, MessagesSquare, Pencil, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -42,6 +42,9 @@ export function LearningClient() {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<{ id: string; question: string; answer: string; content: string } | null>(null);
   const [confirmWipe, setConfirmWipe] = useState(false);
+  const [site, setSite] = useState("");
+  const [siteBusy, setSiteBusy] = useState(false);
+  const [siteMsg, setSiteMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
     const r = await call<Data>("/api/lab/learning");
@@ -99,6 +102,24 @@ export function LearningClient() {
     void load();
   }
 
+  async function learnSite() {
+    if (!site.trim() || siteBusy) return;
+    setSiteBusy(true);
+    setSiteMsg(null);
+    const r = await call<{ pages: number; created: number }>("/api/lab/learning/website", { method: "POST", json: { url: site } });
+    setSiteBusy(false);
+    if (!r.ok) return setSiteMsg({ ok: false, text: r.message });
+    const { pages, created } = r.data;
+    setSiteMsg({
+      ok: true,
+      text:
+        created > 0
+          ? `Leí ${pages} ${pages === 1 ? "página" : "páginas"} y aprendí ${created} ${created === 1 ? "cosa nueva" : "cosas nuevas"}. Revísalas abajo.`
+          : `Leí ${pages} ${pages === 1 ? "página" : "páginas"}; no encontré nada nuevo que no supiera ya.`,
+    });
+    void load();
+  }
+
   async function wipe() {
     setBusy(true);
     const r = await call("/api/lab/learning", { method: "DELETE" });
@@ -152,12 +173,50 @@ export function LearningClient() {
                   {running
                     ? `Leyendo chats… ${learning.progress.done} de ${learning.progress.total}`
                     : learning.lastRunAt
-                      ? `Última vez: ${formatDate(learning.lastRunAt)} · Repite cada día con los chats nuevos.`
+                      ? `Última vez: ${formatDate(learning.lastRunAt)} · Vuelve a aprender cada día, y al rato cuando tu equipo toma un chat.`
                       : "Empieza en un momento."}
                 </p>
               )}
               {learning.lastError && !running && (
                 <p className="mt-1 text-xs text-warning-text">{learning.lastError}. Lo demás sí se aprendió; se reintenta mañana.</p>
+              )}
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-lg border bg-card p-4" aria-label="Aprender de mi sitio web">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-brand/10 text-brand">
+              <Globe className="h-[18px] w-[18px]" strokeWidth={1.7} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 className="font-semibold">Aprender de mi sitio web</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Escribe la dirección de tu página. La IA lee esa página y otras de tu mismo sitio, y aprende lo que ofreces.
+              </p>
+              <form
+                className="mt-3 flex flex-col gap-2 sm:flex-row"
+                onSubmit={(ev) => {
+                  ev.preventDefault();
+                  void learnSite();
+                }}
+              >
+                <input
+                  aria-label="Dirección de tu sitio web"
+                  inputMode="url"
+                  placeholder="misitio.com"
+                  className="h-9 min-w-0 flex-1 rounded-md border border-border-strong bg-background px-2.5 text-sm"
+                  value={site}
+                  onChange={(ev) => setSite(ev.target.value)}
+                />
+                <Button type="submit" variant="outline" size="sm" className="h-9" disabled={siteBusy || !site.trim()}>
+                  {siteBusy ? "Leyendo…" : "Aprender del sitio"}
+                </Button>
+              </form>
+              {siteMsg && (
+                <p role="status" data-testid="site-result" className={siteMsg.ok ? "mt-2 text-xs text-muted-foreground" : "mt-2 text-xs text-destructive"}>
+                  {siteMsg.text}
+                </p>
               )}
             </div>
           </div>
