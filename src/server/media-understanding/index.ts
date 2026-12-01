@@ -3,7 +3,8 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import type { ChatImage } from "@/lib/ai";
-import { transcribeAudio, transcriptionConfig } from "@/lib/ai/transcription";
+import { transcribeAudio, transcriptionConfig, type TranscriptionResult } from "@/lib/ai/transcription";
+import { awsTranscriptionConfig, transcribeWithAws } from "@/lib/ai/transcription-aws";
 import { logger } from "@/lib/log";
 import { ensureAssetAvailable, mediaFilePath } from "@/server/whatsapp/media";
 import { publish } from "@/server/events/bus";
@@ -63,7 +64,7 @@ export function ensureTranscript(organizationId: string, assetId: string): Promi
 
 async function transcribeOnce(organizationId: string, assetId: string): Promise<string | null> {
   try {
-    if (!transcriptionConfig()) return null;
+    if (!canTranscribe()) return null;
     const db = getDb();
     const [found] = await db
       .select()
@@ -79,7 +80,7 @@ async function transcribeOnce(organizationId: string, assetId: string): Promise<
     const asset = await ensureAssetAvailable(organizationId, assetId);
     if (!asset?.storagePath) return null;
     const audio = await readFile(mediaFilePath(organizationId, assetId));
-    const r = await transcribeAudio(audio, asset.mimeType);
+    const r = await transcribeVoiceNote(audio, asset.mimeType);
     const base = payloadOf(asset);
     const next: TranscriptPayload = r.ok
       ? { ...base, transcript: { text: r.text, model: r.model, at: new Date().toISOString() }, transcriptFailedAt: undefined }
@@ -94,6 +95,31 @@ async function transcribeOnce(organizationId: string, assetId: string): Promise<
     log.warn("no se pudo transcribir la nota de voz", { org: organizationId, adjunto: assetId, err });
     return null;
   }
+}
+
+/** ¿Hay con qué transcribir? El servicio principal o el respaldo de Amazon. */
+export function canTranscribe(): boolean {
+  return transcriptionConfig() !== null || awsTranscriptionConfig() !== null;
+}
+
+/**
+ * Principal (Whisper) y, si falla o no está, el respaldo de Amazon
+ * Transcribe cuando tiene llaves. Exportada para las pruebas.
+ */
+export async function transcribeVoiceNote(
+  audio: Buffer | Uint8Array,
+  mime: string | null,
+  deps: { primary?: typeof transcribeAudio; fallback?: typeof transcribeWithAws } = {}
+): Promise<TranscriptionResult> {
+  const primary = await (deps.primary ?? transcribeAudio)(audio, mime);
+  // Texto vacío es válido (audio en silencio); un audio inválido no mejora en otro lado.
+  if (primary.ok || primary.error === "invalid_output") return primary;
+  const backup = await (deps.fallback ?? transcribeWithAws)(audio, mime);
+  if (backup.ok) {
+    if (primary.error !== "not_configured") log.info("nota de voz transcrita con el respaldo de Amazon");
+    return backup;
+  }
+  return primary.error === "not_configured" && backup.error !== "not_configured" ? backup : primary;
 }
 
 /** Avisa a la Bandeja que la nota de voz ya tiene texto (refetch del chat abierto). */
@@ -112,7 +138,7 @@ async function announceTranscript(organizationId: string, assetId: string): Prom
  * Nunca lanza (corre en segundo plano después de la ingesta).
  */
 export function transcribeInBackground(organizationId: string, asset: Pick<MediaAsset, "id" | "kind">): void {
-  if (asset.kind !== "audio" || !transcriptionConfig()) return;
+  if (asset.kind !== "audio" || !canTranscribe()) return;
   void ensureTranscript(organizationId, asset.id);
 }
 

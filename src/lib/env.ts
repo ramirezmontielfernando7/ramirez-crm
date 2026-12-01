@@ -129,6 +129,14 @@ const envSchema = z.object({
   TRANSCRIBE_API_TOKEN: z.string().optional(),
   // Idioma por defecto de las notas de voz (ISO-639-1). Vacío = que lo detecte.
   TRANSCRIBE_LANGUAGE: z.string().default("es"),
+  // Respaldo OPCIONAL si el servicio de arriba falla: Amazon Transcribe
+  // (src/lib/ai/transcription-aws.ts). Apagado sin las dos llaves. Llaves de
+  // un usuario IAM con solo transcribe:StartStreamTranscription.
+  TRANSCRIBE_AWS_ACCESS_KEY_ID: z.string().optional(),
+  TRANSCRIBE_AWS_SECRET_ACCESS_KEY: z.string().optional(),
+  TRANSCRIBE_AWS_REGION: z.string().default("us-east-1"),
+  // Código de Amazon (es-US, es-ES…), no ISO-639-1.
+  TRANSCRIBE_AWS_LANGUAGE: z.string().default("es-US"),
   // 035: límites por organización (valores por defecto; cada organización puede
   // tener los suyos en kb_document_limit — scripts/kb-limits.mjs).
   KB_DOCS_MAX_FILE_MB: z.coerce.number().positive().max(50).default(20).catch(20),

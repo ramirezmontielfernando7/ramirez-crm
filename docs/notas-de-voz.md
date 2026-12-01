@@ -25,6 +25,27 @@ Cualquier servicio que hable la API de OpenAI (`POST /v1/audio/transcriptions`):
    `whisper-large-v3-turbo`) u OpenAI (`whisper-1`), con
    `TRANSCRIBE_API_TOKEN`. Es un tercero: el audio sale de tu servidor.
 
+### Respaldo con Amazon Transcribe (opcional, apagado)
+
+Si el servicio principal falla o no contesta, la nota de voz se manda a
+Amazon Transcribe (streaming, sin S3; solo ogg/opus, que es lo que manda
+WhatsApp). Si Whisper contesta, Amazon ni se toca y no cuesta nada.
+
+Para encenderlo basta con poner en la app (Coolify → variables) las llaves
+de un usuario IAM que SOLO tenga `transcribe:StartStreamTranscription`
+(no es la llave de API de Bedrock) y redeploy:
+
+```bash
+TRANSCRIBE_AWS_ACCESS_KEY_ID=...
+TRANSCRIBE_AWS_SECRET_ACCESS_KEY=...
+# opcionales: TRANSCRIBE_AWS_REGION=us-east-1  TRANSCRIBE_AWS_LANGUAGE=es-US
+```
+
+Cuesta ~0.024 USD por minuto de audio (créditos de AWS). Sin las llaves todo
+sigue igual. Adaptador: `src/lib/ai/transcription-aws.ts`; la decisión
+«Whisper primero, Amazon después» es `transcribeVoiceNote` en
+`src/server/media-understanding/`.
+
 ### Coolify
 
 1. Nuevo recurso → Docker Image `ghcr.io/speaches-ai/speaches:latest-cpu`
