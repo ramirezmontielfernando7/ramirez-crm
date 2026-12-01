@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { digitsOnly, matchesQuery, normalizeText } from "@/lib/search";
+import { digitsOnly, matchesQuery, normalizeText, phoneSearchDigits } from "@/lib/search";
 
 describe("normalizeText", () => {
   it("baja a minúsculas y quita acentos", () => {
@@ -70,5 +70,29 @@ describe("matchesQuery (bug reportado en producción)", () => {
 
   it("ignora nulos en los campos de texto", () => {
     expect(matchesQuery("hola", { text: [null, undefined, "Hola mundo"] })).toBe(true);
+  });
+});
+
+describe("phoneSearchDigits (V-INB-06 / V-CON-02)", () => {
+  const conUno = { text: ["Ana"], phone: "5219981234567" };
+  const sinUno = { text: ["Ana"], phone: "529981234567" };
+
+  it("un número completo se compara por sus 10 dígitos nacionales", () => {
+    expect(phoneSearchDigits("+52 1 998 123 4567")).toBe("9981234567");
+    expect(phoneSearchDigits("+52 998-123-4567")).toBe("9981234567");
+    expect(phoneSearchDigits("(998) 123 4567")).toBe("9981234567");
+  });
+
+  it("los equivalentes encuentran la ficha con y sin el 1 histórico", () => {
+    for (const q of ["+52 998 123 4567", "+52 1 998 123 4567", "9981234567", "529981234567", "5219981234567"]) {
+      expect(matchesQuery(q, conUno)).toBe(true);
+      expect(matchesQuery(q, sinUno)).toBe(true);
+    }
+  });
+
+  it("los fragmentos se siguen buscando tal cual", () => {
+    expect(phoneSearchDigits("123 45")).toBe("12345");
+    expect(matchesQuery("1234", sinUno)).toBe(true);
+    expect(matchesQuery("Juan 5512345678", sinUno)).toBe(false);
   });
 });

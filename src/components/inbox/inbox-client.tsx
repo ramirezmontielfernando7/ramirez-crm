@@ -440,19 +440,26 @@ export function InboxClient({
   );
 
   const historyRequest = useRef(0);
-  const refetchMessages = useCallback(async (conversationId: string) => {
-    if (selectedIdRef.current !== conversationId) return;
+  /** true solo si el historial de ESE chat llegó y se pintó. */
+  const refetchMessages = useCallback(async (conversationId: string): Promise<boolean> => {
+    if (selectedIdRef.current !== conversationId) return false;
     const request = ++historyRequest.current;
     const res = await fetch(
       `/api/conversations/${conversationId}/messages`
     ).catch(() => null);
-    if (request !== historyRequest.current || selectedIdRef.current !== conversationId) return;
+    if (request !== historyRequest.current || selectedIdRef.current !== conversationId) return false;
     if (!res?.ok) {
       if (selectedIdRef.current === conversationId) setHeaderNotice("No pudimos cargar los mensajes de este chat. Intenta de nuevo.");
-      return;
+      return false;
     }
-    const data = (await res.json()) as { messages: MessageDto[] };
-    if (request === historyRequest.current && selectedIdRef.current === conversationId) setMessages(data.messages);
+    const data = (await res.json().catch(() => null)) as { messages: MessageDto[] } | null;
+    if (!data) {
+      setHeaderNotice("No pudimos cargar los mensajes de este chat. Intenta de nuevo.");
+      return false;
+    }
+    if (request !== historyRequest.current || selectedIdRef.current !== conversationId) return false;
+    setMessages(data.messages);
+    return true;
   }, []);
 
   // Estable para que `ConversationList` (memoizada) no se repinte de más.
@@ -509,11 +516,15 @@ export function InboxClient({
       setReplying(null);
       setOpenConv(conv ?? conversationsRef.current?.find((c) => c.id === id) ?? null);
       setMessages([]);
-      void refetchMessages(id);
-      void fetch(`/api/conversations/${id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ markRead: true }),
+      // V-INB-05: se marca leído solo si el historial de verdad se mostró;
+      // si falló, el chat sigue como no leído (nadie vio esos mensajes).
+      void refetchMessages(id).then((shown) => {
+        if (!shown || selectedIdRef.current !== id) return;
+        void fetch(`/api/conversations/${id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ markRead: true }),
+        });
       });
     },
     [refetchMessages]

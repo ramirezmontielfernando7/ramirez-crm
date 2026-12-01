@@ -11,7 +11,7 @@ import { ALL_TAGS } from "@/lib/inbox-filters";
 import type { InboxCounts, ListFilters, ListStatus } from "@/lib/inbox-list";
 import { orgHasConexionDirecta } from "@/server/modules";
 import { CHANNEL_ORDER } from "@/lib/channels";
-import { digitsOnly, normalizeText } from "@/lib/search";
+import { normalizeText, phoneSearchDigits } from "@/lib/search";
 import { encodeCursor, type Cursor } from "@/server/inbox/cursor";
 
 /**
@@ -219,7 +219,7 @@ function queryCondition(q: string) {
   const text = normalizeText(q.trim());
   if (!text) return undefined;
   const byName = sql`lower(translate(coalesce(${schema.contact.name}, ''), ${ACENTOS}, ${SIN_ACENTOS})) like ${`%${escapeLike(text)}%`}`;
-  const digits = digitsOnly(q);
+  const digits = phoneSearchDigits(q);
   if (digits.length < 3) return byName;
   const byPhone = sql`regexp_replace(coalesce(${schema.contact.phone}, ''), '[^0-9]', '', 'g') like ${`%${digits}%`}`;
   return or(byName, byPhone)!;

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { CalendarClock, Check, ListChecks, MessageCircle, Plus, StickyNote, Trash2, User, X } from "lucide-react";
 import { fetchJson } from "@/lib/fetch-json";
+import { retryIdFor } from "@/lib/retry-id";
 import { cn } from "@/lib/utils";
 import {
   isOverdue,
@@ -164,6 +165,7 @@ export function TasksClient({
   // La tarea recién creada abre su detalle diciendo «Guardado».
   const [createdId, setCreatedId] = useState<string | null>(null);
   const seq = useRef(0);
+  const quickRetry = useRef<{ key: string; id: string } | null>(null);
   const now = useMemo(() => new Date(), [tasks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const refetch = useCallback(async () => {
@@ -198,13 +200,15 @@ export function TasksClient({
     const res = await fetchJson<{ task: TaskDto }>("/api/work/tasks", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title }),
+      // El mismo id si se reintenta el mismo título: no duplica.
+      body: JSON.stringify({ title, id: retryIdFor(quickRetry, "tsk", title) }),
     });
     if (!res.ok) {
       setQuick(title);
       setError(`No se guardó la tarea: ${res.error}`);
       return;
     }
+    quickRetry.current = null;
     if (filter === "done") setFilter("mine");
     else void refetch();
   }
@@ -452,6 +456,7 @@ function TaskEditor({
         : null
   );
   const [saving, setSaving] = useState(false);
+  const retry = useRef<{ key: string; id: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(justCreated ? Date.now() : null);
 
@@ -475,6 +480,8 @@ function TaskEditor({
       if (contact?.conversationId) body.conversationId = contact.conversationId;
       else body.contactId = contact?.id ?? null;
     }
+    // Alta: el mismo id en cada reintento del mismo borrador (no duplica).
+    if (!task) body.id = retryIdFor(retry, "tsk", JSON.stringify(body));
     const res = await fetchJson<{ task: TaskDto }>(task ? `/api/work/tasks/${task.id}` : "/api/work/tasks", {
       method: task ? "PATCH" : "POST",
       headers: { "content-type": "application/json" },
@@ -485,6 +492,7 @@ function TaskEditor({
       setError(res.error);
       return;
     }
+    retry.current = null;
     setSavedAt(Date.now());
     onSaved(res.data.task);
   }

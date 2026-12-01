@@ -1,6 +1,6 @@
 import { and, eq, isNull, or, sql, type SQL } from "drizzle-orm";
 import { schema } from "@/lib/db";
-import { digitsOnly, normalizeText } from "@/lib/search";
+import { normalizeText, phoneSearchDigits } from "@/lib/search";
 import { WA_CONSENT_VALUES, type WaConsent } from "@/lib/tags";
 import type { SourceValue } from "@/lib/types";
 
@@ -114,7 +114,7 @@ const UNACCENT_TO = "aaaaaeeeeiiiiooooouuuuncAAAAAEEEEIIIIOOOOOUUUUNC";
 /** Búsqueda por nombre o teléfono (movida aquí desde `GET /api/contacts`). */
 export function contactSearchCondition(q: string | undefined): SQL | undefined {
   if (!q || q.length === 0) return undefined;
-  const qDigits = digitsOnly(q);
+  const qDigits = phoneSearchDigits(q);
   // El patrón viaja normalizado igual que la columna, y con los comodines de
   // LIKE escapados para que un "%" tecleado no liste todo.
   const qLike = normalizeText(q).replace(/[\\%_]/g, "\\$&");

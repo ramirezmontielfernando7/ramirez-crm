@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Archive, ArchiveRestore, Lock, MessageCircle, Pin, PinOff, Plus, StickyNote, Trash2, Users, X } from "lucide-react";
 import { fetchJson } from "@/lib/fetch-json";
+import { retryIdFor } from "@/lib/retry-id";
 import { cn } from "@/lib/utils";
 import {
   NOTE_BODY_MAX,
@@ -271,6 +272,7 @@ function NoteEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(justCreated);
+  const retry = useRef<{ key: string; id: string } | null>(null);
 
   async function send(path: string, method: "POST" | "PATCH", payload: Record<string, unknown>) {
     setSaving(true);
@@ -301,8 +303,11 @@ function NoteEditor({
       if (contact?.conversationId) payload.conversationId = contact.conversationId;
       else payload.contactId = contact?.id ?? null;
     }
+    // Alta: el mismo id en cada reintento del mismo borrador (no duplica).
+    if (!note) payload.id = retryIdFor(retry, "nte", JSON.stringify(payload));
     const n = await send(note ? `/api/work/notes/${note.id}` : "/api/work/notes", note ? "PATCH" : "POST", payload);
     if (!n) return;
+    retry.current = null;
     setSaved(true);
     onSaved(n);
   }

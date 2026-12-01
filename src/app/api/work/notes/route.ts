@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { retryIdSchema } from "@/lib/retry-id";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { NOTE_BODY_MAX, NOTE_COLORS, NOTE_TITLE_MAX } from "@/lib/work";
 import { moduleOff } from "@/server/modules";
@@ -41,7 +42,8 @@ const noteBody = z
 export const POST = withAuth(async (session, req: Request) => {
   const off = await moduleOff(session.organizationId, "trabajo");
   if (off) return off;
-  const body = await parseBody(req, noteBody);
+  // `id`: lo elige el navegador para que un reintento no duplique (src/lib/retry-id.ts).
+  const body = await parseBody(req, noteBody.extend({ id: retryIdSchema("nte").optional() }).strict());
   if (!body.ok) return body.response;
   try {
     const note = await createNote(viewerOf(session), body.data);

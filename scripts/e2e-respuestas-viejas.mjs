@@ -9,11 +9,17 @@
  *  - V-MARCA-01: si no se pudo leer la marca guardada, no se abre el
  *    formulario (guardar mandaría moneda y color por defecto); con la
  *    lectura bien, cambiar la moneda pide una confirmación aparte.
+ *  - V-INB-06 / V-CON-02: «+52», «+52 1» y 10 dígitos encuentran el mismo
+ *    chat y el mismo contacto.
+ *  - V-NOTE-03 / V-TASK-04: reintentar un alta cuya respuesta se perdió no
+ *    crea una segunda fila; un alta nueva sí.
+ *  - V-INB-05: si el historial no carga, el chat NO se marca como leído.
  *
  * Uso: node --env-file=.env scripts/e2e-respuestas-viejas.mjs
  * Requiere: app corriendo con WA_MOCK_ENABLED=true y Playwright.
  */
 import { chromium } from "playwright";
+import postgres from "postgres";
 
 const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
 const ADMIN = { email: "e2e@vocero.test", password: "password-e2e-123", name: "Operador E2E" };
@@ -113,6 +119,105 @@ try {
   await page.locator("#brand-currency").selectOption(moneda);
   ok("regresar la moneda quita la confirmación", (await page.getByTestId("branding-currency-confirm").count()) === 0);
   ok("ningún PUT de marca en toda la prueba", puts === 0, String(puts));
+
+  const RUN = Date.now().toString().slice(-7);
+  const api = async (method, path, data) => {
+    const res = await ctx.request.fetch(`${BASE}${path}`, { method, data, headers: { origin: BASE }, failOnStatusCode: false });
+    let json = null;
+    try { json = await res.json(); } catch { /* no es JSON */ }
+    return { status: res.status(), json };
+  };
+
+  console.log("\n== V-INB-06 / V-CON-02 · Buscar un teléfono ==");
+  const nacional = `998${RUN}`;
+  const entra = await api("POST", "/api/dev/wa-mock/inbound", {
+    phoneNumberId: "PN-E2E",
+    from: `521${nacional}`,
+    name: `Tel Viejo ${RUN}`,
+    text: "Hola",
+    waMessageId: `wamid.viejas.${RUN}`,
+  });
+  ok("llega un chat de un número con el «1» histórico", entra.status < 300, JSON.stringify(entra.json));
+  await page.waitForTimeout(1500);
+  for (const q of [`+52 ${nacional}`, `+52 1 ${nacional}`, nacional]) {
+    const bandeja = await api("GET", `/api/conversations?q=${encodeURIComponent(q)}`);
+    ok(`Bandeja encuentra el chat con «${q}»`, (bandeja.json?.conversations ?? []).some((c) => c.contact?.name === `Tel Viejo ${RUN}`), String(bandeja.status));
+    const contactos = await api("GET", `/api/contacts?q=${encodeURIComponent(q)}`);
+    ok(`Contactos encuentra la ficha con «${q}»`, JSON.stringify(contactos.json ?? {}).includes(`Tel Viejo ${RUN}`), String(contactos.status));
+  }
+
+  console.log("\n== V-INB-05 · Historial que no carga ==");
+  const conv = ((await api("GET", `/api/conversations?q=${nacional}`)).json?.conversations ?? [])[0];
+  const marcas = [];
+  page.on("request", (q) => {
+    if (q.method() === "PATCH" && conv && q.url().endsWith(`/api/conversations/${conv.id}`) && (q.postData() ?? "").includes("markRead"))
+      marcas.push(q.url());
+  });
+  await page.route(`**/api/conversations/${conv?.id}/messages*`, (route) => route.fulfill({ status: 500, body: "{}" }));
+  await page.goto(`${BASE}/inbox?contact=${conv?.contact?.id}`, { timeout: 180000, waitUntil: "domcontentloaded" });
+  ok("avisa que no pudo cargar los mensajes", await visible(page.getByText("No pudimos cargar los mensajes de este chat")));
+  await page.waitForTimeout(1500);
+  ok("…y NO lo marca como leído", marcas.length === 0, String(marcas.length));
+  await page.unroute(`**/api/conversations/${conv?.id}/messages*`);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByText("Hola", { exact: true }).first().waitFor({ timeout: 45000 }).catch(() => {});
+  await page.waitForTimeout(1500);
+  ok("con el historial a la vista, sí se marca leído", marcas.length >= 1, String(marcas.length));
+
+  console.log("\n== V-NOTE-03 / V-TASK-04 · Reintentar un alta ==");
+  // El módulo «Tareas y notas» se prende solo para esta prueba y se regresa.
+  const sql = postgres(process.env.DATABASE_URL_SYSTEM || process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
+  const [{ organization_id: org, trabajo: antes } = {}] = await sql`
+    select om.organization_id, om.trabajo from organization_module om
+    join member m on m.organization_id = om.organization_id join "user" u on u.id = m.user_id
+    where u.email = ${ADMIN.email} limit 1`;
+  await sql`update organization_module set trabajo = true where organization_id = ${org}`;
+  try {
+    const id = `tsk_${RUN.padStart(20, "0")}`;
+    const t1 = await api("POST", "/api/work/tasks", { title: `Reintento ${RUN}`, id });
+    const t2 = await api("POST", "/api/work/tasks", { title: `Reintento ${RUN}`, id });
+    ok("la tarea se guarda con el id del navegador", t1.status === 201 && t1.json?.task?.id === id, JSON.stringify(t1.json));
+    ok("el reintento devuelve la MISMA tarea", t2.status < 300 && t2.json?.task?.id === id, JSON.stringify(t2.json));
+    const n1 = await api("POST", "/api/work/notes", { body: `Nota ${RUN}`, id: `nte_${RUN.padStart(20, "0")}` });
+    const n2 = await api("POST", "/api/work/notes", { body: `Nota ${RUN}`, id: `nte_${RUN.padStart(20, "0")}` });
+    ok("el reintento de una nota devuelve la MISMA nota", n1.status === 201 && n2.json?.note?.id === n1.json?.note?.id, `${n1.status} ${n2.status}`);
+    ok("un id con otro formato se rechaza (422)", (await api("POST", "/api/work/tasks", { title: "x", id: "tsk_malo" })).status === 422);
+
+    // En la pantalla: el servidor guarda pero la respuesta se pierde; Enter otra vez.
+    let perdidas = 0;
+    await page.route("**/api/work/tasks", async (route) => {
+      if (route.request().method() === "POST" && perdidas === 0) {
+        perdidas++;
+        await route.fetch(); // llega al servidor y se guarda…
+        return route.abort("connectionreset"); // …pero el navegador no se entera
+      }
+      return route.continue();
+    });
+    await page.goto(`${BASE}/trabajo/tareas`, { timeout: 180000 });
+    const rapida = page.getByLabel("Agregar tarea");
+    await rapida.waitFor({ timeout: 60000 });
+    const titulo = `Rápida ${RUN}`;
+    await rapida.fill(titulo);
+    await rapida.press("Enter");
+    ok("si se pierde la respuesta, el título regresa para reintentar", await rapida.evaluate((el, t) => new Promise((res) => {
+      const t0 = Date.now();
+      const tick = () => (el.value === t ? res(true) : Date.now() - t0 > 15000 ? res(false) : setTimeout(tick, 200));
+      tick();
+    }), titulo));
+    await rapida.press("Enter");
+    await page.waitForTimeout(2000);
+    await page.unroute("**/api/work/tasks");
+    const [{ n }] = await sql`select count(*)::int as n from work_task where organization_id = ${org} and title = ${titulo}`;
+    ok("reintentar NO duplica: una sola tarea", n === 1, String(n));
+    await rapida.fill(titulo);
+    await rapida.press("Enter");
+    await page.waitForTimeout(2000);
+    const [{ n: n2b }] = await sql`select count(*)::int as n from work_task where organization_id = ${org} and title = ${titulo}`;
+    ok("un alta nueva intencional sí crea otra", n2b === 2, String(n2b));
+  } finally {
+    await sql`update organization_module set trabajo = ${antes ?? false} where organization_id = ${org}`;
+    await sql.end();
+  }
 } finally {
   await browser.close();
 }
