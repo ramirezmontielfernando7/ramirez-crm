@@ -27,6 +27,21 @@ export function TourDialog() {
     const previo = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") closeTour();
+      // V-AYUDA-01: Tab y Mayús+Tab dan la vuelta DENTRO de la ventana; el
+      // fondo no recibe el foco mientras el recorrido está abierto.
+      if (e.key !== "Tab" || !box.current) return;
+      const focusables = [...box.current.querySelectorAll<HTMLElement>("a[href], button:not([disabled])")];
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (!first || !last) return;
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || active === box.current || !box.current.contains(active))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !box.current.contains(active))) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     document.addEventListener("keydown", onKey);
     box.current?.focus();
@@ -43,7 +58,9 @@ export function TourDialog() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      // V-AYUDA-02: con poca altura la ventana se desplaza por dentro y la X
+      // queda siempre a la vista (pegada arriba).
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4"
       data-testid="tour-overlay"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) closeTour();
@@ -56,13 +73,13 @@ export function TourDialog() {
         aria-labelledby="tour-title"
         tabIndex={-1}
         data-testid="tour-dialog"
-        className="relative w-full max-w-[460px] rounded-xl border bg-card p-6 shadow-pop outline-none"
+        className="relative max-h-full w-full max-w-[460px] overflow-y-auto rounded-xl border bg-card p-6 shadow-pop outline-none"
       >
         <button
           type="button"
           onClick={closeTour}
           aria-label="Cerrar recorrido"
-          className="absolute right-3 top-3 rounded-md p-1.5 text-text-3 hover:bg-accent hover:text-foreground"
+          className="sticky top-0 z-10 float-right -mr-3 -mt-3 rounded-md bg-card p-1.5 text-text-3 hover:bg-accent hover:text-foreground"
         >
           <X className="h-4 w-4" />
         </button>

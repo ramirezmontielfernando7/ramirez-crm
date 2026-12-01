@@ -260,6 +260,32 @@ try {
     await sql.end();
   }
 
+  console.log("\n== Bloque 4: Ventas y recorrido ==");
+  const busca = await api("GET", `/api/pipeline/board?take=1&q=${encodeURIComponent(`Tel Viejo ${RUN}`)}`);
+  ok("Ventas: la búsqueda va al servidor y encuentra fuera de lo cargado (V-VENT-01)",
+    (busca.json?.leads ?? []).some((l) => l.contact?.name === `Tel Viejo ${RUN}`), String(busca.status));
+  const chica = await browser.newContext({ viewport: { width: 320, height: 420 }, isMobile: true, hasTouch: true });
+  await chica.route("**/api/events*", (r) => r.abort());
+  await chica.addCookies((await ctx.cookies()).filter((c) => c.name.includes("session")));
+  const tp = await chica.newPage();
+  await tp.goto(`${BASE}/pipeline`, { timeout: 180000, waitUntil: "domcontentloaded" });
+  await tp.getByTestId("mobile-more-tab").click();
+  await tp.getByRole("button", { name: "Recorrido guiado" }).click();
+  const tour = tp.getByTestId("tour-dialog");
+  await tour.waitFor({ timeout: 30000 });
+  await tour.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  const xb = await tp.getByRole("button", { name: "Cerrar recorrido" }).boundingBox();
+  ok("Recorrido a 320×420: la X sigue a la vista al desplazar (V-AYUDA-02)", !!xb && xb.y >= 0 && xb.y + xb.height <= 420, JSON.stringify(xb));
+  let fuera = 0;
+  for (let i = 0; i < 10; i++) {
+    await tp.keyboard.press(i < 5 ? "Tab" : "Shift+Tab");
+    if (!(await tour.evaluate((el) => el.contains(document.activeElement)))) fuera++;
+  }
+  ok("Recorrido: Tab y Mayús+Tab no se salen de la ventana (V-AYUDA-01)", fuera === 0, String(fuera));
+  await tp.keyboard.press("Escape");
+  ok("Recorrido: Escape lo cierra", await tour.waitFor({ state: "detached", timeout: 10000 }).then(() => true, () => false));
+  await chica.close();
+
   console.log("\n== Iniciar sesión con el servidor caído (V-LOGIN-01) ==");
   const anon = await browser.newContext();
   const lp = await anon.newPage();

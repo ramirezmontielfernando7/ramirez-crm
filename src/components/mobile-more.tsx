@@ -49,7 +49,8 @@ export function MobileMore({
     work.push({ href: "/inbox/mi-numero", label: viewer.hasMyNumber ? "Mi número" : "Números", icon: Smartphone });
   }
   for (const k of keys) {
-    if (tabs.has(k) || k === "asistente" || k === "inbox") continue;
+    // V-NAV-03: toda entrada que no cupo abajo aparece aquí, la Bandeja también.
+    if (tabs.has(k) || k === "asistente") continue;
     const item = navItemOf(k, nav?.hrefs?.[k]);
     work.push({ href: item.href, label: item.label, icon: item.icon });
   }

@@ -18,3 +18,8 @@ Equipo (no «0 personas»), Agentes (etapas: no «Sin asignar»; estadísticas: 
 
 ## Iniciar sesión (V-LOGIN-01)
 Un 503 dice «No pudimos conectar con el servidor», no «Correo o contraseña incorrectos», y el correo se queda escrito.
+
+## Bloque 4: Ventas, «Más» y recorrido
+- Ventas: buscar va al servidor (`/api/pipeline/board?q=`) y encuentra prospectos fuera de la primera página (V-VENT-01). En teléfono, el pie de cada columna queda por encima de la barra flotante (V-VENT-02).
+- «Más» del teléfono: si la Bandeja no cabe abajo, aparece en «Más» (V-NAV-03).
+- Recorrido a 320×420: la X sigue a la vista al desplazar; Tab y Mayús+Tab no salen de la ventana; Escape lo cierra (V-AYUDA-01/02).

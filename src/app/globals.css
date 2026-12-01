@@ -1374,6 +1374,9 @@ html[data-lite] .usage-modal { animation: none; }
   html:not([data-chat-open]) .inbox-scroll { padding-bottom: calc(164px + env(safe-area-inset-bottom)); }
   .mobile-tabbar-fade { position: absolute; left: 0; right: 0; bottom: 0; height: calc(96px + env(safe-area-inset-bottom)); z-index: 20; pointer-events: none; background: linear-gradient(to top, var(--surface) 35%, color-mix(in srgb, var(--surface) 0%, transparent)); }
   html[data-chat-open] .mobile-tabbar-fade { display: none; }
+  /* V-VENT-02 (auditoría Codex): el pie de cada columna del pipeline
+     («Mostrar más», «+ Agregar») sube por encima de la barra flotante. */
+  [data-pm="col-list"] { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 }
 
 /* Animación de apertura: solo en la app instalada y solo la primera vez
