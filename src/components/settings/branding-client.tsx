@@ -57,25 +57,44 @@ export function BrandingClient({
   const [accent, setAccent] = useState<string>(DEFAULT_BRANDING.accent);
   const [currency, setCurrency] = useState<Currency>(DEFAULT_CURRENCY);
   const [sidebar, setSidebar] = useState<SidebarTheme>(DEFAULT_BRANDING.sidebar);
-  const [loaded, setLoaded] = useState(false);
+  // V-MARCA-01: sin la lectura inicial no se guarda nada; si no, un cambio de
+  // nombre mandaría la moneda y el color POR DEFECTO como si se hubieran
+  // elegido. `savedCurrency` es la moneda guardada, para confirmar aparte un
+  // cambio deliberado (decide qué ventas suman los totales).
+  const [load, setLoad] = useState<"loading" | "error" | "ok">("loading");
+  const [loadTry, setLoadTry] = useState(0);
+  const [savedCurrency, setSavedCurrency] = useState<Currency>(DEFAULT_CURRENCY);
+  const [confirmCurrency, setConfirmCurrency] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
+    let vigente = true;
+    setLoad("loading");
     fetch("/api/settings/branding")
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { branding: Branding } | null) => {
-        if (d) {
-          setName(d.branding.name);
-          setAccent(d.branding.accent);
-          if (d.branding.currency) setCurrency(d.branding.currency);
-          if (d.branding.sidebar) setSidebar(d.branding.sidebar);
+        if (!vigente) return;
+        if (!d) {
+          setLoad("error");
+          return;
         }
-        setLoaded(true);
+        setName(d.branding.name);
+        setAccent(d.branding.accent);
+        const cur = d.branding.currency ?? DEFAULT_CURRENCY;
+        setCurrency(cur);
+        setSavedCurrency(cur);
+        if (d.branding.sidebar) setSidebar(d.branding.sidebar);
+        setLoad("ok");
       })
-      .catch(() => setLoaded(true));
-  }, []);
+      .catch(() => {
+        if (vigente) setLoad("error");
+      });
+    return () => {
+      vigente = false;
+    };
+  }, [loadTry]);
 
   const isPreset = accent.toLowerCase() in ACCENT_PRESETS;
   // La vista previa muestra el acento tal como se verá en el tema activo: los
@@ -85,6 +104,12 @@ export function BrandingClient({
   const navSet = resolveNavAccentSet(accent);
 
   async function save() {
+    if (load !== "ok") return;
+    if (currency !== savedCurrency && !confirmCurrency) {
+      setConfirmCurrency(true);
+      return;
+    }
+    setConfirmCurrency(false);
     setSaving(true);
     setError(null);
     setSaved(false);
@@ -102,11 +127,23 @@ export function BrandingClient({
       return;
     }
     setSaved(true);
+    setSavedCurrency(currency);
     // Re-renderiza el árbol server (layout raíz inyecta el acento y el título)
     router.refresh();
   }
 
-  if (!loaded) return <p className="text-sm text-text-3">Cargando…</p>;
+  if (load === "loading") return <p className="text-sm text-text-3">Cargando…</p>;
+  if (load === "error")
+    return (
+      <div role="alert" className="space-y-3 rounded-md border border-border bg-card p-4 text-sm" data-testid="branding-load-error">
+        <p className="text-danger-text">
+          No pudimos leer la marca guardada. Para no cambiar nada por error, el formulario se abre cuando la lectura funcione.
+        </p>
+        <Button variant="outline" size="sm" onClick={() => setLoadTry((n) => n + 1)}>
+          Reintentar
+        </Button>
+      </div>
+    );
 
   return (
     <div className="space-y-6">
@@ -136,7 +173,10 @@ export function BrandingClient({
             <select
               id="brand-currency"
               value={currency}
-              onChange={(e) => setCurrency(e.target.value as Currency)}
+              onChange={(e) => {
+                setCurrency(e.target.value as Currency);
+                setConfirmCurrency(false);
+              }}
               className="h-9 max-w-xs rounded-md border border-input bg-card px-2 text-sm"
             >
               {CURRENCIES.map((c) => (
@@ -273,8 +313,14 @@ export function BrandingClient({
 
           {error && <p className="text-sm text-destructive">{error}</p>}
           {saved && <p className="text-sm" style={{ color: previewSet.text }}>Marca guardada ✓</p>}
+          {confirmCurrency && (
+            <p role="alert" className="text-sm text-warning-text" data-testid="branding-currency-confirm">
+              Vas a cambiar la moneda de {savedCurrency} a {currency}. Los totales de Ventas y Resultados solo suman
+              las operaciones en la moneda del negocio. Pulsa «Sí, cambiar moneda» para guardar.
+            </p>
+          )}
           <Button disabled={saving || !name.trim()} onClick={() => void save()}>
-            {saving ? "Guardando…" : "Guardar marca"}
+            {saving ? "Guardando…" : confirmCurrency ? "Sí, cambiar moneda" : "Guardar marca"}
           </Button>
         </CardContent>
       </Card>

@@ -127,28 +127,36 @@ export function NewCampaign({ initialAudienceId }: { initialAudienceId: string |
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [audience, templateId, variables, name]);
 
+  // V-CAMP-01: al cambiar lo que se envía, el conteo anterior deja de valer
+  // en el acto (no se puede confirmar con un número viejo) y solo cuenta la
+  // respuesta de la ÚLTIMA consulta, aunque una lenta llegue después.
+  const [previewNonce, setPreviewNonce] = useState(0);
   useEffect(() => {
-    if (!audienceReady) {
-      setPreview(null);
-      return;
-    }
+    setPreview(null);
+    setPreviewError(null);
+    setConfirming(false);
+    if (!audienceReady) return;
+    let vigente = true;
     const t = setTimeout(() => {
       void (async () => {
         const res = await fetchJson<{ preview: CampaignPreview }>(
           "/api/campaigns/preview",
           jsonInit("POST", { audience, ...(templateId ? { templateId } : {}), variables })
         );
+        if (!vigente) return;
         if (!res.ok) {
-          setPreview(null);
           setPreviewError(`No se pudo calcular el público: ${res.error}`);
           return;
         }
-        setPreviewError(null);
         setPreview(res.data.preview);
       })();
     }, 250);
-    return () => clearTimeout(t);
-  }, [audience, audienceReady, templateId, variables]);
+    return () => {
+      vigente = false;
+      clearTimeout(t);
+    };
+  }, [audience, audienceReady, templateId, variables, previewNonce]);
+  const retryPreview = () => setPreviewNonce((n) => n + 1);
 
   const missingVar = variables.findIndex((v) => (v.kind === "fixed" && !v.value.trim()) || (v.kind === "column" && !v.column));
   const step1Ok = audienceReady && (preview?.eligible ?? 0) > 0;
@@ -374,7 +382,7 @@ export function NewCampaign({ initialAudienceId }: { initialAudienceId: string |
                   </p>
                 )}
 
-                <AudienceSummary preview={preview} error={previewError} ready={audienceReady} />
+                <AudienceSummary preview={preview} error={previewError} ready={audienceReady} onRetry={retryPreview} />
 
                 <div className="flex justify-end">
                   <Button disabled={!step1Ok} onClick={() => setStep(1)} data-testid="wizard-next-1">
@@ -521,7 +529,7 @@ export function NewCampaign({ initialAudienceId }: { initialAudienceId: string |
                 <CardTitle>3 · Revisar y enviar</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4 text-sm">
-                <ReviewSummary preview={preview} error={previewError} />
+                <ReviewSummary preview={preview} error={previewError} onRetry={retryPreview} />
 
                 <div className="space-y-2 rounded-md border p-3">
                   <p className="flex items-center gap-1.5 font-medium">
@@ -618,13 +626,34 @@ export function NewCampaign({ initialAudienceId }: { initialAudienceId: string |
   );
 }
 
-function AudienceSummary({ preview, error, ready }: { preview: CampaignPreview | null; error: string | null; ready: boolean }) {
+function PreviewError({ error, onRetry }: { error: string; onRetry: () => void }) {
+  return (
+    <span role="alert" className="flex flex-wrap items-center gap-2 text-danger-text">
+      {error}
+      <Button size="sm" variant="outline" onClick={onRetry} data-testid="preview-retry">
+        Reintentar
+      </Button>
+    </span>
+  );
+}
+
+function AudienceSummary({
+  preview,
+  error,
+  ready,
+  onRetry,
+}: {
+  preview: CampaignPreview | null;
+  error: string | null;
+  ready: boolean;
+  onRetry: () => void;
+}) {
   return (
     <div className="rounded-md border bg-subtle p-3 text-sm" data-testid="audience-preview">
       {!ready ? (
         <span className="text-muted-foreground">Elige el público para ver a cuántos les llegará.</span>
       ) : error ? (
-        <span className="text-danger-text">{error}</span>
+        <PreviewError error={error} onRetry={onRetry} />
       ) : preview === null ? (
         "Calculando…"
       ) : (
@@ -653,8 +682,16 @@ function Exclusions({ excluded }: { excluded: Record<ExclusionReason, number> })
   );
 }
 
-function ReviewSummary({ preview, error }: { preview: CampaignPreview | null; error: string | null }) {
-  if (error) return <p className="text-danger-text">{error}</p>;
+function ReviewSummary({
+  preview,
+  error,
+  onRetry,
+}: {
+  preview: CampaignPreview | null;
+  error: string | null;
+  onRetry: () => void;
+}) {
+  if (error) return <PreviewError error={error} onRetry={onRetry} />;
   if (!preview) return <p className="text-muted-foreground">Calculando…</p>;
   const overLimit = preview.margin !== null && preview.eligible > preview.margin;
   return (
