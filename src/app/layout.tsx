@@ -123,12 +123,14 @@ export default async function RootLayout({
         />
       </head>
       {/* Clarity (opcional): con él encendido TODO el texto va tapado en las
-          grabaciones (src/lib/clarity.ts). */}
+          grabaciones (src/lib/clarity.ts). El id del script NO puede ser
+          «clarity»: el navegador expone ese id como window.clarity y la
+          etiqueta de Clarity se rompe («a[c] is not a function»). */}
       <body className="font-sans" data-clarity-mask={clarityId ? "True" : undefined}>
         {children}
         <RegisterServiceWorker />
         {clarityId && (
-          <script id="clarity" dangerouslySetInnerHTML={{ __html: claritySnippet(clarityId) }} />
+          <script id="ms-clarity-tag" dangerouslySetInnerHTML={{ __html: claritySnippet(clarityId) }} />
         )}
       </body>
     </html>
