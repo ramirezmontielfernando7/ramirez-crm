@@ -1,4 +1,4 @@
-import { LEARNING_MARKER } from "@/lib/learning";
+import { LEARNING_MARKER, WEBSITE_MARKER } from "@/lib/learning";
 import { DOCS_MARKER } from "@/server/ai/prompts";
 import { SIM_CLIENTS_MARKER, SIM_REVIEW_MARKER, SIM_TURN_MARKER } from "@/server/lab/simulated";
 import { foldAccents } from "@/lib/kb-docs";
@@ -23,6 +23,7 @@ export function aiMockCompletion(messages: InMessage[]): string {
 
   // 050 — Aprender de los chats: pregunta del cliente → lo que contestó una persona.
   if (system.includes(LEARNING_MARKER)) return learningMock(lastUser);
+  if (system.includes(WEBSITE_MARKER)) return websiteMock(lastUser);
   // 038 (PR 3) — Análisis de conversaciones del asistente (antes que el chat: su prompt es otro).
   if (system.includes(ANALYSIS_MARKER)) return analysisMock(messages);
   // 038 (PR 2) — Asistente interno: pide consultas del catálogo y responde citándolas.
@@ -476,4 +477,17 @@ function learningMock(lastUser: string): string {
     objeciones,
     estilo: { trato: "tu", emojis: "pocos", saludo: "¡Hola! ¿En qué te ayudo?", despedida: "¡Quedo al pendiente!", notas: "" },
   });
+}
+
+/** 050 PR B — Sitio web: cada «Pregunta: …» seguida de «Respuesta: …» del texto de las páginas. */
+function websiteMock(lastUser: string): string {
+  if (lastUser.includes("FALLA-SITIO")) return "no sé";
+  const preguntas: { pregunta: string; respuesta: string }[] = [];
+  const lines = lastUser.split("\n");
+  for (let i = 0; i < lines.length - 1; i++) {
+    const q = lines[i]!.match(/^Pregunta: (.+)$/)?.[1];
+    const a = lines[i + 1]!.match(/^Respuesta: (.+)$/)?.[1];
+    if (q && a) preguntas.push({ pregunta: q, respuesta: a });
+  }
+  return JSON.stringify({ preguntas, objeciones: [], estilo: null });
 }

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Bot, Info, MoreHorizontal, Sparkles } from "lucide-react";
+import { ArrowRight, Bot, Info, MoreHorizontal, Sparkles, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -284,14 +284,32 @@ export function AgentsList() {
             <div
               key={a.id}
               role="row"
-              className={cn("grid grid-cols-1 items-center gap-x-4 gap-y-2 border-b px-4 py-3 last:border-b-0", cols)}
+              data-principal={a.isGeneral || undefined}
+              className={cn(
+                "grid grid-cols-1 items-center gap-x-4 gap-y-2 border-b px-4 py-3 last:border-b-0",
+                // El agente principal se distingue a simple vista: fondo del acento y franja a la izquierda.
+                a.isGeneral && "relative bg-brand-tint before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-brand",
+                cols
+              )}
             >
               <div role="cell" className="min-w-0"><Link href={`/lab/agents/${a.id}`} className="flex min-w-0 items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-brand-soft text-brand-text">
+                <span
+                  className={cn(
+                    "flex h-9 w-9 shrink-0 items-center justify-center rounded-md",
+                    a.isGeneral ? "bg-brand text-brand-fg shadow-sm" : "bg-brand-soft text-brand-text"
+                  )}
+                >
                   <Bot className="h-[18px] w-[18px]" strokeWidth={1.7} />
                 </span>
                 <span className="min-w-0">
-                  <span className="block truncate text-[14px] font-semibold">{a.internalName}</span>
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-[14px] font-semibold">{a.internalName}</span>
+                    {a.isGeneral && (
+                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-brand px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-brand-fg">
+                        <Star className="h-2.5 w-2.5 fill-current" strokeWidth={0} aria-hidden /> Principal
+                      </span>
+                    )}
+                  </span>
                   <span className="block truncate text-xs text-text-2">
                     {a.isGeneral ? "General" : `Etapa: ${servesLabel(a, stages)}`}
                   </span>

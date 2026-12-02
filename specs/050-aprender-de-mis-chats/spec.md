@@ -36,7 +36,7 @@ controles de temas a evitar, horario y audiencia (todos / nuevos / anuncios).
   aprendida la vuelve del dueño (`origin = 'manual'`): no se pisa después.
 - Apagar detiene el aprendizaje; lo aprendido se queda (se puede borrar todo).
 
-### PR B — Aprender cuando el equipo toma el chat + corregir platicando
+### PR B — Aprender cuando el equipo toma el chat + corregir platicando (hecho)
 - Tras un traspaso, cuando una persona contesta y el chat se calma, ese chat
   se aprende solo (si el interruptor está encendido).
 - En la vista previa del Laboratorio, «Mejorar esta respuesta»: el dueño

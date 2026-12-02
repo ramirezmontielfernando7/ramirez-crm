@@ -279,7 +279,6 @@ export const MODULES: readonly ModuleDef[] = [
       { label: "Mis agentes", route: "/lab", module: "agent", permissions: ["agent.manage"], also: ["/lab/agents"] },
       { label: "Asignación por etapa", route: "/lab/asignacion", module: "lab", permissions: ["agent.manage"] },
       // 050 — «Aprender de mis chats» (como el agente nativo de Meta).
-      { label: "Aprendizaje", route: "/lab/aprendizaje", module: "lab", permissions: ["agent.manage"] },
       { label: "Pruebas", route: "/lab/evaluaciones", module: "lab", permissions: ["agent.manage"] },
     ],
   },

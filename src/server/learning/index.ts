@@ -238,11 +238,14 @@ async function mergeBySense(organizationId: string, items: LearnedItem[]): Promi
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
+/** Un chat tomado por el equipo se aprende cuando lleva este rato sin mensajes. */
+export const CALM_MS = 30 * 60 * 1000;
 const globalForLearning = globalThis as unknown as { __voceroLearning?: NodeJS.Timeout };
 
 /**
  * Cada hora revisa qué organizaciones tienen el aprendizaje encendido y no
- * aprendieron en 24 h, y les lanza una pasada (solo lo nuevo). Al arrancar,
+ * aprendieron en 24 h, o tienen un chat que el equipo tomó (traspaso) y ya
+ * se calmó (PR B), y les lanza una pasada (solo lo nuevo). Al arrancar,
  * una pasada que quedó «aprendiendo» (el proceso se reinició) vuelve a idle.
  */
 export async function runDailyLearning(now = new Date()): Promise<number> {
@@ -254,7 +257,18 @@ export async function runDailyLearning(now = new Date()): Promise<number> {
       and(
         eq(schema.aiLearning.enabled, true),
         eq(schema.organization.status, "active"),
-        or(isNull(schema.aiLearning.lastRunAt), lt(schema.aiLearning.lastRunAt, new Date(now.getTime() - DAY_MS))),
+        or(
+          isNull(schema.aiLearning.lastRunAt),
+          lt(schema.aiLearning.lastRunAt, new Date(now.getTime() - DAY_MS)),
+          // PR B — Aprender cuando el equipo toma el chat: si hubo un traspaso
+          // después de lo ya leído y ese chat ya se calmó, no espera al día
+          // siguiente (a lo más una pasada por hora; tras un error, al día).
+          and(
+            lt(schema.aiLearning.lastRunAt, new Date(now.getTime() - HOUR_MS)),
+            isNull(schema.aiLearning.lastError),
+            sql`exists (select 1 from ${schema.conversation} c where c.organization_id = ${schema.aiLearning.organizationId} and c.is_test = false and c.direct_number_id is null and c.handoff_at is not null and c.handoff_at > coalesce(${schema.aiLearning.watermarkAt}, 'epoch'::timestamp) and c.last_message_at < ${new Date(now.getTime() - CALM_MS).toISOString()}::timestamp)`
+          )
+        ),
         inArray(schema.aiLearning.status, ["idle", "failed", "running"])
       )
     );
