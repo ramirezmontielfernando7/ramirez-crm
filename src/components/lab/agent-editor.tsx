@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Bot, Pencil } from "lucide-react";
 import type { CreatorField } from "@/lib/agent-creator";
 import { AgentDocSources, AgentExclusiveDocs, ArchiveExclusiveDocsChoice } from "@/components/lab/agent-doc-sources";
+import { AgentControlsPanel } from "@/components/lab/agent-controls";
 import { AgentCreator } from "@/components/lab/agent-creator";
 import { AgentKbPanel } from "@/components/lab/agent-kb-panel";
 import { AgentPauseBar } from "@/components/lab/agent-pause-bar";
@@ -38,6 +39,7 @@ const FIELD_LABEL: Record<string, string> = {
   escalationRules: "reglas de escalado",
   useSharedKb: "uso del conocimiento compartido",
   docSources: "documentos que consulta",
+  controls: "controles",
 };
 const ACTION_LABEL: Record<AgentVersion["action"], string> = {
   publish: "Publicada",
@@ -230,6 +232,7 @@ export function AgentEditor({ id, documents = false, learning = false }: { id: s
     { id: "tono", label: "Tono" },
     { id: "instrucciones", label: "Instrucciones" },
     { id: "persona", label: "Cuándo pasa a persona" },
+    { id: "controles", label: "Controles" },
     { id: "conocimiento", label: "Conocimiento" },
     ...(documents ? [{ id: "documentos", label: "Documentos" }] : []),
     { id: "opciones", label: "Más opciones" },
@@ -501,6 +504,10 @@ export function AgentEditor({ id, documents = false, learning = false }: { id: s
                   value={cfg.escalationRules ?? ""}
                   onChange={(e) => setCfg({ ...cfg, escalationRules: e.target.value })}
                 />
+              </FormSection>
+
+              <FormSection id="controles" title="Controles">
+                <AgentControlsPanel value={cfg.controls} onChange={(controls) => setCfg({ ...cfg, controls })} />
               </FormSection>
 
               <FormSection id="conocimiento" title="Conocimiento">

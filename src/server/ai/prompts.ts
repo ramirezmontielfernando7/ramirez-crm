@@ -1,5 +1,6 @@
 import type { schema } from "@/lib/db";
 import { sanitizeForPrompt } from "@/lib/kb-docs";
+import { avoidTopicsPrompt } from "@/lib/agent-controls";
 import { profileToPromptConfig, type AgentPromptConfig } from "@/server/agents/config";
 
 type AgentProfile = typeof schema.agentProfile.$inferSelect;
@@ -105,6 +106,7 @@ export function buildAgentSystemPrompt(input: {
     profile.escalationRules
       ? `Reglas de escalado a humano:\n${profile.escalationRules}`
       : null,
+    avoidTopicsPrompt(profile.avoidTopics ?? []),
     profile.greeting ? `Saludo sugerido para conversaciones nuevas: ${profile.greeting}` : null,
     `CONOCIMIENTO DEL NEGOCIO (tu única fuente de verdad; si algo no está aquí, NO lo inventes — di que lo confirmarás con el equipo o escala):\n${renderKb(input.kb)}`,
     input.docs && input.docs.chunks.length > 0 ? renderDocs(input.docs) : null,
