@@ -92,7 +92,7 @@ describe("038 (PR 2) — motor del asistente interno", () => {
   it("todas las consultas del catálogo corren a nombre de A y nunca traen nada de B", async () => {
     const ctx = ctxDe(A.id, duena);
     for (const name of ASSISTANT_QUERY_NAMES) {
-      const r = await as(A.id, () => runQuery(ctx, name, {}));
+      const r = await as(A.id, () => runQuery(ctx, name, name === "buscar_en_chats" ? { consulta: "factura" } : {}));
       expect(r.ok, name).toBe(true);
       if (!r.ok) continue;
       const todo = JSON.stringify(r.output);
