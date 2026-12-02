@@ -36,6 +36,8 @@ const schema = z
     miNumeroMax: z.number().int().min(0).max(200).optional(),
     // 047: Conector de IA (complemento oculto; apagado por defecto).
     conectorIa: z.boolean().optional(),
+    // 051: Pagos con Stripe (complemento oculto; apagado por defecto).
+    pagos: z.boolean().optional(),
     // 040: aplicar la plantilla de un plan (los 13 a la vez); los
     // interruptores sueltos que vengan junto a ella la ajustan.
     plan: z.enum(["inicio", "esencial", "pro", "ultra"]).optional(),

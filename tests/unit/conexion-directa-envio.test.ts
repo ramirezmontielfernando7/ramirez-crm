@@ -287,6 +287,8 @@ describe("conexión directa — guardarraíles del envío", () => {
       "src/app/api/conversations/[id]/messages/knowledge/route.ts",
       "src/app/api/conversations/[id]/messages/media/route.ts",
       "src/app/api/conversations/[id]/messages/route.ts",
+      // 051: «Enviar link de pago» desde el chat: lo manda una persona, como un mensaje suyo.
+      "src/app/api/conversations/[id]/payment-link/route.ts",
       "src/server/ai-connector/tools.ts",
     ]);
     // La IA conectada solo manda TEXTO por esa vía (con su tope diario), nunca archivos.

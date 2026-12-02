@@ -103,6 +103,14 @@ const statements = {
    * personal (sus interruptores, su QR) es solo de su dueño: no es permiso.
    */
   mi_numero: ["manage"],
+  /**
+   * 051 — Pagos con Stripe (solo si la plataforma encendió el complemento).
+   * `read`: ver la sección Pagos (links, cobros, suscripciones).
+   * `manage`: conectar o desconectar la cuenta de Stripe del negocio.
+   * Mandar un link de pago desde un chat no pide permiso: lo hace quien ve
+   * ese chat (como escribirle).
+   */
+  payments: ["manage", "read"],
 } as const;
 
 export const ac = createAccessControl(statements);
@@ -129,6 +137,7 @@ const owner = ac.newRole({
   assistant: ["use"],
   direct_connection: ["mode", "link", "limits"],
   mi_numero: ["manage"],
+  payments: ["manage", "read"],
 });
 
 /** Operación: reparte, ve todo, edita etapas y plantillas. No configura. */
@@ -155,6 +164,8 @@ const coordinador = ac.newRole({
   conversation: ["delete"],
   // 046: autoriza los «Mi número» del equipo (decisión de Fer, 2026-10-26).
   mi_numero: ["manage"],
+  // 051: ve los cobros (no conecta la cuenta de Stripe).
+  payments: ["read"],
 });
 
 /** Solo lo suyo: sus chats y sus leads (que sí puede mover). Sin Resultados (022). */
@@ -204,7 +215,9 @@ export type Permission =
   | "direct_connection.mode"
   | "direct_connection.link"
   | "direct_connection.limits"
-  | "mi_numero.manage";
+  | "mi_numero.manage"
+  | "payments.manage"
+  | "payments.read";
 
 /**
  * 025 — Permisos que el Propietario puede DELEGAR por organización, desde

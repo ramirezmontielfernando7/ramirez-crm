@@ -126,8 +126,8 @@ describe("menú por rol", () => {
 
   it("2026-11: el menú en tres grupos + Ajustes, y cada rol ve los suyos", () => {
     const esperado: Record<Role, string[]> = {
-      owner: ["Bandeja", "Ventas", "Contactos", "Agenda", "Biblioteca", "Campañas", "Resultados", "Agentes IA", "Asistente"],
-      coordinador: ["Bandeja", "Ventas", "Contactos", "Agenda", "Biblioteca", "Campañas", "Resultados"],
+      owner: ["Bandeja", "Ventas", "Contactos", "Agenda", "Biblioteca", "Campañas", "Resultados", "Pagos", "Agentes IA", "Asistente"],
+      coordinador: ["Bandeja", "Ventas", "Contactos", "Agenda", "Biblioteca", "Campañas", "Resultados", "Pagos"],
       asesor: ["Bandeja", "Ventas", "Contactos", "Agenda", "Biblioteca"],
     };
     for (const role of ROLES) {
@@ -136,7 +136,7 @@ describe("menú por rol", () => {
       expect(nav.settings, role).toBe(role !== "asesor");
     }
     expect(NAV_MODULES.map((m) => m.key)).toEqual([
-      "inbox", "pipeline", "contacts", "agenda", "knowledge", "campaigns", "results", "lab", "asistente", "settings",
+      "inbox", "pipeline", "contacts", "agenda", "knowledge", "campaigns", "results", "pagos", "lab", "asistente", "settings",
     ]);
   });
 
@@ -233,7 +233,7 @@ describe("menú por rol", () => {
       { key: "pipeline", hidden: false },
     ];
     expect(normalizeLayout(viejo, "owner").map((i) => i.key)).toEqual([
-      "results", "lab", "asistente", "inbox", "pipeline", "contacts", "agenda", "knowledge", "campaigns", "settings",
+      "results", "pagos", "lab", "asistente", "inbox", "pipeline", "contacts", "agenda", "knowledge", "campaigns", "settings",
     ]);
   });
 
@@ -258,7 +258,7 @@ describe("menú por rol", () => {
       { key: "campaigns", hidden: true },
     ];
     const nav = resolveNav({ role: "coordinador", modules: TODOS, can: canRole("coordinador"), layout });
-    expect(nav.main.map((m) => m.key)).toEqual(["pipeline", "contacts", "agenda", "knowledge", "inbox", "results"]);
+    expect(nav.main.map((m) => m.key)).toEqual(["pipeline", "contacts", "agenda", "knowledge", "inbox", "results", "pagos"]);
   });
 
   it("normaliza: descarta claves desconocidas y repetidas, agrega las nuevas y deja Ajustes al final", () => {
@@ -267,7 +267,7 @@ describe("menú por rol", () => {
       "coordinador"
     );
     expect(items.map((i) => i.key)).toEqual([
-      "inbox", "pipeline", "contacts", "agenda", "knowledge", "campaigns", "results", "lab", "asistente", "settings",
+      "inbox", "pipeline", "contacts", "agenda", "knowledge", "campaigns", "results", "pagos", "lab", "asistente", "settings",
     ]);
     expect(items[0]).toEqual({ key: "inbox", hidden: true });
   });

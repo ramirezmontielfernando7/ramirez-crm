@@ -40,6 +40,7 @@ import { stageDot, tagColorClass } from "@/lib/tags";
 import { useViewer } from "@/components/viewer-context";
 import { ChatTimeline } from "@/components/inbox/chat-timeline";
 import { ContactNotes } from "@/components/work/contact-notes";
+import { SendPaymentLink } from "@/components/payments/send-payment-link";
 import { Collapse, DisclosureButton, useDisclosureId } from "@/components/motion";
 import { contactLabel } from "@/lib/phone-search";
 import { OPEN_HISTORY_EVENT } from "./panel-events";
@@ -447,6 +448,11 @@ export function ContactPanel({
             />
           </dl>
         </section>
+
+        {/* 051: «Enviar link de pago» (solo con el complemento de Pagos; no en grupos ni en el chat de «Mi número»). */}
+        {!numberAi && !conversation.groupJid && (
+          <SendPaymentLink conversationId={conversation.id} onSent={bumpTimeline} onError={(m) => setError(m)} />
+        )}
 
         {/* Etiquetas: todas a la vista; «+ Agregar» abre el mismo menú de la fila. */}
         <section className="sec" aria-label="Etiquetas">

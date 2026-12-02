@@ -67,6 +67,7 @@ function fromRow(row: Row, defaults: OrgModules): OrgModules {
     miNumero: row.miNumero && row.conexionDirecta,
     miNumeroMax: row.miNumeroMax,
     conectorIa: row.conectorIa,
+    pagos: row.pagos,
   };
 }
 
@@ -168,6 +169,7 @@ function defaultsRow(organizationId: string) {
     miNumero: d.miNumero,
     miNumeroMax: d.miNumeroMax,
     conectorIa: d.conectorIa,
+    pagos: d.pagos,
     updatedBy: "entorno",
   };
 }
@@ -244,6 +246,7 @@ export async function backfillOrgModules(): Promise<number> {
             miNumero: sql<boolean>`${d.miNumero}::boolean`.as("mi_numero"),
             miNumeroMax: sql<number>`${d.miNumeroMax}::integer`.as("mi_numero_max"),
             conectorIa: sql<boolean>`${d.conectorIa}::boolean`.as("conector_ia"),
+            pagos: sql<boolean>`${d.pagos}::boolean`.as("pagos"),
             updatedAt: sql<Date>`now()`.as("updated_at"),
             updatedBy: sql<string>`${d.updatedBy}`.as("updated_by"),
           })
@@ -290,6 +293,7 @@ export type ModulesPatch = {
   miNumero?: boolean;
   miNumeroMax?: number;
   conectorIa?: boolean;
+  pagos?: boolean;
 };
 
 /**
@@ -356,6 +360,7 @@ export async function updateOrgModules(
     ...resolveMiNumero(before, patch),
     miNumeroMax: patch.miNumeroMax ?? before.miNumeroMax,
     conectorIa: patch.conectorIa ?? before.conectorIa,
+    pagos: patch.pagos ?? before.pagos,
     ...resolveLabAgent(before, patch),
     updatedBy: actor,
     updatedAt: new Date(),
@@ -390,6 +395,7 @@ export async function updateOrgModules(
         miNumero: values.miNumero,
         miNumeroMax: values.miNumeroMax,
         conectorIa: values.conectorIa,
+        pagos: values.pagos,
         updatedBy: actor,
         updatedAt: values.updatedAt,
       },

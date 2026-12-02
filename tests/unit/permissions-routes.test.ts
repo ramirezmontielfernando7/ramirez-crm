@@ -51,6 +51,13 @@ const PROTEGIDAS: [string, Method, Permission][] = [
   ["settings/ai-connector", "GET", "settings.manage"],
   ["settings/ai-connector", "PUT", "settings.manage"],
   ["settings/ai-connector/activity", "GET", "settings.manage"],
+  // 051: Pagos con Stripe. Ver la sección y crear links: payments.read (Propietario y
+  // Coordinador); conectar o desconectar la cuenta de Stripe: solo el Propietario.
+  ["payments", "GET", "payments.read"],
+  ["payments/links", "POST", "payments.read"],
+  ["payments/links/[id]", "PATCH", "payments.read"],
+  ["payments/connection", "PUT", "payments.manage"],
+  ["payments/connection", "DELETE", "payments.manage"],
   // 047: el enlace de subida que pide la IA sube a la Biblioteca como la pantalla.
   ["ai-connector/upload-links/[token]/files", "POST", "knowledge.manage"],
   ["ai-connector/upload-links/[token]/close", "POST", "knowledge.manage"],
@@ -295,6 +302,9 @@ const FILTRADAS: [string, Method][] = [
   ["conversations/[id]/messages/template", "POST"],
   // 024: enviar una entrada de Conocimientos = escribir en el chat (getConversation).
   ["conversations/[id]/messages/knowledge", "POST"],
+  // 051: «Enviar link de pago» es escribir en el chat (getConversation).
+  ["conversations/[id]/payment-link", "GET"],
+  ["conversations/[id]/payment-link", "POST"],
   ["contacts", "GET"],
   ["contacts", "POST"],
   // «Número no registrado»: mismo acceso que crear un contacto y que enviar una
@@ -480,10 +490,12 @@ const PLATAFORMA: [string, Method][] = [
  * `account-link/` (Fase 3): el token de un solo uso ES la credencial.
  * `csp-report` (Fase 3): reportes del navegador, sin datos de nadie.
  * `mcp` (047): el conector de IA; la llave Bearer de la persona arma su sesión.
+ * `pay/` (051): la página pública de un link de pago; el token del link ES la
+ *   credencial (lleva la organización y 30 caracteres al azar), con freno por IP.
  * `oauth/register|token|revoke` (047 PR 3): OAuth público por estándar; el
  *   código de un solo uso y PKCE son la credencial.
  */
-const EXENTAS_PREFIJOS = ["auth/", "bot/", "mcp", "oauth/register", "oauth/token", "oauth/revoke", "webhooks/", "dev/", "health", "branding/favicon", "account-link/", "csp-report"];
+const EXENTAS_PREFIJOS = ["auth/", "bot/", "mcp", "oauth/register", "oauth/token", "oauth/revoke", "webhooks/", "dev/", "health", "branding/favicon", "account-link/", "csp-report", "pay/"];
 
 // El login valida credenciales con Better Auth y revoke exige el Bearer firmado.
 const AUTENTICACION_MOVIL = new Set(["mobile/session POST", "mobile/session/revoke POST"]);

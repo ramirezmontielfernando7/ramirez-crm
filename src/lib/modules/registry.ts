@@ -38,6 +38,8 @@ export const MODULE_KEYS = [
   "trabajo",
   // 038 — Asistente interno (premium, solo el Propietario).
   "asistente",
+  // 051 — Pagos con Stripe (complemento oculto; solo /platform lo enciende).
+  "pagos",
 ] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 
@@ -59,7 +61,8 @@ export type ModuleIcon =
   | "MessageCircle"
   | "BriefcaseBusiness"
   | "ListChecks"
-  | "BotMessageSquare";
+  | "BotMessageSquare"
+  | "CreditCard";
 
 /**
  * 039 — Una pestaña de un pilar del menú: una pantalla que ya existe (su ruta
@@ -258,6 +261,21 @@ export const MODULES: readonly ModuleDef[] = [
     sections: [
       { label: "Resultados y embudo", route: "/results", module: "results", permissions: ["results.read"] },
     ],
+  },
+  // 051 — Pagos con Stripe: links desde el chat, cobros y suscripciones.
+  // Complemento OCULTO: sin `pagos` encendido por /platform, no existe.
+  {
+    key: "pagos",
+    label: "Pagos",
+    aka: "Cobros Stripe Links de pago Suscripciones",
+    route: "/pagos",
+    icon: "CreditCard",
+    core: false,
+    permissions: ["payments.read"],
+    defaultRoles: ["owner", "coordinador"],
+    requires: [],
+    group: "crecer",
+    sections: [{ label: "Pagos", route: "/pagos", module: "pagos", permissions: ["payments.read"] }],
   },
   // ── Inteligencia artificial.
   {
