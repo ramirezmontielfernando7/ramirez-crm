@@ -44,11 +44,18 @@ controles de temas a evitar, horario y audiencia (todos / nuevos / anuncios).
 - Sitio web: una dirección, se lee el texto (sin seguir enlaces fuera del
   dominio) y se aprende igual.
 
-### PR C — Controles (sin migración si cabe en la config del agente)
+### PR C — Controles (HECHO: sin migración, dentro de `config.controls` del agente)
 - Temas que la IA no toca (pasa a una persona).
 - Horario en que contesta.
 - A quién atiende: todos, solo contactos nuevos, solo los que llegan de un
   anuncio.
+
+Decisiones: el horario usa el del negocio («Mensajes automáticos»), con tres
+modos (siempre / solo abierto / solo cerrado); no hay un horario propio por
+agente. «Nuevo» = ninguna persona del equipo le ha escrito jamás. Fuera de
+horario o de audiencia el agente CALLA (el chat queda para el equipo, sin
+traspaso). Un tema reservado traspasa a una persona (aviso + handoff). El
+Laboratorio ignora horario y audiencia, pero sí aplica los temas.
 
 ## Reglas
 - Nada sale a un cliente durante el aprendizaje; solo se escribe

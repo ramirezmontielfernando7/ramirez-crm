@@ -33,6 +33,8 @@ import { getOffers, mapaDeHuecosParaModelo } from "@/server/agenda/offers";
 import { logger } from "@/lib/log";
 import { currentOrganizationId, runWithOrganization } from "@/lib/request-context";
 import { orgHasModule } from "@/server/modules";
+import { DEFAULT_CONTROLS, matchAvoidedTopic } from "@/lib/agent-controls";
+import { controlsAllowTurn } from "@/server/agents/controls";
 import { docScopeFor } from "@/lib/kb-docs";
 import { retrieveForTurn, type RetrievedChunk } from "@/server/kb-docs/retrieve";
 
@@ -174,6 +176,7 @@ type TurnPlan =
   | { kind: "window_closed"; conversation: Conversation }
   | { kind: "backup_handoff"; conversation: Conversation }
   | { kind: "paused_handoff"; conversation: Conversation }
+  | { kind: "topic_handoff"; conversation: Conversation }
   | { kind: "decide"; conversation: Conversation; input: DecideInput; agentId: string };
 
 /**
@@ -206,6 +209,12 @@ export async function runAgentTurn(conversationId: string, opts: TurnOptions = {
       // contestar.
       await acknowledgeHandoff(plan.conversation);
       await applyHandoff(plan.conversation.id, plan.conversation.organizationId, "cliente");
+      return;
+    case "topic_handoff":
+      // PR C: el cliente tocó un tema que el negocio reserva a una persona.
+      // Mismo orden que el respaldo: avisa y traspasa.
+      await acknowledgeHandoff(plan.conversation);
+      await applyHandoff(plan.conversation.id, plan.conversation.organizationId, "modelo");
       return;
     case "decide": {
       const decision = await decideTurn(plan.input);
@@ -279,11 +288,22 @@ async function loadTurnContext(conversationId: string, opts: TurnOptions): Promi
     return { kind: "paused_handoff", conversation };
   }
 
+  // PR C — Controles: horario y a quién atiende. Fuera de eso, el chat queda
+  // para el equipo (silencio, sin traspaso). El Laboratorio los ignora.
+  const controls = agent.config.controls ?? DEFAULT_CONTROLS;
+  if (!conversation.isTest && !opts.agentOverride && !(await controlsAllowTurn(organizationId, conversation, controls))) {
+    return { kind: "silent" };
+  }
+
   // Fotos y notas de voz: el agente las «ve» y «escucha» (antes se perdían).
   const { turns: turnHistory, transcripts } = await buildTurnHistory(organizationId, history);
   const lastInboundSaid = lastInbound.text ?? transcripts.get(lastInbound.id) ?? null;
   if (lastInboundSaid && matchesHandoffIntent(lastInboundSaid)) {
     return { kind: "backup_handoff", conversation };
+  }
+  // PR C — Temas que no toca: el detector léxico no depende del modelo.
+  if (lastInboundSaid && matchAvoidedTopic(lastInboundSaid, controls.avoidTopics)) {
+    return { kind: "topic_handoff", conversation };
   }
   const kb = agent.kb ?? (await kbForConfig(organizationId, { id: agent.agentId, isGeneral: agent.isGeneral }, agent.config));
   const stages = await db

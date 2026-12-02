@@ -1,3 +1,4 @@
+import { DEFAULT_CONTROLS } from "@/lib/agent-controls";
 import { and, eq, isNull } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { getDb, schema, withTenant } from "@/lib/db";
@@ -137,6 +138,8 @@ async function reconcile(organizationId: string): Promise<AgentRow | null> {
       useSharedKb: published?.useSharedKb ?? true,
       // 037 — La selección de documentos no vive en `agent_profile`: se conserva.
       docSources: published?.docSources ?? ALL_DOC_SOURCES,
+      // PR C — Los controles tampoco viven en `agent_profile`: se conservan.
+      controls: published?.controls ?? DEFAULT_CONTROLS,
     };
     const draft = parseStoredConfig(agent.draft);
     const draftWasPublished = !draft || !published || sameConfig(draft, published);

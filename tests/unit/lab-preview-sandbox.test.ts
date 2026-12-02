@@ -77,6 +77,7 @@ const config = {
   escalationRules: null,
   useSharedKb: true,
   docSources: { mode: "all" as const },
+  controls: { avoidTopics: [] as string[], audience: "all" as const, hours: "always" as const },
 };
 
 async function turno(action: Record<string, unknown>) {
