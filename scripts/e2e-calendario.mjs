@@ -485,8 +485,9 @@ async function main() {
   await movil.addCookies(await ctx.cookies());
   const mp = await movil.newPage();
   await mp.goto(`${BASE}/bookings`, { waitUntil: "domcontentloaded", timeout: 60000 });
-  // 033: la vista por defecto es la Lista, también en el celular.
-  ok("sin preferencia, el celular abre en «Lista»", await until(async () => mp.url().includes("vista=lista"), 20000), mp.url());
+  // Agenda (2026-11): la vista por defecto es la Semana, también en el
+  // celular (la misma regla que comprueba e2e-trabajo).
+  ok("sin preferencia, el celular abre en «Semana»", await until(async () => mp.url().includes("vista=semana"), 20000), mp.url());
   ok(
     "la página no desborda a lo ancho",
     await until(async () => mp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 5000)

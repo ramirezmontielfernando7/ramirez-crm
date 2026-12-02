@@ -93,7 +93,8 @@ export function BookingsClient({
 }) {
   const canBlock = useViewer().can("scope.all");
   // La vista se resuelve al montar (URL › última que eligió esta persona ›
-  // Lista). 033: la Lista es la vista por defecto, también en el celular.
+  // Semana). Agenda (2026-11): la Semana es la vista por defecto, también en
+  // el celular (antes, 033, era la Lista; ver e2e-trabajo y e2e-calendario).
   const [view, setView] = useState<CalendarView | null>(null);
   const [anchor, setAnchor] = useState(initialDate);
   const [listTo, setListTo] = useState<string | null>(initialListTo);
