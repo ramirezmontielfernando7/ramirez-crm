@@ -13,9 +13,9 @@ export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ path: string[] }> };
 
 type Session = { id: string; form: Record<string, string>; url: string };
-const g = globalThis as unknown as { __stripeMock?: { n: number; secret: string | null; endpoints: string[]; sessions: Session[]; failSessions: boolean } };
+const g = globalThis as unknown as { __stripeMock?: { n: number; secret: string | null; endpoints: string[]; sessions: Session[]; failSessions: boolean; noExtraMethods: boolean } };
 function state() {
-  if (!g.__stripeMock) g.__stripeMock = { n: 0, secret: null, endpoints: [], sessions: [], failSessions: false };
+  if (!g.__stripeMock) g.__stripeMock = { n: 0, secret: null, endpoints: [], sessions: [], failSessions: false, noExtraMethods: false };
   return g.__stripeMock;
 }
 
@@ -47,6 +47,10 @@ async function handle(req: Request, ctx: Ctx): Promise<Response> {
   }
   if (route === "_reset") {
     g.__stripeMock = undefined;
+    return Response.json({ ok: true });
+  }
+  if (route === "_no_extra_methods") {
+    s.noExtraMethods = true;
     return Response.json({ ok: true });
   }
   if (route === "_fail_sessions") {
@@ -83,6 +87,10 @@ async function handle(req: Request, ctx: Ctx): Promise<Response> {
       return Response.json({ error: { type: "api_error", message: "Stripe de mentira caído" } }, { status: 500 });
     }
     const form = await formOf(req);
+    // Cuenta nueva sin OXXO/SPEI activados: Stripe rechaza todo lo que no sea tarjeta.
+    if (s.noExtraMethods && Object.entries(form).some(([k, v]) => k.startsWith("payment_method_types") && v !== "card")) {
+      return Response.json({ error: { type: "invalid_request_error", message: "The payment method type provided: oxxo is invalid." } }, { status: 400 });
+    }
     const id = `cs_test_mock${++s.n}_${randomBytes(4).toString("hex")}`;
     const base = new URL(req.url).origin;
     const url = `${base}/api/dev/stripe-mock/checkout/${id}`;
