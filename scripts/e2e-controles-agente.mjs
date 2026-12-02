@@ -160,7 +160,13 @@ async function main() {
     const p1 = await publicar({ avoidTopics: ["reembolsos", "precios de mayoreo"], audience: "all", hours: "always" });
     ok("los temas se guardan al publicar", JSON.stringify(p1.p.json?.agent?.published?.controls?.avoidTopics) === JSON.stringify(["reembolsos", "precios de mayoreo"]), p1.p.text.slice(0, 300));
     const t1 = await escribe({ texto: "¿Hacen REEMBOLSOS si no me gusta?" });
-    ok("quien toca un tema pasa a una persona (handoff 'modelo')", t1.fila?.handoff_reason === "modelo" && t1.fila?.handoff_at !== null, JSON.stringify(t1.fila));
+    // El aviso sale antes de que se marque el traspaso: espera a que quede.
+    await hasta(async () => {
+      const [f] = await sql`select handoff_reason from conversation where id = ${t1.fila?.conversation_id}`;
+      return f?.handoff_reason;
+    }, 20000);
+    const [t1b] = await sql`select handoff_at, handoff_reason from conversation where id = ${t1.fila?.conversation_id}`;
+    ok("quien toca un tema pasa a una persona (handoff 'modelo')", t1b?.handoff_reason === "modelo" && t1b?.handoff_at !== null, JSON.stringify(t1b));
     const t2 = await escribe({ texto: "hola, ¿qué ofrecen?", espera: true });
     ok("quien no lo toca sigue recibiendo respuesta", Boolean(t2.respuesta) && t2.fila?.handoff_at === null, JSON.stringify(t2.fila));
 
