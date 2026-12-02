@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { schema } from "@/lib/db";
+import { DEFAULT_CONTROLS, MAX_AVOID_TOPICS, MAX_AVOID_TOPIC_LENGTH, AUDIENCES, HOURS_MODES, normalizeControls, sameControls, type AgentControls } from "@/lib/agent-controls";
 import { ALL_DOC_SOURCES, MAX_SOURCE_GROUPS, normalizeDocSources, sameDocSources, type DocSources } from "@/lib/kb-docs";
 
 /**
@@ -35,6 +36,15 @@ const docSourcesSchema = z
   ])
   .transform((v) => normalizeDocSources(v));
 
+/** PR C — Controles: temas que no toca, horario y a quién atiende. */
+const controlsSchema = z
+  .object({
+    avoidTopics: z.array(z.string().max(MAX_AVOID_TOPIC_LENGTH)).max(MAX_AVOID_TOPICS).default([]),
+    audience: z.enum(AUDIENCES).default("all"),
+    hours: z.enum(HOURS_MODES).default("always"),
+  })
+  .transform((v) => normalizeControls(v));
+
 /** Para ESCRIBIR (lo que llega de una persona). */
 export const agentConfigSchema = z.object({
   v: z.literal(1).default(1),
@@ -48,6 +58,7 @@ export const agentConfigSchema = z.object({
   escalationRules: optionalText(4000),
   useSharedKb: z.boolean().default(true),
   docSources: docSourcesSchema.default(ALL_DOC_SOURCES),
+  controls: controlsSchema.default(DEFAULT_CONTROLS),
 });
 
 export type AgentConfig = {
@@ -60,6 +71,8 @@ export type AgentConfig = {
   useSharedKb: boolean;
   /** 037 — De qué documentos lee (por defecto, todos los de la empresa). */
   docSources: DocSources;
+  /** PR C — Temas que no toca, horario y a quién atiende. */
+  controls: AgentControls;
 };
 
 /**
@@ -83,7 +96,9 @@ const storedConfigSchema = z.object({
 export function parseStoredConfig(raw: unknown): AgentConfig | null {
   if (raw === null || raw === undefined) return null;
   const parsed = storedConfigSchema.safeParse(raw);
-  return parsed.success ? (parsed.data as AgentConfig) : null;
+  // PR C — Lo guardado antes no trae `controls`: se lee como todo abierto.
+  const controls = normalizeControls((raw as { controls?: unknown }).controls);
+  return parsed.success ? ({ ...parsed.data, controls } as AgentConfig) : null;
 }
 
 export function emptyConfig(): AgentConfig {
@@ -96,6 +111,7 @@ export function emptyConfig(): AgentConfig {
     escalationRules: null,
     useSharedKb: true,
     docSources: ALL_DOC_SOURCES,
+    controls: DEFAULT_CONTROLS,
   };
 }
 
@@ -106,6 +122,8 @@ export type AgentPromptConfig = {
   instructions: string | null;
   escalationRules: string | null;
   greeting: string | null;
+  /** PR C — Temas que no toca (el prompt solo los añade si hay). */
+  avoidTopics?: string[];
 };
 
 export function toPromptConfig(c: AgentConfig): AgentPromptConfig {
@@ -115,6 +133,7 @@ export function toPromptConfig(c: AgentConfig): AgentPromptConfig {
     instructions: c.instructions,
     escalationRules: c.escalationRules,
     greeting: c.greeting,
+    avoidTopics: c.controls?.avoidTopics ?? [],
   };
 }
 
@@ -140,6 +159,7 @@ export function configFromProfile(p: Pick<AgentProfile, "name" | "tone" | "instr
     escalationRules: p.escalationRules,
     useSharedKb: true,
     docSources: ALL_DOC_SOURCES,
+    controls: DEFAULT_CONTROLS,
   };
 }
 
@@ -162,7 +182,8 @@ export function sameConfig(a: AgentConfig, b: AgentConfig): boolean {
     a.instructions === b.instructions &&
     a.escalationRules === b.escalationRules &&
     a.useSharedKb === b.useSharedKb &&
-    sameDocSources(a.docSources, b.docSources)
+    sameDocSources(a.docSources, b.docSources) &&
+    sameControls(a.controls, b.controls)
   );
 }
 
