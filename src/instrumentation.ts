@@ -71,6 +71,10 @@ export async function register(): Promise<void> {
     // con KB_DOCS; no frena el arranque).
     const { resumeKbIndexing } = await import("@/server/kb-docs/indexer");
     void resumeKbIndexing();
+    // 052: chats indexados para buscar por significado (al arrancar y cada
+    // 2 minutos; no frena el arranque).
+    const { startChatIndexer } = await import("@/server/chat-search/indexer");
+    startChatIndexer();
     if (process.env.FCM_SERVICE_ACCOUNT_JSON?.trim()) {
       const { startMobilePushPurge } = await import("@/server/mobile-push/purge");
       startMobilePushPurge();

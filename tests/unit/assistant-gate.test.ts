@@ -107,6 +107,7 @@ describe("038 (PR 2) — el catálogo de consultas es cerrado", () => {
       "etiquetas",
       "conversaciones_por_etapa",
       "conversaciones_recientes",
+      "buscar_en_chats",
       "analisis_conversaciones",
       "auditoria_agentes",
     ]);

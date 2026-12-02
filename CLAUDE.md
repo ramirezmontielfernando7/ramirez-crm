@@ -58,6 +58,7 @@ externas: el trabajo en segundo plano (agente, Laboratorio) es in-process.
 | Cabeceras de seguridad | `src/lib/security/headers.ts` |
 | Caché de prompts de Claude en Bedrock | `src/lib/ai/index.ts` |
 | Límites sencillos | `src/lib/fn-caps.ts` |
+| Buscar en los chats por significado | `src/server/chat-search/` |
 | La cuota de IA por organización | `src/server/ai-quota/` |
 | El almacenamiento de una organización | `src/server/usage/storage.ts` |
 | «Uso y plan» del Propietario | `src/server/usage/owner.ts` |

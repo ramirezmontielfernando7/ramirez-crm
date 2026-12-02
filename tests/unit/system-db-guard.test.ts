@@ -159,6 +159,10 @@ const PERMITIDOS: Record<string, { usos: number; motivo: string }> = {
     usos: 1,
     motivo: "036 PR 3b: el panel de costos lee tokens y costo del mes (ai_usage) de TODAS las organizaciones en una lectura agrupada, más el nombre de las que tuvieron consumo; solo números, nunca contenido",
   },
+  "src/server/chat-search/indexer.ts": {
+    usos: 1,
+    motivo: "052: la pasada de indexado de chats lista las organizaciones ACTIVAS (cruza organizaciones, solo ids); el indexado de cada una corre luego a nombre de la suya (RLS)",
+  },
   "src/server/limits/daily.ts": {
     usos: 1,
     motivo: "036 PR 3a: la revisión periódica de avisos de consumo lista las organizaciones ACTIVAS con algún tope de almacenamiento, personas o módulos (cruza organizaciones); la revisión de cada una corre luego a nombre de la suya",

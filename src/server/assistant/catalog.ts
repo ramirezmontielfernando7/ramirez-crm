@@ -8,6 +8,9 @@ import { AI_KIND_LABEL, formatStorage, STORAGE_CATEGORY_LABEL, type AiUsageKind,
 import { GAUGE_STATE_LABEL, type Gauge } from "@/lib/usage-visibility";
 import { PLATFORM_MODULE_LABEL, PLATFORM_MODULE_TOGGLES } from "@/lib/platform-modules";
 import { USAGE_VISIBILITY_LABEL } from "@/lib/limits";
+import { snippet } from "@/lib/chat-search";
+import { searchChats } from "@/server/chat-search/search";
+import { getConversation } from "@/server/inbox/queries";
 import { notLabContact } from "@/server/analytics/shared";
 import { moduleToggles } from "@/server/limits";
 import { getOrgModules } from "@/server/modules";
@@ -394,6 +397,43 @@ const QUERIES = [
         ultimo_mensaje: o.ultimo_mensaje ? quarantineString(ctx.masker.text(o.ultimo_mensaje), 200) : null,
       }));
       return { forModel: { conversaciones: model }, forOwner: { conversaciones: owner } };
+    },
+  }),
+  defineQuery({
+    name: "buscar_en_chats",
+    label: "Buscar en los chats",
+    description:
+      "Busca en lo que dicen los chats (mensajes de clientes y del equipo, y notas de voz transcritas) por SIGNIFICADO, no solo por palabras exactas. Devuelve fragmentos con el contacto, el rango de fechas y el texto (recortado). Solo los chats que la persona puede ver. Contactos, personas y teléfonos llegan enmascarados.",
+    args: z
+      .object({ consulta: z.string().trim().min(2).max(200), limite: z.coerce.number().int().min(1).max(10).default(5) })
+      .strict(),
+    argsHelp: '{"consulta": "qué buscar, en palabras normales", "limite": 1-10, opcional, 5 por defecto}',
+    run: async (ctx, args) => {
+      const found = await searchChats(ctx.access, args.consulta, args.limite);
+      const rows: { contacto: string; desde: string; hasta: string; texto: string }[] = [];
+      for (const h of found.hits) {
+        const conv = await getConversation(ctx.access, h.conversationId);
+        if (!conv) continue;
+        rows.push({
+          contacto: conv.contact.name,
+          desde: h.firstAt.toISOString().slice(0, 16).replace("T", " "),
+          hasta: h.lastAt.toISOString().slice(0, 16).replace("T", " "),
+          texto: snippet(h.content),
+        });
+      }
+      const owner = { modo: found.mode === "semantic" ? "por significado" : "solo por palabras", resultados: rows };
+      // Primero los nombres (para reconocerlos dentro del texto), luego el texto.
+      const tokens = rows.map((r) => ctx.masker.name("contact", r.contacto));
+      const model = {
+        modo: owner.modo,
+        resultados: rows.map((r, i) => ({
+          contacto: tokens[i]!,
+          desde: r.desde,
+          hasta: r.hasta,
+          texto: quarantineString(ctx.masker.text(r.texto), 600),
+        })),
+      };
+      return { forModel: model, forOwner: owner };
     },
   }),
   defineQuery({

@@ -3965,6 +3965,40 @@ export const kbChunk = pgTable(
 );
 
 /**
+ * 052 — Búsqueda por significado en los chats. Cada fila es una VENTANA de
+ * mensajes seguidos de una conversación (texto de clientes y del equipo, y
+ * la transcripción de las notas de voz), con su vector del MISMO modelo que
+ * los documentos. Solo la lee `src/server/chat-search/` (única puerta).
+ */
+export const chatChunk = pgTable(
+  "chat_chunk",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    conversationId: text("conversation_id").notNull(),
+    ordinal: integer("ordinal").notNull(),
+    content: text("content").notNull(),
+    messageCount: integer("message_count").notNull(),
+    firstAt: timestamp("first_at").notNull(),
+    lastAt: timestamp("last_at").notNull(),
+    tsv: tsvector("tsv").generatedAlwaysAs(
+      sql`to_tsvector('spanish'::regconfig, translate("content", 'ÁÉÍÓÚÜáéíóúü', 'AEIOUUaeiouu'))`
+    ),
+    embedding: real("embedding").array(),
+    embeddingModel: text("embedding_model"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique("chat_chunk_conv_ordinal_uq").on(t.organizationId, t.conversationId, t.ordinal),
+    check("chat_chunk_content_chk", sql`char_length(${t.content}) between 1 and 4000`),
+    index("chat_chunk_tsv_idx").using("gin", t.tsv),
+    index("chat_chunk_conv_idx").on(t.organizationId, t.conversationId, t.lastAt),
+  ]
+);
+
+/**
  * 035 — Límites propios de una organización (NULL o sin fila = los del
  * entorno: KB_DOCS_MAX_FILE_MB, KB_DOCS_MAX_DOCUMENTS, KB_DOCS_MAX_CHUNKS).
  * Los fija el operador con `scripts/kb-limits.mjs`.

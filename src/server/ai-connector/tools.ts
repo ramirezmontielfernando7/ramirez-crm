@@ -11,6 +11,7 @@ import { TASK_DESCRIPTION_MAX, TASK_FILTERS, TASK_TITLE_MAX } from "@/lib/work";
 import { logActivity } from "@/server/activity/log";
 import { ADVANCED_TOOLS } from "@/server/ai-connector/advanced-tools";
 import { AGENDA_TOOLS } from "@/server/ai-connector/agenda-tools";
+import { CHAT_SEARCH_TOOLS } from "@/server/ai-connector/chat-search-tools";
 import { CHAT_TOOLS } from "@/server/ai-connector/chat-tools";
 import { CRM_TOOLS } from "@/server/ai-connector/crm-tools";
 import { EXTRA_TOOLS } from "@/server/ai-connector/extra-tools";
@@ -150,7 +151,7 @@ const listChats: ToolSpec<z.infer<typeof listChatsArgs>> = {
   description:
     "Lista los chats de WhatsApp que la persona puede ver en la Bandeja, del más reciente al más viejo. " +
     "status: all (todos los no archivados), unread (con mensajes sin leer), archived, humano (esperan a una persona). " +
-    "query busca SOLO por nombre o teléfono del contacto (nunca por etiqueta). Para filtrar por etiqueta usa tag (el nombre exacto, p. ej. \"Prospección\") y por etapa del embudo usa stage (el nombre de la etapa); se pueden combinar. Devuelve next_cursor para pedir la siguiente página. " +
+    "query busca SOLO por nombre o teléfono del contacto (nunca por etiqueta ni por lo que dicen los mensajes: para eso usa search_chats). Para filtrar por etiqueta usa tag (el nombre exacto, p. ej. \"Prospección\") y por etapa del embudo usa stage (el nombre de la etapa); se pueden combinar. Devuelve next_cursor para pedir la siguiente página. " +
     "inbox: empresa (la Bandeja, por defecto) o mi_numero (los chats de cliente del WhatsApp propio de la persona, " +
     "solo si ella lo permitió en «Mi número»).",
   inputSchema: {
@@ -817,6 +818,7 @@ export const TOOLS: readonly ToolSpec<any>[] = [
   listPeople,
   ...WRITE_TOOLS,
   ...CHAT_TOOLS,
+  ...CHAT_SEARCH_TOOLS,
   ...CRM_TOOLS,
   ...EXTRA_TOOLS,
   ...AGENDA_TOOLS,
