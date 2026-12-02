@@ -1095,7 +1095,8 @@ async function main() {
     outbox008.some((o) => o.type === "image" && JSON.stringify(o.body).includes("media-up-"))
   );
 
-  // Camino infeliz: archivo que excede el límite (imagen > 5 MB) → 413 previo.
+  // #279: una imagen de más de 5 MB ya no se rechaza: sale como DOCUMENTO
+  // (hasta 100 MB, lo más que acepta WhatsApp).
   const bigForm = new FormData();
   bigForm.set(
     "file",
@@ -1107,7 +1108,13 @@ async function main() {
     headers: { cookie, origin: BASE },
     body: bigForm,
   });
-  ok("imagen de 6 MB → 413 too_large ANTES de enviar", bigRes.status === 413);
+  ok("imagen de 6 MB → sale como documento (201), no se rechaza", bigRes.status === 201, `status=${bigRes.status}`);
+  const outboxBig = (await api("/api/dev/wa-mock/outbox")).json?.outbox ?? [];
+  ok(
+    "…y llegó a Graph como type=document",
+    outboxBig.some((o) => o.type === "document" && JSON.stringify(o.body).includes("grande.png")),
+    JSON.stringify(outboxBig.slice(-1))
+  );
 
   // Ubicación (payload estructurado, sin archivo).
   const locRes = await api(`/api/conversations/${conv008.id}/messages`, {

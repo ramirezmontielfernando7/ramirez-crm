@@ -55,7 +55,7 @@ bandera `AGENDA` decide qué mitad corre.
 7. **Fallo 3** (antes, cada evento recalculaba la disponibilidad): cinco
    bloqueos creados desde fuera aparecen solos por SSE, sin una sola petición
    de disponibilidad y con a lo más una consulta del rango por evento.
-8. En un celular sin preferencia guardada abre en «Día» y la página no
+8. En un celular sin preferencia guardada abre en «Semana» y la página no
    desborda a lo ancho.
 
 Al terminar, cancela lo creado y borra la cita de prueba.
