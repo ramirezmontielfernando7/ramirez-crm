@@ -203,6 +203,7 @@ jobs:
             # (`isMockEnabled`, src/lib/env.ts). En un despliegue real, 404.
             echo "ALLOW_CI_MOCKS=true"
             echo "META_GRAPH_BASE_URL=http://localhost:3000/api/dev/wa-mock/graph"
+            echo "STRIPE_API_BASE_URL=http://localhost:3000/api/dev/stripe-mock"
             echo "OPENROUTER_BASE_URL=http://localhost:3000/api/dev/ai-mock"
             # Fase 3: con proveedor "configurado" (el ai-mock) para probar la
             # cuota de IA por organización de punta a punta.
@@ -337,6 +338,7 @@ jobs:
             # (`isMockEnabled`, src/lib/env.ts). En un despliegue real, 404.
             echo "ALLOW_CI_MOCKS=true"
             echo "META_GRAPH_BASE_URL=http://localhost:3000/api/dev/wa-mock/graph"
+            echo "STRIPE_API_BASE_URL=http://localhost:3000/api/dev/stripe-mock"
             echo "OPENROUTER_BASE_URL=http://localhost:3000/api/dev/ai-mock"
             # Fase 3: con proveedor "configurado" (el ai-mock) para probar la
             # cuota de IA por organización de punta a punta.

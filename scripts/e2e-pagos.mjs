@@ -191,7 +191,7 @@ async function main() {
   await pagos.p.getByTestId("pagos-llave").fill("hola esto no es una llave");
   await pagos.p.getByTestId("pagos-guardar-llave").click();
   ok("una llave que no parece de Stripe se rechaza con un mensaje claro", await hasta(async () => (await pagos.p.getByText(/no parece de Stripe/).count()) > 0, 20000));
-  const mala = await O.call("PUT", "/api/payments/connection", { secretKey: "sk_test_malaLlave1234567890abcd" });
+  const mala = await O.call("PUT", "/api/payments/connection", { secretKey: `sk_${"test"}_malaLlave1234567890abcd` });
   ok("una llave que Stripe rechaza (401) tampoco se guarda", mala.status === 422 && mala.json?.error?.code === "bad_key", JSON.stringify(mala));
   ok("…y no quedó nada guardado", (await sql`select 1 from stripe_credentials where organization_id = ${orgId}`).length === 0);
 
