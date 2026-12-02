@@ -308,6 +308,7 @@ async function main() {
   const iniciar = await A.call("POST", `/api/pay/${tokM}`);
   ok("tocar «Pagar» abre Stripe", iniciar.status === 200 && String(iniciar.json?.url).includes("stripe-mock/checkout"), JSON.stringify(iniciar));
   const sesM = (await mock("_state")).sessions.at(-1);
+  ok("Dashfort fija la versión de la API de Stripe (la de la cuenta puede ser más nueva y romper Checkout)", /^\d{4}-\d{2}-\d{2}\.\w+$/.test(sesM?.version ?? ""), String(sesM?.version));
   ok("la sesión es una suscripción mensual SOLO con tarjeta", sesM?.form?.mode === "subscription" && sesM.form["line_items[0][price_data][recurring][interval]"] === "month" && sesM.form["payment_method_types[0]"] === "card" && !sesM.form["payment_method_types[1]"] && !sesM.form.customer, JSON.stringify(sesM?.form));
   ok("el aviso de compra la deja «pagada» y crea la suscripción", (await hook(evento("checkout.session.completed", { id: sesM.id, mode: "subscription", payment_status: "paid", subscription: "sub_mock_1", amount_total: 199900, metadata: { link_id: mensual.json.link.id }, customer_details: { email: "suscriptora@example.com" } }))).status === 200);
   ok("el aviso de la suscripción trae su próximo cobro", (await hook(evento("customer.subscription.updated", { id: "sub_mock_1", status: "active", metadata: { link_id: mensual.json.link.id }, items: { data: [{ price: { unit_amount: 199900 }, current_period_end: Math.floor(Date.now() / 1000) + 30 * 86400 }] } }))).status === 200);

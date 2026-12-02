@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ path: string[] }> };
 
-type Session = { id: string; form: Record<string, string>; url: string };
+type Session = { id: string; form: Record<string, string>; url: string; version: string | null };
 const g = globalThis as unknown as { __stripeMock?: { n: number; secret: string | null; endpoints: string[]; sessions: Session[]; failSessions: boolean; noExtraMethods: boolean } };
 function state() {
   if (!g.__stripeMock) g.__stripeMock = { n: 0, secret: null, endpoints: [], sessions: [], failSessions: false, noExtraMethods: false };
@@ -94,7 +94,7 @@ async function handle(req: Request, ctx: Ctx): Promise<Response> {
     const id = `cs_test_mock${++s.n}_${randomBytes(4).toString("hex")}`;
     const base = new URL(req.url).origin;
     const url = `${base}/api/dev/stripe-mock/checkout/${id}`;
-    s.sessions.push({ id, form, url });
+    s.sessions.push({ id, form, url, version: req.headers.get("stripe-version") });
     return Response.json({ id, url, expires_at: Math.floor(Date.now() / 1000) + 86_400 });
   }
   if (route.startsWith("v1/payment_intents/") && method === "GET") {
