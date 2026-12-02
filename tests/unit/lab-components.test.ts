@@ -194,7 +194,7 @@ describe("pantallas del Laboratorio", () => {
     const src = leer("components/lab/agent-preview.tsx");
     const rutas = [...src.matchAll(/["'`](\/api\/[^"'`]*)["'`]/g)].map((m) => m[1]);
     // «Revisar este chat» (/api/lab/review) solo analiza la conversación de prueba.
-    expect(rutas).toEqual(["/api/lab/review", "/api/lab/preview"]);
+    expect(rutas).toEqual(["/api/lab/review", "/api/lab/preview", "/api/kb"]);
   });
 
   it("«Hacer general» avisa del cerebro externo (/api/bot/profile) antes de confirmar", () => {

@@ -1,8 +1,8 @@
 "use client";
 
 import { useTypewriter } from "@/lib/use-typewriter";
-import { useEffect, useRef, useState } from "react";
-import { ChevronDown, FlaskConical, RotateCcw, Send, Sparkles } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Check, ChevronDown, FlaskConical, PencilLine, RotateCcw, Send, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { MessageBubble } from "@/components/inbox/message-bubble";
@@ -166,6 +166,7 @@ export function AgentPreview({ agentId, config, onApplyField }: { agentId: strin
                     </div>
                   )}
                   <Why debug={t.debug} />
+                  <Improve agentId={agentId} question={lastClientText(turns, i)} />
                 </div>
               )}
             </div>
@@ -259,5 +260,78 @@ function Why({ debug }: { debug: Debug }) {
         )}
       </dl>
     </details>
+  );
+}
+
+/** El último mensaje del cliente antes de la respuesta `i` (la pregunta a la que contestó). */
+function lastClientText(turns: Turn[], i: number): string | null {
+  for (let k = i - 1; k >= 0; k--) {
+    const t = turns[k]!;
+    if (t.role === "user") return t.text;
+  }
+  return null;
+}
+
+/**
+ * 050 PR B — «Mejorar esta respuesta» (como el agente de Meta): el dueño
+ * escribe cómo debió contestar y queda al instante como conocimiento de ESTE
+ * agente (pregunta del cliente → su respuesta). Es suyo: la IA no lo cambia.
+ */
+function Improve({ agentId, question }: { agentId: string; question: string | null }) {
+  const [open, setOpen] = useState(false);
+  const [answer, setAnswer] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const fieldId = useId();
+  if (!question) return null;
+  if (saved) {
+    return (
+      <p className="flex items-center gap-1 text-xs text-success-text" role="status">
+        <Check className="h-3 w-3" /> Guardado. Tu agente ya contesta así.
+      </p>
+    );
+  }
+  if (!open) {
+    return (
+      <button type="button" className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" onClick={() => setOpen(true)}>
+        <PencilLine className="h-3 w-3" /> Mejorar esta respuesta
+      </button>
+    );
+  }
+  async function save() {
+    const a = answer.trim();
+    if (!a || saving) return;
+    setSaving(true);
+    setErr(null);
+    const r = await call("/api/kb", { method: "POST", json: { kind: "qa", question: (question ?? "").slice(0, 500), answer: a.slice(0, 4000), agentId } });
+    setSaving(false);
+    if (!r.ok) return setErr(r.message);
+    setSaved(true);
+  }
+  return (
+    <div className="w-full max-w-sm space-y-1.5 rounded-md border bg-card p-2.5">
+      <label htmlFor={fieldId} className="text-xs font-medium">
+        ¿Cómo debió contestar?
+      </label>
+      <textarea
+        id={fieldId}
+        rows={3}
+        maxLength={4000}
+        value={answer}
+        onChange={(e) => setAnswer(e.target.value)}
+        className="w-full resize-none rounded-md border border-border-strong bg-background p-2 text-sm"
+        placeholder="Escribe la respuesta que tú darías"
+      />
+      {err && <p className="text-xs text-destructive">{err}</p>}
+      <div className="flex justify-end gap-1.5">
+        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+          Cancelar
+        </Button>
+        <Button size="sm" disabled={saving || !answer.trim()} onClick={() => void save()}>
+          {saving ? "Guardando…" : "Guardar"}
+        </Button>
+      </div>
+    </div>
   );
 }

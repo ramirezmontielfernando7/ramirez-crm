@@ -162,6 +162,7 @@ const PROTEGIDAS: [string, Method, Permission][] = [
   ["lab/learning", "PUT", "agent.manage"],
   ["lab/learning", "DELETE", "agent.manage"],
   ["lab/learning/run", "POST", "agent.manage"],
+  ["lab/learning/website", "POST", "agent.manage"],
   ["lab/documents", "GET", "agent.manage"],
   ["lab/documents", "POST", "agent.manage"],
   ["lab/documents/[id]", "GET", "agent.manage"],
