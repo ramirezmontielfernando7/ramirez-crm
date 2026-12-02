@@ -23,7 +23,11 @@ export type RemoteAttachment = {
   mime: string;
   name: string;
   size: number | null;
+  /** Texto de una nota de voz, ya transcrito por el CRM (solo audios). */
+  transcript?: string;
 };
+
+export const TRANSCRIPT_LIMIT = 2000;
 
 const activeMime =
   /^(image\/svg\+xml|text\/html|application\/xhtml\+xml|text\/xml|application\/xml)$/i;
@@ -89,8 +93,15 @@ export function attachmentFromWire(raw: unknown): RemoteAttachment | undefined {
       (v.kind === kind || v.kind === "document") &&
       mime.startsWith(kind + "/") &&
       typeShape.test(mime)
-    )
-      return { id: v.assetId, kind, mime, name, size };
+    ) {
+      const text =
+        kind === "audio" && typeof v.transcript === "string"
+          ? v.transcript.trim().slice(0, TRANSCRIPT_LIMIT)
+          : "";
+      return text
+        ? { id: v.assetId, kind, mime, name, size, transcript: text }
+        : { id: v.assetId, kind, mime, name, size };
+    }
   }
   if (v.kind === "document")
     return { id: v.assetId, kind: "document", mime, name, size };

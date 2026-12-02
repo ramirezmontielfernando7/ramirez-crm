@@ -154,6 +154,18 @@ const Bubble = memo(function Bubble({
               expired={expired}
             />
           )}
+          {item.attachment?.kind === "audio" &&
+            !!item.attachment.transcript && (
+              <Text
+                kind="secondary"
+                selectable
+                accessibilityLabel={
+                  "Texto de la nota de voz: " + item.attachment.transcript
+                }
+              >
+                {"«" + item.attachment.transcript + "»"}
+              </Text>
+            )}
           {item.text ? (
             <Text>{item.text}</Text>
           ) : (

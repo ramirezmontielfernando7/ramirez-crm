@@ -210,6 +210,46 @@ test("validates media names, limits and kind exactly where needed", () => {
   );
 });
 
+test("voice notes keep the CRM transcript; other media and bad values do not", () => {
+  const audio = {
+    assetId: "ma_voz",
+    kind: "audio",
+    mimeType: "audio/ogg; codecs=opus",
+    fileName: "nota.ogg",
+    fileSize: 10,
+  };
+  assert.equal(
+    attachmentFromWire({
+      ...audio,
+      transcript: "  Hola, quiero el plan Pro.  ",
+    })?.transcript,
+    "Hola, quiero el plan Pro.",
+  );
+  assert.equal(
+    attachmentFromWire({ ...audio, transcript: "   " })?.transcript,
+    undefined,
+  );
+  assert.equal(
+    attachmentFromWire({ ...audio, transcript: 42 })?.transcript,
+    undefined,
+  );
+  assert.equal(attachmentFromWire(audio)?.transcript, undefined);
+  assert.equal(
+    attachmentFromWire({ ...audio, transcript: "x".repeat(5000) })?.transcript
+      ?.length,
+    2000,
+  );
+  assert.equal(
+    attachmentFromWire({
+      assetId: "ma_vid",
+      kind: "video",
+      mimeType: "video/mp4",
+      transcript: "no va",
+    })?.transcript,
+    undefined,
+  );
+});
+
 for (const [kind, mime] of [
   ["image", "image/jpeg"],
   ["document", "application/pdf"],
