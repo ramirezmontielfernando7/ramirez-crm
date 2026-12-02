@@ -2837,6 +2837,12 @@ export const organizationModule = pgTable(
    * equipo puede conectar su propia IA (`ai_connector_settings`).
    */
   conectorIa: boolean("conector_ia").notNull().default(false),
+  /**
+   * Pagos con Stripe (051, 0084) — complemento OCULTO: DEFAULT false y solo
+   * /platform lo enciende. Con él, el negocio conecta su Stripe y cobra con
+   * links desde el chat (`src/server/payments/`).
+   */
+  pagos: boolean("pagos").notNull().default(false),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
   updatedBy: text("updated_by"),
 },
@@ -4777,5 +4783,142 @@ export const platformAiModelPrice = pgTable(
   },
   (t) => [
     check("platform_ai_model_price_positive_chk", sql`${t.inputUsdPerMtok} >= 0 and ${t.outputUsdPerMtok} >= 0`),
+  ]
+);
+
+/**
+ * 051 (0084) — Stripe del propio negocio: la llave secreta y el secreto del
+ * webhook, CIFRADOS (puerta única `src/server/credentials/`). Hacia fuera solo
+ * salen los últimos 4 de la llave.
+ */
+export const stripeCredentials = pgTable(
+  "stripe_credentials",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    accountId: text("account_id"),
+    accountName: text("account_name"),
+    livemode: boolean("livemode").notNull().default(false),
+    secretCipher: text("secret_cipher").notNull(),
+    secretIv: text("secret_iv").notNull(),
+    secretTag: text("secret_tag").notNull(),
+    secretLast4: text("secret_last4").notNull(),
+    webhookEndpointId: text("webhook_endpoint_id"),
+    webhookSecretCipher: text("webhook_secret_cipher"),
+    webhookSecretIv: text("webhook_secret_iv"),
+    webhookSecretTag: text("webhook_secret_tag"),
+    keyVersion: integer("key_version").notNull().default(1),
+    status: text("status", { enum: ["connected", "error"] }).notNull().default("connected"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("stripe_credentials_org_uq").on(t.organizationId)]
+);
+
+/** 051 — Un link de pago de Dashfort (`/pagar/<token>`). */
+export const paymentLink = pgTable(
+  "payment_link",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    token: text("token").notNull(),
+    kind: text("kind", { enum: ["one_time", "monthly"] }).notNull().default("one_time"),
+    concept: text("concept").notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    currency: text("currency").notNull().default("MXN"),
+    contactId: text("contact_id"),
+    conversationId: text("conversation_id"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    active: boolean("active").notNull().default(true),
+    /** Cuántas veces se abrió el link (cada apertura es un cobro en Stripe). */
+    opens: integer("opens").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique("payment_link_org_id_uq").on(t.organizationId, t.id),
+    foreignKey({
+      name: "payment_link_org_contact_fk",
+      columns: [t.organizationId, t.contactId],
+      foreignColumns: [contact.organizationId, contact.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "payment_link_org_conversation_fk",
+      columns: [t.organizationId, t.conversationId],
+      foreignColumns: [conversation.organizationId, conversation.id],
+    }).onDelete("set null"),
+    uniqueIndex("payment_link_token_uq").on(t.token),
+    index("payment_link_org_created_idx").on(t.organizationId, t.createdAt),
+    check("payment_link_kind_chk", sql`${t.kind} in ('one_time', 'monthly')`),
+    check("payment_link_amount_chk", sql`${t.amountCents} between 1000 and 100000000`),
+    check("payment_link_concept_chk", sql`char_length(${t.concept}) between 1 and 120`),
+  ]
+);
+
+/** 051 — Un cobro abierto en Stripe (Checkout Session) desde un link. */
+export const paymentCheckout = pgTable(
+  "payment_checkout",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    linkId: text("link_id").notNull(),
+    stripeSessionId: text("stripe_session_id").notNull(),
+    stripeUrl: text("stripe_url"),
+    /** open: abierto · awaiting: ficha OXXO / SPEI emitida · paid · failed · expired. */
+    status: text("status", { enum: ["open", "awaiting", "paid", "failed", "expired"] }).notNull().default("open"),
+    method: text("method"),
+    amountCents: integer("amount_cents").notNull(),
+    currency: text("currency").notNull().default("MXN"),
+    customerEmail: text("customer_email"),
+    expiresAt: timestamp("expires_at"),
+    paidAt: timestamp("paid_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "payment_checkout_org_link_fk",
+      columns: [t.organizationId, t.linkId],
+      foreignColumns: [paymentLink.organizationId, paymentLink.id],
+    }).onDelete("cascade"),
+    uniqueIndex("payment_checkout_session_uq").on(t.organizationId, t.stripeSessionId),
+    index("payment_checkout_link_idx").on(t.linkId, t.createdAt),
+    check("payment_checkout_status_chk", sql`${t.status} in ('open', 'awaiting', 'paid', 'failed', 'expired')`),
+  ]
+);
+
+/** 051 — Una suscripción mensual de Stripe que nació de un link. */
+export const paymentSubscription = pgTable(
+  "payment_subscription",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    linkId: text("link_id"),
+    stripeSubscriptionId: text("stripe_subscription_id").notNull(),
+    status: text("status").notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    currency: text("currency").notNull().default("MXN"),
+    customerEmail: text("customer_email"),
+    currentPeriodEnd: timestamp("current_period_end"),
+    canceledAt: timestamp("canceled_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "payment_subscription_org_link_fk",
+      columns: [t.organizationId, t.linkId],
+      foreignColumns: [paymentLink.organizationId, paymentLink.id],
+    }).onDelete("set null"),
+    uniqueIndex("payment_subscription_stripe_uq").on(t.organizationId, t.stripeSubscriptionId),
+    check("payment_subscription_status_chk", sql`char_length(${t.status}) between 1 and 40`),
   ]
 );

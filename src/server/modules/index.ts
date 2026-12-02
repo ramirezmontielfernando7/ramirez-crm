@@ -101,3 +101,8 @@ export async function orgHasCustomNav(organizationId: string): Promise<boolean> 
 export async function moduleOff(organizationId: string, key: ModuleKey): Promise<Response | null> {
   return (await orgHasModule(organizationId, key)) ? null : new Response(null, { status: 404 });
 }
+
+/** Pagos con Stripe (051) — el complemento oculto. */
+export async function orgHasPagos(organizationId: string): Promise<boolean> {
+  return (await getOrgModules(organizationId)).pagos;
+}

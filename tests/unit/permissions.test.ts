@@ -53,6 +53,9 @@ const MATRIZ: Record<Permission, Record<Role, boolean>> = {
   "direct_connection.link": { owner: true, coordinador: false, asesor: false },
   "direct_connection.limits": { owner: true, coordinador: false, asesor: false },
   "mi_numero.manage": { owner: true, coordinador: true, asesor: false },
+  // 051 — Pagos con Stripe: el Propietario conecta; el Coordinador ve los cobros.
+  "payments.manage": { owner: true, coordinador: false, asesor: false },
+  "payments.read": { owner: true, coordinador: true, asesor: false },
 };
 
 describe("matriz de permisos (020)", () => {

@@ -1,0 +1,103 @@
+import { randomBytes } from "node:crypto";
+import { mockGuard } from "@/lib/dev-guard";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * 051 — Stripe de mentira para el self-test. Tras `mockGuard()`: 404
+ * incondicional en producción. Imita lo que Dashfort usa —cuenta, aviso
+ * (webhook), cliente, sesión de cobro y PaymentIntent— y expone `_state`
+ * para que el arnés lea el secreto del aviso y lo que se pidió.
+ */
+
+type Ctx = { params: Promise<{ path: string[] }> };
+
+type Session = { id: string; form: Record<string, string>; url: string };
+const g = globalThis as unknown as { __stripeMock?: { n: number; secret: string | null; endpoints: string[]; sessions: Session[]; failSessions: boolean } };
+function state() {
+  if (!g.__stripeMock) g.__stripeMock = { n: 0, secret: null, endpoints: [], sessions: [], failSessions: false };
+  return g.__stripeMock;
+}
+
+function unauthorized(req: Request): Response | null {
+  const auth = req.headers.get("authorization") ?? "";
+  if (!/^Bearer (sk|rk)_(test|live)_/.test(auth) || /malaLlave/.test(auth)) {
+    return Response.json({ error: { type: "invalid_request_error", code: "api_key_invalid", message: "Invalid API Key provided" } }, { status: 401 });
+  }
+  return null;
+}
+
+async function formOf(req: Request): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  const text = await req.text();
+  for (const [k, v] of new URLSearchParams(text)) out[k] = v;
+  return out;
+}
+
+async function handle(req: Request, ctx: Ctx): Promise<Response> {
+  const denied = mockGuard();
+  if (denied) return denied;
+  const { path } = await ctx.params;
+  const route = path.join("/");
+  const s = state();
+  const method = req.method;
+
+  if (route === "_state") {
+    return Response.json({ secret: s.secret, endpoints: s.endpoints, sessions: s.sessions });
+  }
+  if (route === "_reset") {
+    g.__stripeMock = undefined;
+    return Response.json({ ok: true });
+  }
+  if (route === "_fail_sessions") {
+    s.failSessions = true;
+    return Response.json({ ok: true });
+  }
+  if (route.startsWith("checkout/") && method === "GET") {
+    return new Response("<!doctype html><title>Stripe de prueba</title><h1>Página de pago de Stripe (de mentira)</h1>", {
+      headers: { "content-type": "text/html; charset=utf-8" },
+    });
+  }
+  const bad = unauthorized(req);
+  if (bad) return bad;
+
+  if (route === "v1/account" && method === "GET") {
+    return Response.json({ id: "acct_mock", business_profile: { name: "Negocio de prueba" } });
+  }
+  if (route === "v1/webhook_endpoints" && method === "POST") {
+    s.secret = `whsec_mock_${randomBytes(12).toString("hex")}`;
+    const id = `we_mock_${++s.n}`;
+    s.endpoints.push(id);
+    return Response.json({ id, secret: s.secret });
+  }
+  if (route.startsWith("v1/webhook_endpoints/") && method === "DELETE") {
+    const id = route.split("/")[2] ?? "";
+    s.endpoints = s.endpoints.filter((e) => e !== id);
+    return Response.json({ id, deleted: true });
+  }
+  if (route === "v1/customers" && method === "POST") {
+    return Response.json({ id: `cus_mock_${++s.n}` });
+  }
+  if (route === "v1/checkout/sessions" && method === "POST") {
+    if (s.failSessions) {
+      return Response.json({ error: { type: "api_error", message: "Stripe de mentira caído" } }, { status: 500 });
+    }
+    const form = await formOf(req);
+    const id = `cs_test_mock${++s.n}_${randomBytes(4).toString("hex")}`;
+    const base = new URL(req.url).origin;
+    const url = `${base}/api/dev/stripe-mock/checkout/${id}`;
+    s.sessions.push({ id, form, url });
+    return Response.json({ id, url, expires_at: Math.floor(Date.now() / 1000) + 86_400 });
+  }
+  if (route.startsWith("v1/payment_intents/") && method === "GET") {
+    const id = route.split("/")[2] ?? "";
+    if (id.includes("oxxo")) return Response.json({ id, latest_charge: null, next_action: { type: "oxxo_display_details" } });
+    if (id.includes("spei")) return Response.json({ id, latest_charge: null, next_action: { type: "display_bank_transfer_instructions" } });
+    return Response.json({ id, latest_charge: { payment_method_details: { type: "card" } }, next_action: null });
+  }
+  return new Response(null, { status: 404 });
+}
+
+export const GET = handle;
+export const POST = handle;
+export const DELETE = handle;

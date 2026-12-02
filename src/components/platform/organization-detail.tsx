@@ -491,6 +491,16 @@ export function PlanModulesSection() {
           />
           <span className="min-w-0">Conector de IA (cada persona conecta su Claude o ChatGPT)</span>
         </label>
+        <label className="flex items-center gap-2 text-sm" data-testid="platform-addon-pagos">
+          <Switch
+            size="sm"
+            checked={modules.pagos}
+            disabled={disabled}
+            label={`Pagos con Stripe en ${org.name}`}
+            onCheckedChange={(next) => void save({ pagos: next })}
+          />
+          <span className="min-w-0">Pagos con Stripe (links de cobro desde el chat)</span>
+        </label>
         {modules.conectorIa && org.usage?.aiConnector && (
           <p className="pl-10 text-xs text-text-3" data-testid="platform-ai-connector-usage">
             {org.usage.aiConnector.people === 1 ? "1 persona conectada" : `${org.usage.aiConnector.people} personas conectadas`} ·{" "}

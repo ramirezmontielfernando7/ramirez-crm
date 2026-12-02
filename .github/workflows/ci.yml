@@ -203,6 +203,7 @@ jobs:
             # (`isMockEnabled`, src/lib/env.ts). En un despliegue real, 404.
             echo "ALLOW_CI_MOCKS=true"
             echo "META_GRAPH_BASE_URL=http://localhost:3000/api/dev/wa-mock/graph"
+            echo "STRIPE_API_BASE_URL=http://localhost:3000/api/dev/stripe-mock"
             echo "OPENROUTER_BASE_URL=http://localhost:3000/api/dev/ai-mock"
             # Fase 3: con proveedor "configurado" (el ai-mock) para probar la
             # cuota de IA por organización de punta a punta.
@@ -257,7 +258,7 @@ jobs:
           - name: organizaciones y módulos
             scripts: "e2e-multiorg e2e-credenciales e2e-modulos"
           - name: plataforma
-            scripts: "e2e-plataforma e2e-plataforma-vender"
+            scripts: "e2e-plataforma e2e-plataforma-vender e2e-pagos"
           - name: campañas y datos de Meta
             scripts: "e2e-datos-meta e2e-campanas-v2 e2e-etiquetas-limpias e2e-respuestas-viejas"
           - name: agentes, navegación y trabajo
@@ -337,6 +338,7 @@ jobs:
             # (`isMockEnabled`, src/lib/env.ts). En un despliegue real, 404.
             echo "ALLOW_CI_MOCKS=true"
             echo "META_GRAPH_BASE_URL=http://localhost:3000/api/dev/wa-mock/graph"
+            echo "STRIPE_API_BASE_URL=http://localhost:3000/api/dev/stripe-mock"
             echo "OPENROUTER_BASE_URL=http://localhost:3000/api/dev/ai-mock"
             # Fase 3: con proveedor "configurado" (el ai-mock) para probar la
             # cuota de IA por organización de punta a punta.

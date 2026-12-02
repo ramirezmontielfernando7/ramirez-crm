@@ -1,0 +1,376 @@
+/**
+ * Self-test E2E de 051 — Pagos con Stripe (complemento oculto). Contra la app
+ * real con mocks (Stripe de mentira en /api/dev/stripe-mock):
+ *
+ *  1. Apagado de fábrica: sin el módulo, /pagos y /api/payments son 404 y el
+ *     chat no ofrece «Enviar link de pago».
+ *  2. Encendido por la plataforma: el Propietario conecta Stripe (una llave
+ *     mala se rechaza con un mensaje claro; la buena se guarda CIFRADA y el
+ *     aviso automático queda registrado); la Coordinadora no puede conectar.
+ *  3. Desde el chat: «Enviar link de pago» con monto y concepto → el link sale
+ *     como mensaje del chat.
+ *  4. Quien recibe el link (sin sesión) lo abre, ve concepto y monto, toca
+ *     «Pagar» y llega a Stripe con tarjeta + OXXO + transferencia SPEI.
+ *  5. Avisos de Stripe firmados: ficha OXXO → «Pendientes»; pago confirmado →
+ *     «Pagados». Firma mala o vieja = rechazada, sin efectos. Repetirlo no duplica.
+ *  6. Suscripción mensual: solo tarjeta; el aviso la deja «Activa».
+ *  7. Permisos: la Asesora no ve Pagos pero sí manda el link desde SU chat
+ *     (y no desde uno ajeno).
+ *  8. Camino infeliz: Stripe caído → 502 en español sin tumbar nada; un link
+ *     apagado ya no cobra.
+ *  9. Apagar el módulo: el link público y los avisos responden 404.
+ * 10. Desconectar borra la llave y el aviso en Stripe.
+ *
+ * Uso: app viva con los mocks y PLATFORM_ORG_ID = la organización de
+ * e2e@vocero.test (corre antes pnpm test:e2e):
+ *   node --env-file=.env scripts/e2e-pagos.mjs
+ * Con SHOTS_DIR=<carpeta> guarda capturas. Re-ejecutable. Sale con 1 si algo falla.
+ */
+import { execFileSync } from "node:child_process";
+import { createHmac } from "node:crypto";
+import { chromium } from "playwright";
+import postgres from "postgres";
+
+const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
+const SHOTS = process.env.SHOTS_DIR ?? null;
+const RUN = Date.now().toString().slice(-7);
+const ADMIN = { email: "e2e@vocero.test", password: "password-e2e-123", name: "Operador E2E" };
+const OWNER = { email: `duena.pagos.${RUN}@pagos.test`, name: `Dueña Pagos ${RUN}` };
+const COORD = { email: `coord.pagos.${RUN}@pagos.test`, name: `Coordinadora Pagos ${RUN}` };
+const ASESOR = { email: `asesora.pagos.${RUN}@pagos.test`, name: `Asesora Pagos ${RUN}` };
+const PASS = "contraseña-de-pagos-1";
+const PN = `PN-E2E-PAGOS-${RUN}`;
+const CLIENTE = `52155${RUN.padStart(8, "0").slice(-8)}`;
+const CLIENTE_2 = `52156${RUN.padStart(8, "0").slice(-8)}`;
+const CACHE_MS = 5500; // la caché de módulos dura 5 s por proceso
+const GOOD_KEY = `sk_test_51Mock${RUN}abcdefghijkl`;
+
+let failures = 0;
+let checks = 0;
+function ok(name, cond, extra = "") {
+  checks++;
+  if (cond) console.log(`  OK  ${name}`);
+  else {
+    failures++;
+    console.log(`  FAIL ${name}${extra ? ` — ${extra}` : ""}`);
+  }
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function hasta(cond, ms = 15000) {
+  const fin = Date.now() + ms;
+  for (;;) {
+    if (await cond().catch(() => false)) return true;
+    if (Date.now() > fin) return false;
+    await sleep(300);
+  }
+}
+
+const sql = postgres(process.env.DATABASE_URL_SYSTEM || process.env.DATABASE_URL, { max: 2, onnotice: () => {} });
+const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM } : {});
+
+let ips = 0;
+async function persona(viewport = { width: 1440, height: 900 }, headers = {}) {
+  ips++;
+  const ctx = await browser.newContext({
+    viewport,
+    locale: "es-MX",
+    extraHTTPHeaders: { "x-forwarded-for": `10.95.${Number(RUN.slice(-3)) % 256}.${ips}`, origin: BASE, ...headers },
+  });
+  const call = async (method, path, body, extraHeaders) => {
+    const res = await ctx.request.fetch(`${BASE}${path}`, { method, data: body, headers: extraHeaders, failOnStatusCode: false, maxRedirects: 0, timeout: 180000 });
+    let json = null;
+    try {
+      json = await res.json();
+    } catch {
+      // no es JSON
+    }
+    return { status: res.status(), json };
+  };
+  const entrar = async (email, password) => await call("POST", "/api/auth/sign-in/email", { email, password });
+  const pagina = async (path) => {
+    const p = await ctx.newPage();
+    const r = await p.goto(`${BASE}${path}`, { timeout: 180000 });
+    return { p, status: r?.status() ?? 0 };
+  };
+  return { ctx, call, entrar, pagina };
+}
+
+const shot = async (p, name) => {
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png` });
+};
+
+async function abrirDetalles(p) {
+  const boton = p.getByRole("button", { name: "Mostrar detalles" });
+  if (await boton.first().waitFor({ timeout: 45000 }).then(() => true, () => false)) await boton.first().click();
+}
+
+const mock = async (path, method = "GET") => {
+  const r = await fetch(`${BASE}/api/dev/stripe-mock/${path}`, { method });
+  return r.json().catch(() => null);
+};
+
+/** Un aviso de Stripe firmado como lo hace Stripe. */
+function firma(body, secret, t = Math.floor(Date.now() / 1000)) {
+  const v1 = createHmac("sha256", secret).update(`${t}.${body}`).digest("hex");
+  return `t=${t},v1=${v1}`;
+}
+
+async function main() {
+  const A = await persona();
+  console.log("== Setup ==");
+  let login = await A.entrar(ADMIN.email, ADMIN.password);
+  if (login.status >= 400) {
+    await A.call("POST", "/api/auth/sign-up/email", ADMIN);
+    login = await A.entrar(ADMIN.email, ADMIN.password);
+  }
+  ok("el operador entra", login.status < 400, String(login.status));
+  execFileSync("node", ["scripts/platform-admin.mjs", "add", "--email", ADMIN.email, "--apply"], { env: process.env, encoding: "utf8" });
+  await sql`update platform_admin set failed_reauth = 0, locked_until = null where user_id = (select id from "user" where email = ${ADMIN.email})`;
+  await mock("_reset", "POST");
+
+  const alta = await A.call("POST", "/api/platform/organizations", {
+    name: `Negocio Pagos ${RUN}`,
+    ownerName: OWNER.name,
+    ownerEmail: OWNER.email,
+    profile: "ultra",
+  });
+  const orgId = alta.json?.organizationId;
+  const token = String(alta.json?.activationUrl ?? "").split("/").pop();
+  ok("alta con plan Ultra", alta.status === 201, JSON.stringify(alta.json));
+  ok("activación de la Propietaria", (await A.call("POST", `/api/account-link/${token}`, { password: PASS })).status === 200);
+
+  const O = await persona();
+  ok("la Propietaria entra", (await O.entrar(OWNER.email, PASS)).status < 400);
+  for (const [p, role] of [[COORD, "coordinador"], [ASESOR, "asesor"]]) {
+    const r = await O.call("POST", "/api/settings/team", { name: p.name, email: p.email, password: PASS, role });
+    ok(`alta de ${role}`, r.status === 201, JSON.stringify(r.json));
+  }
+  const C = await persona();
+  const S = await persona();
+  ok("la Coordinadora entra", (await C.entrar(COORD.email, PASS)).status < 400);
+  ok("la Asesora entra", (await S.entrar(ASESOR.email, PASS)).status < 400);
+
+  ok("el negocio conecta su WhatsApp", (await O.call("PUT", "/api/settings/whatsapp", { wabaId: `WABA-PAGOS-${RUN}`, phoneNumberId: PN, token: "tok-pagos" })).status === 200);
+  for (const [from, name, id] of [[CLIENTE, `Clienta Pagos ${RUN}`, "a"], [CLIENTE_2, `Cliente Ajeno ${RUN}`, "b"]]) {
+    const entra = await A.call("POST", "/api/dev/wa-mock/inbound", { phoneNumberId: PN, from, name, text: "Hola, ¿cómo pago?", waMessageId: `wamid.pagos.${id}.${RUN}` });
+    ok(`llega el mensaje de ${name}`, entra.status < 300, JSON.stringify(entra.json));
+  }
+  await hasta(async () => (await sql`select 1 from contact where organization_id = ${orgId}`).length >= 2, 20000);
+  const [chat] = await sql`select ct.id as contact, cv.id as conv from contact ct join conversation cv on cv.contact_id = ct.id where ct.organization_id = ${orgId} and ct.name = ${`Clienta Pagos ${RUN}`}`;
+  const [ajeno] = await sql`select ct.id as contact, cv.id as conv from contact ct join conversation cv on cv.contact_id = ct.id where ct.organization_id = ${orgId} and ct.name = ${`Cliente Ajeno ${RUN}`}`;
+  const [asesora] = await sql`select id from "user" where email = ${ASESOR.email}`;
+  ok("la clienta se asigna a la Asesora", (await O.call("POST", "/api/assignments", { contactIds: [chat?.contact], userId: asesora?.id })).status === 200);
+
+  console.log("\n== 1 · Apagado de fábrica ==");
+  const [mod0] = await sql`select pagos from organization_module where organization_id = ${orgId}`;
+  ok("el plan Ultra NO enciende Pagos (complemento oculto)", mod0?.pagos === false, JSON.stringify(mod0));
+  ok("GET /api/payments → 404", (await O.call("GET", "/api/payments")).status === 404);
+  ok("la página /pagos → 404", (await (async () => { const r = await O.pagina("/pagos"); await r.p.close(); return r.status; })()) === 404);
+  ok("el panel del chat no ofrece nada de pagos", await (async () => {
+    const b = await O.pagina(`/inbox?contact=${chat?.contact}`);
+    await abrirDetalles(b.p);
+    await b.p.getByText("Venta", { exact: true }).first().waitFor({ timeout: 60000 }).catch(() => null);
+    const n = await b.p.getByTestId("panel-enviar-pago").count();
+    await b.p.close();
+    return n === 0;
+  })());
+  ok("el link público de un negocio sin el módulo → 404", (await A.call("POST", `/api/pay/${orgId}~0123456789abcdef0123456789abcd`)).status === 404);
+
+  console.log("\n== 2 · La plataforma lo enciende; el Propietario conecta Stripe ==");
+  ok("el operador enciende Pagos", (await A.call("POST", `/api/platform/organizations/${orgId}/modules`, { pagos: true })).status === 200);
+  await sleep(CACHE_MS);
+  ok("la Asesora recibe 403 en /api/payments", (await S.call("GET", "/api/payments")).status === 403);
+  ok("la Coordinadora ve Pagos (200)", (await C.call("GET", "/api/payments")).status === 200);
+  ok("…pero no puede conectar Stripe (403)", (await C.call("PUT", "/api/payments/connection", { secretKey: GOOD_KEY })).status === 403);
+
+  const pagos = await O.pagina("/pagos");
+  ok("el Propietario abre Pagos (200)", pagos.status === 200, String(pagos.status));
+  await pagos.p.getByTestId("pagos-conectar").waitFor({ timeout: 90000 });
+  ok("sin conexión, pide pegar la llave de Stripe", (await pagos.p.getByText("Conecta tu cuenta de Stripe").count()) === 1);
+  await shot(pagos.p, "pagos-1-conectar");
+  await pagos.p.getByTestId("pagos-llave").fill("hola esto no es una llave");
+  await pagos.p.getByTestId("pagos-guardar-llave").click();
+  ok("una llave que no parece de Stripe se rechaza con un mensaje claro", await hasta(async () => (await pagos.p.getByText(/no parece de Stripe/).count()) > 0, 20000));
+  const mala = await O.call("PUT", "/api/payments/connection", { secretKey: `sk_${"test"}_malaLlave1234567890abcd` });
+  ok("una llave que Stripe rechaza (401) tampoco se guarda", mala.status === 422 && mala.json?.error?.code === "bad_key", JSON.stringify(mala));
+  ok("…y no quedó nada guardado", (await sql`select 1 from stripe_credentials where organization_id = ${orgId}`).length === 0);
+
+  await pagos.p.getByTestId("pagos-llave").fill(GOOD_KEY);
+  await pagos.p.getByTestId("pagos-guardar-llave").click();
+  await pagos.p.getByTestId("pagos-conexion").waitFor({ timeout: 30000 });
+  ok("conectado: muestra la cuenta, «Modo de prueba» y los últimos 4", (await pagos.p.getByTestId("pagos-conexion").innerText()).includes("Negocio de prueba") && (await pagos.p.getByTestId("pagos-conexion").innerText()).includes("Modo de prueba") && (await pagos.p.getByTestId("pagos-conexion").innerText()).includes(GOOD_KEY.slice(-4)));
+  const [cred] = await sql`select secret_cipher, secret_last4, webhook_secret_cipher, webhook_endpoint_id, livemode, key_version from stripe_credentials where organization_id = ${orgId}`;
+  ok("en la base la llave está CIFRADA (no en claro) y solo se conocen sus últimos 4", !!cred && !cred.secret_cipher.includes("sk_test") && cred.secret_last4 === GOOD_KEY.slice(-4) && cred.livemode === false, JSON.stringify(cred && { ...cred, secret_cipher: "…" }));
+  ok("el secreto del aviso también se guardó cifrado", !!cred?.webhook_secret_cipher && !cred.webhook_secret_cipher.includes("whsec"));
+  const st = await mock("_state");
+  ok("Stripe quedó avisando a Dashfort (aviso registrado)", st?.endpoints?.length === 1 && !!st?.secret);
+  const WH = st?.secret;
+  await shot(pagos.p, "pagos-2-conectado");
+
+  console.log("\n== 3 · Enviar link de pago desde el chat ==");
+  const bandeja = await S.pagina(`/inbox?contact=${chat?.contact}`);
+  await abrirDetalles(bandeja.p);
+  const boton = bandeja.p.getByTestId("panel-enviar-pago");
+  ok("el panel «Detalles» tiene «Enviar link de pago»", await hasta(async () => (await boton.count()) > 0, 60000));
+  await shot(bandeja.p, "pagos-3-panel");
+  await boton.click();
+  const dialogo = bandeja.p.getByRole("dialog", { name: "Enviar link de pago" });
+  await dialogo.getByLabel("Concepto").waitFor({ timeout: 30000 });
+  await dialogo.getByRole("button", { name: "Pro $1,999/mes" }).click();
+  const rap = [await dialogo.getByLabel("Monto (MXN)").inputValue(), await dialogo.getByLabel("Concepto").inputValue(), await dialogo.getByText(/cada mes/).count()];
+  ok("el monto rápido «Pro» pone los precios de demfort.com ($1,999 al mes)", rap[0] === "1999" && rap[1] === "Dashfort Pro" && rap[2] >= 1, JSON.stringify(rap));
+  await dialogo.getByRole("button", { name: "Pago único" }).click();
+  const concepto = `Plan Esencial diciembre ${RUN}`;
+  await dialogo.getByLabel("Concepto").fill(concepto);
+  await dialogo.getByLabel("Monto (MXN)").fill("1,500.50");
+  ok("el diálogo repite cuánto se cobrará", (await dialogo.getByText(/Se cobrará/).innerText()).includes("1,500.50"));
+  await shot(bandeja.p, "pagos-4-dialogo");
+  await dialogo.getByTestId("pago-enviar").click();
+  ok("el diálogo se cierra al enviar", await hasta(async () => (await bandeja.p.getByRole("dialog", { name: "Enviar link de pago" }).count()) === 0, 30000));
+  const [link] = await sql`select id, token, kind, amount_cents, concept, contact_id, conversation_id, created_by, opens from payment_link where organization_id = ${orgId} and concept = ${concepto}`;
+  ok("en la base: link único de $1,500.50, ligado al contacto y al chat, creado por la Asesora", link?.kind === "one_time" && link?.amount_cents === 150050 && link?.contact_id === chat?.contact && link?.conversation_id === chat?.conv && link?.created_by === asesora?.id, JSON.stringify(link));
+  const [msg] = await sql`select text, direction from message where organization_id = ${orgId} and conversation_id = ${chat?.conv} and text like ${"%" + concepto + "%"}`;
+  ok("el mensaje salió al chat con concepto, monto y link", msg?.direction === "out" && msg.text.includes("$1,500.50") && msg.text.includes(`/pagar/${link?.token}`), JSON.stringify(msg));
+  ok("el chat lo muestra", await hasta(async () => (await bandeja.p.getByText(concepto).count()) > 0, 30000));
+  await shot(bandeja.p, "pagos-5-mensaje");
+  await bandeja.p.close();
+
+  console.log("\n== 4 · El cliente abre el link y paga ==");
+  const cliente = await persona({ width: 390, height: 780 });
+  const pub = await cliente.pagina(`/pagar/${link?.token}`);
+  ok("sin sesión, el link abre (200)", pub.status === 200, String(pub.status));
+  await pub.p.getByTestId("pay-button").waitFor({ timeout: 90000 });
+  ok("enseña el concepto y el monto", (await pub.p.getByTestId("pay-concept").innerText()) === concepto && (await pub.p.getByTestId("pay-amount").innerText()).includes("1,500.50"));
+  ok("dice las formas de pago (tarjeta, OXXO, SPEI)", (await pub.p.getByText(/Formas de pago: Tarjeta, OXXO, Transferencia SPEI/).count()) === 1);
+  ok("no enseña nada de Stripe ni del negocio más que su nombre", !(await pub.p.content()).includes(GOOD_KEY));
+  await shot(pub.p, "pagos-6-link-publico");
+  await Promise.all([pub.p.waitForURL(/stripe-mock\/checkout\//, { timeout: 60000 }), pub.p.getByTestId("pay-button").click()]);
+  ok("«Pagar» lleva a la página de Stripe", pub.p.url().includes("/api/dev/stripe-mock/checkout/"));
+  const st2 = await mock("_state");
+  const ses = st2.sessions.at(-1);
+  ok("la sesión de Stripe es un pago de $1,500.50 MXN", ses?.form?.mode === "payment" && ses.form["line_items[0][price_data][unit_amount]"] === "150050" && ses.form["line_items[0][price_data][currency]"] === "mxn", JSON.stringify(ses?.form));
+  ok("…con tarjeta, OXXO y transferencia SPEI", ses?.form?.["payment_method_types[0]"] === "card" && ses.form["payment_method_types[1]"] === "oxxo" && ses.form["payment_method_types[2]"] === "customer_balance");
+  ok("…la transferencia pide cliente y es SPEI de México", !!ses?.form?.customer && ses.form["payment_method_options[customer_balance][bank_transfer][type]"] === "mx_bank_transfer");
+  const [co] = await sql`select status, stripe_session_id from payment_checkout where organization_id = ${orgId} and link_id = ${link?.id}`;
+  ok("el cobro quedó «abierto» y el link cuenta 1 apertura", co?.status === "open" && co.stripe_session_id === ses?.id && (await sql`select opens from payment_link where id = ${link?.id}`)[0].opens === 1, JSON.stringify(co));
+  await pub.p.close();
+
+  console.log("\n== 5 · Avisos de Stripe ==");
+  const hook = (event, secret = WH, t) => {
+    const body = JSON.stringify(event);
+    return O.call("POST", `/api/webhooks/stripe/${orgId}`, body, { "content-type": "application/json", "stripe-signature": firma(body, secret, t) });
+  };
+  const evento = (type, obj) => ({ id: `evt_${type}_${Math.random().toString(36).slice(2)}`, type, data: { object: obj } });
+  const sinFirmar = await O.call("POST", `/api/webhooks/stripe/${orgId}`, JSON.stringify(evento("checkout.session.completed", { id: ses.id, payment_status: "paid" })), { "content-type": "application/json" });
+  ok("un aviso SIN firma se rechaza (400) y no cambia nada", sinFirmar.status === 400 && (await sql`select status from payment_checkout where stripe_session_id = ${ses.id}`)[0].status === "open", String(sinFirmar.status));
+  const otraFirma = await hook(evento("checkout.session.completed", { id: ses.id, payment_status: "paid" }), "whsec_de_otro");
+  ok("un aviso firmado con OTRO secreto se rechaza (400)", otraFirma.status === 400);
+  const vieja = await hook(evento("checkout.session.completed", { id: ses.id, payment_status: "paid" }), WH, Math.floor(Date.now() / 1000) - 3600);
+  ok("un aviso VIEJO (repetición) se rechaza (400)", vieja.status === 400);
+  ok("…el cobro sigue abierto", (await sql`select status from payment_checkout where stripe_session_id = ${ses.id}`)[0].status === "open");
+
+  const oxxo = await hook(evento("checkout.session.completed", { id: ses.id, mode: "payment", payment_status: "unpaid", payment_intent: "pi_mock_oxxo_1", customer_details: { email: "clienta@example.com" } }));
+  ok("la ficha de OXXO emitida se acepta (200)", oxxo.status === 200, String(oxxo.status));
+  const [aw] = await sql`select status, method, customer_email from payment_checkout where stripe_session_id = ${ses.id}`;
+  ok("el cobro queda «esperando el pago» con OXXO", aw?.status === "awaiting" && aw.method === "oxxo" && aw.customer_email === "clienta@example.com", JSON.stringify(aw));
+
+  const pend = await O.pagina("/pagos");
+  await pend.p.getByTestId("pagos-tab-pending").click();
+  await pend.p.getByTestId("pagos-pendientes").waitFor({ timeout: 90000 });
+  ok("«Pendientes» lo muestra con «Esperando el pago» y OXXO", (await pend.p.getByTestId("pagos-pendientes").innerText()).includes("Esperando el pago") && (await pend.p.getByTestId("pagos-pendientes").innerText()).includes("OXXO"));
+  await shot(pend.p, "pagos-7-pendientes");
+
+  const sesVencida = await hook(evento("checkout.session.expired", { id: ses.id }));
+  ok("el «vencimiento» de la sesión no cancela una ficha OXXO ya emitida", sesVencida.status === 200 && (await sql`select status from payment_checkout where stripe_session_id = ${ses.id}`)[0].status === "awaiting");
+
+  const pagado = evento("checkout.session.async_payment_succeeded", { id: ses.id, mode: "payment", payment_status: "paid", payment_intent: "pi_mock_oxxo_1" });
+  ok("el pago confirmado se acepta (200)", (await hook(pagado)).status === 200);
+  ok("…y repetirlo no duplica nada (idempotente)", (await hook(pagado)).status === 200 && (await sql`select count(*)::int as n from payment_checkout where link_id = ${link?.id}`)[0].n === 1);
+  const [pd] = await sql`select status, paid_at from payment_checkout where stripe_session_id = ${ses.id}`;
+  ok("el cobro queda «pagado» con fecha", pd?.status === "paid" && !!pd.paid_at, JSON.stringify(pd));
+  ok("…y un aviso tardío de «vencida» ya no lo mueve (monotónico)", (await hook(evento("checkout.session.expired", { id: ses.id }))).status === 200 && (await sql`select status from payment_checkout where stripe_session_id = ${ses.id}`)[0].status === "paid");
+
+  await pend.p.reload();
+  await pend.p.getByTestId("pagos-tab-paid").click();
+  await pend.p.getByTestId("pagos-pagados").waitFor({ timeout: 90000 });
+  ok("«Pagados» lo muestra", (await pend.p.getByTestId("pagos-pagados").innerText()).includes(concepto));
+  await shot(pend.p, "pagos-8-pagados");
+  await pend.p.getByTestId("pagos-tab-links").click();
+  await pend.p.getByTestId("pagos-links").waitFor({ timeout: 30000 });
+  const filaLink = (await pend.p.getByTestId("pagos-links").innerText());
+  ok("«Links creados» cuenta 1 apertura y 1 pagado, con el cliente", filaLink.includes(concepto) && filaLink.includes(`Clienta Pagos ${RUN}`) && /\n?1\s+1\s/.test(filaLink.replace(/\t/g, " ")), filaLink.slice(0, 300));
+  await shot(pend.p, "pagos-9-links");
+
+  console.log("\n== 6 · Suscripción mensual ==");
+  const mensual = await O.call("POST", "/api/payments/links", { concept: `Dashfort Pro ${RUN}`, amountCents: 199900, kind: "monthly" });
+  ok("se crea un link mensual desde Pagos", mensual.status === 201 && mensual.json?.link?.kind === "monthly", JSON.stringify(mensual.json));
+  const tokM = mensual.json?.link?.token;
+  const iniciar = await A.call("POST", `/api/pay/${tokM}`);
+  ok("tocar «Pagar» abre Stripe", iniciar.status === 200 && String(iniciar.json?.url).includes("stripe-mock/checkout"), JSON.stringify(iniciar));
+  const sesM = (await mock("_state")).sessions.at(-1);
+  ok("la sesión es una suscripción mensual SOLO con tarjeta", sesM?.form?.mode === "subscription" && sesM.form["line_items[0][price_data][recurring][interval]"] === "month" && sesM.form["payment_method_types[0]"] === "card" && !sesM.form["payment_method_types[1]"] && !sesM.form.customer, JSON.stringify(sesM?.form));
+  ok("el aviso de compra la deja «pagada» y crea la suscripción", (await hook(evento("checkout.session.completed", { id: sesM.id, mode: "subscription", payment_status: "paid", subscription: "sub_mock_1", amount_total: 199900, metadata: { link_id: mensual.json.link.id }, customer_details: { email: "suscriptora@example.com" } }))).status === 200);
+  ok("el aviso de la suscripción trae su próximo cobro", (await hook(evento("customer.subscription.updated", { id: "sub_mock_1", status: "active", metadata: { link_id: mensual.json.link.id }, items: { data: [{ price: { unit_amount: 199900 }, current_period_end: Math.floor(Date.now() / 1000) + 30 * 86400 }] } }))).status === 200);
+  const [sub] = await sql`select status, amount_cents, customer_email, link_id, current_period_end from payment_subscription where organization_id = ${orgId}`;
+  ok("la suscripción está activa de $1,999 con su próximo cobro", sub?.status === "active" && sub.amount_cents === 199900 && sub.customer_email === "suscriptora@example.com" && sub.link_id === mensual.json.link.id && !!sub.current_period_end, JSON.stringify(sub));
+  await pend.p.reload();
+  await pend.p.getByTestId("pagos-tab-subs").click();
+  await pend.p.getByTestId("pagos-suscripciones").waitFor({ timeout: 90000 });
+  ok("«Suscripciones» la muestra «Activa»", (await pend.p.getByTestId("pagos-suscripciones").innerText()).includes("Activa") && (await pend.p.getByTestId("pagos-suscripciones").innerText()).includes(`Dashfort Pro ${RUN}`));
+  await shot(pend.p, "pagos-10-suscripciones");
+  await hook(evento("customer.subscription.deleted", { id: "sub_mock_1", status: "canceled", metadata: {}, items: { data: [] } }));
+  ok("al cancelarla en Stripe queda «canceled»", (await sql`select status from payment_subscription where organization_id = ${orgId}`)[0].status === "canceled");
+  await pend.p.close();
+
+  console.log("\n== 7 · Permisos en el chat ==");
+  const deAsesora = await S.call("POST", `/api/conversations/${chat?.conv}/payment-link`, { concept: "Otro cobro", amountCents: 50000 });
+  ok("la Asesora manda un link desde SU chat (201)", deAsesora.status === 201, JSON.stringify(deAsesora));
+  const deAjeno = await S.call("POST", `/api/conversations/${ajeno?.conv}/payment-link`, { concept: "Otro cobro", amountCents: 50000 });
+  ok("…y desde un chat ajeno recibe 404", deAjeno.status === 404);
+  ok("monto de $5 → 422 con mensaje", (await S.call("POST", `/api/conversations/${chat?.conv}/payment-link`, { concept: "x", amountCents: 500 })).status === 422);
+  ok("la Asesora no puede crear links desde Pagos (403)", (await S.call("POST", "/api/payments/links", { concept: "x", amountCents: 50000 })).status === 403);
+
+  console.log("\n== 8 · Camino infeliz ==");
+  const tokOff = deAsesora.json?.url?.split("/pagar/")[1];
+  ok("apagar un link: ya no abre el pago (409)", (await O.call("PATCH", `/api/payments/links/${deAsesora.json?.linkId}`, { active: false })).status === 200 && (await A.call("POST", `/api/pay/${tokOff}`)).status === 409);
+  const pubOff = await persona();
+  const pOff = await pubOff.pagina(`/pagar/${tokOff}`);
+  ok("…y su página lo dice con claridad", (await pOff.p.getByText(/ya no está disponible/).count()) >= 1);
+  await pOff.p.close();
+  ok("un link que no existe → 404", (await A.call("POST", `/api/pay/${orgId}~0123456789abcdef0123456789abcd`)).status === 404);
+  ok("un token mal formado → 404", (await A.call("POST", "/api/pay/loquesea")).status === 404);
+  await mock("_fail_sessions", "POST");
+  const caido = await A.call("POST", `/api/pay/${tokM}`);
+  ok("con Stripe caído: 502 con un mensaje en español, sin romper", caido.status === 502 && /No pude abrir el pago/.test(caido.json?.error?.message ?? ""), JSON.stringify(caido));
+  ok("…y la Bandeja sigue respondiendo", (await O.call("GET", "/api/conversations")).status === 200);
+
+  console.log("\n== 9 · Apagar el módulo ==");
+  await A.call("POST", `/api/platform/organizations/${orgId}/modules`, { pagos: false });
+  await sleep(CACHE_MS);
+  ok("el link público responde 404", (await A.call("POST", `/api/pay/${tokM}`)).status === 404);
+  ok("los avisos de Stripe responden 404", (await hook(evento("checkout.session.expired", { id: "x" }))).status === 404);
+  ok("Pagos y su API desaparecen (404)", (await O.call("GET", "/api/payments")).status === 404);
+  await A.call("POST", `/api/platform/organizations/${orgId}/modules`, { pagos: true });
+  await sleep(CACHE_MS);
+
+  console.log("\n== 10 · Desconectar ==");
+  ok("el Propietario desconecta Stripe", (await O.call("DELETE", "/api/payments/connection")).status === 200);
+  ok("la llave se borró", (await sql`select 1 from stripe_credentials where organization_id = ${orgId}`).length === 0);
+  ok("el aviso se borró en Stripe", (await mock("_state")).endpoints.length === 0);
+  ok("sin conexión, el chat avisa que falta conectar Stripe", (await S.call("GET", `/api/conversations/${chat?.conv}/payment-link`)).json?.ready === false);
+  ok("…y crear un link se rechaza con mensaje", (await S.call("POST", `/api/conversations/${chat?.conv}/payment-link`, { concept: "x", amountCents: 50000 })).status === 422);
+
+  await pagos.p.close();
+  console.log(`\n${checks - failures}/${checks} comprobaciones OK`);
+}
+
+try {
+  await main();
+} catch (err) {
+  failures++;
+  console.error("FALLÓ el guion:", err);
+} finally {
+  await browser.close();
+  await sql.end({ timeout: 2 });
+}
+process.exit(failures > 0 ? 1 : 0);

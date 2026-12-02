@@ -104,6 +104,16 @@ function targets(): Target[] {
       ],
     },
     {
+      name: "stripe_credentials",
+      table: schema.stripeCredentials,
+      id: schema.stripeCredentials.id,
+      keyVersion: schema.stripeCredentials.keyVersion,
+      secrets: [
+        { cipher: schema.stripeCredentials.secretCipher, iv: schema.stripeCredentials.secretIv, tag: schema.stripeCredentials.secretTag },
+        { cipher: schema.stripeCredentials.webhookSecretCipher, iv: schema.stripeCredentials.webhookSecretIv, tag: schema.stripeCredentials.webhookSecretTag },
+      ],
+    },
+    {
       name: "capi_settings",
       table: schema.capiSettings,
       id: schema.capiSettings.id,
