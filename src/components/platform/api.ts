@@ -20,6 +20,8 @@ export type Modules = Record<PlatformModuleToggle, boolean> & {
   miNumeroMax: number;
   /** 047 — Conector de IA (complemento oculto). */
   conectorIa: boolean;
+  /** 051 — Pagos con Stripe (complemento oculto). */
+  pagos: boolean;
 };
 
 export type Limits = { turns: number | null; tokens: number | null };

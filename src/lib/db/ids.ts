@@ -37,6 +37,11 @@ const prefixes = {
   booking: "bk",
   offeredSlot: "ofs",
   zoomCredentials: "zcred",
+  // 051 — pagos con Stripe
+  stripeCredentials: "scred",
+  paymentLink: "plk",
+  paymentCheckout: "pck",
+  paymentSubscription: "psub",
   googleCredentials: "gcred",
   // 016 — atribución de anuncios
   adAttribution: "att",

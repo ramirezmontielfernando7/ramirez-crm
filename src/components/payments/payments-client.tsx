@@ -1,0 +1,531 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, CheckCircle2, Copy, CreditCard, Link2, Loader2, Plus, Unplug } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Input } from "@/components/ui/input";
+import { PageShell } from "@/components/ui/page-shell";
+import { fetchJson, jsonInit } from "@/lib/fetch-json";
+import { formatMoneyCents, parseMoneyToCents } from "@/lib/money";
+import {
+  CHECKOUT_STATUS_LABEL,
+  KIND_LABEL,
+  METHOD_LABEL,
+  SUBSCRIPTION_STATUS_LABEL,
+  isActiveSubscription,
+  isPendingStatus,
+  methodsLabel,
+  type PaymentCheckoutDto,
+  type PaymentKind,
+  type PaymentsOverviewDto,
+} from "@/lib/payments";
+import { DEFAULT_PLAN_CATALOG, isSellable } from "@/lib/plan-catalog";
+import { cn } from "@/lib/utils";
+
+type Tab = "links" | "pending" | "paid" | "subs";
+const TABS: { key: Tab; label: string }[] = [
+  { key: "links", label: "Links creados" },
+  { key: "pending", label: "Pendientes" },
+  { key: "paid", label: "Pagados" },
+  { key: "subs", label: "Suscripciones" },
+];
+
+const dateFmt = new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyle: "short" });
+const when = (iso: string | null) => (iso ? dateFmt.format(new Date(iso)) : "—");
+const money = (cents: number) => formatMoneyCents(cents, "MXN") ?? "";
+
+export function PaymentsClient({ canManage }: { canManage: boolean }) {
+  const [data, setData] = useState<PaymentsOverviewDto | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("links");
+  const [creating, setCreating] = useState(false);
+
+  const load = useCallback(async () => {
+    const r = await fetchJson<PaymentsOverviewDto>("/api/payments");
+    if (r.ok) {
+      setData(r.data);
+      setError(null);
+    } else setError(r.error);
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const pending = useMemo(() => data?.checkouts.filter((c) => isPendingStatus(c.status)) ?? [], [data]);
+  const paid = useMemo(() => data?.checkouts.filter((c) => c.status === "paid") ?? [], [data]);
+  const activeSubs = useMemo(() => data?.subscriptions.filter((s) => isActiveSubscription(s.status)).length ?? 0, [data]);
+  const counts: Record<Tab, number> = {
+    links: data?.links.length ?? 0,
+    pending: pending.length,
+    paid: paid.length,
+    subs: activeSubs,
+  };
+  const connected = data?.connection.connected && data.connection.status === "connected";
+
+  return (
+    <PageShell
+      pillar="pagos"
+      variant="fluid"
+      tabsLabel="Secciones de Pagos"
+      tabsSlot={
+        <div role="tablist" aria-label="Secciones de Pagos" className="flex items-center gap-0.5 overflow-x-auto">
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.key}
+              onClick={() => setTab(t.key)}
+              data-testid={`pagos-tab-${t.key}`}
+              className={cn(
+                "shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                tab === t.key ? "bg-brand-tint text-brand-text" : "text-text-2 hover:bg-accent hover:text-foreground"
+              )}
+            >
+              {t.label}
+              {data && <span className="ml-1.5 text-text-3">{counts[t.key]}</span>}
+            </button>
+          ))}
+        </div>
+      }
+      actions={
+        connected ? (
+          <Button size="sm" onClick={() => setCreating(true)} data-testid="pagos-nuevo">
+            <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden /> Nuevo link
+          </Button>
+        ) : null
+      }
+    >
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-6">
+        {error && (
+          <p role="alert" className="rounded-md border border-danger-soft bg-danger-tint p-3 text-sm text-danger-text">
+            {error}
+          </p>
+        )}
+        {!data && !error && <p className="text-sm text-text-3">Cargando…</p>}
+        {data && <ConnectionCard connection={data.connection} canManage={canManage} onChanged={load} />}
+        {data && tab === "links" && <LinksTab data={data} onChanged={load} connected={!!connected} onNew={() => setCreating(true)} />}
+        {data && tab === "pending" && (
+          <CheckoutsTable
+            rows={pending}
+            empty="No hay cobros pendientes. Aquí aparecen los que abrió el cliente y aún no paga, o los que esperan un OXXO o una transferencia."
+          />
+        )}
+        {data && tab === "paid" && <CheckoutsTable rows={paid} paid empty="Todavía no hay pagos recibidos." />}
+        {data && tab === "subs" && <SubscriptionsTab data={data} />}
+      </div>
+      {creating && (
+        <NewLinkDialog
+          onCancel={() => setCreating(false)}
+          onCreated={() => {
+            setCreating(false);
+            setTab("links");
+            void load();
+          }}
+        />
+      )}
+    </PageShell>
+  );
+}
+
+function ConnectionCard({
+  connection,
+  canManage,
+  onChanged,
+}: {
+  connection: PaymentsOverviewDto["connection"];
+  canManage: boolean;
+  onChanged: () => Promise<void>;
+}) {
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    const r = await fetchJson("/api/payments/connection", jsonInit("PUT", { secretKey: key }));
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    setKey("");
+    setEditing(false);
+    await onChanged();
+  }
+  async function disconnect() {
+    setBusy(true);
+    const r = await fetchJson("/api/payments/connection", { method: "DELETE" });
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    await onChanged();
+  }
+
+  if (connection.connected && !editing) {
+    return (
+      <section className="flex flex-wrap items-center gap-3 rounded-lg border bg-surface p-4" data-testid="pagos-conexion">
+        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-tint text-brand-text" aria-hidden>
+          <CreditCard className="h-4 w-4" strokeWidth={1.8} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+            Stripe {connection.accountName ? `· ${connection.accountName}` : ""}
+            {connection.status === "connected" ? (
+              <Badge variant="success">Conectado</Badge>
+            ) : (
+              <Badge variant="destructive">Hay que reconectar</Badge>
+            )}
+            <Badge variant={connection.livemode ? "secondary" : "warning"}>{connection.livemode ? "Cobros reales" : "Modo de prueba"}</Badge>
+          </p>
+          <p className="text-xs text-text-3">Llave terminada en {connection.last4}.</p>
+          {!connection.webhook && (
+            <p className="mt-1 flex items-start gap-1.5 text-xs text-warning-text">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.8} aria-hidden />
+              Stripe no pudo avisarnos de los pagos automáticamente. Los links funcionan, pero el estado de los cobros no se actualizará solo. Vuelve a conectar cuando la dirección de la app sea pública.
+            </p>
+          )}
+        </div>
+        {canManage && (
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+              Cambiar llave
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => void disconnect()} disabled={busy}>
+              <Unplug className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden /> Desconectar
+            </Button>
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  return (
+    <section className="rounded-lg border bg-surface p-4" data-testid="pagos-conectar">
+      <h2 className="text-sm font-semibold">Conecta tu cuenta de Stripe</h2>
+      {canManage ? (
+        <>
+          <p className="mt-1 text-[13px] text-text-2">
+            En tu panel de Stripe ve a <strong>Desarrolladores → Claves de API</strong> y copia la «Clave secreta» (empieza con <code>sk_</code>). Pégala aquí:
+            se guarda cifrada y nunca se vuelve a mostrar completa. Con ella tus clientes podrán pagar con tarjeta, OXXO o transferencia, y las suscripciones mensuales con tarjeta.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Input
+              type="password"
+              autoComplete="off"
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder="sk_live_… o sk_test_…"
+              className="max-w-sm"
+              data-testid="pagos-llave"
+            />
+            <Button onClick={() => void save()} disabled={busy || key.trim().length < 10} data-testid="pagos-guardar-llave">
+              {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />} Conectar
+            </Button>
+            {editing && (
+              <Button variant="ghost" onClick={() => setEditing(false)}>
+                Cancelar
+              </Button>
+            )}
+          </div>
+          {error && (
+            <p role="alert" className="mt-2 text-sm text-danger-text">
+              {error}
+            </p>
+          )}
+        </>
+      ) : (
+        <p className="mt-1 text-[13px] text-text-2">Pídele al Propietario que conecte la cuenta de Stripe del negocio.</p>
+      )}
+    </section>
+  );
+}
+
+function LinksTab({ data, onChanged, connected, onNew }: { data: PaymentsOverviewDto; onChanged: () => Promise<void>; connected: boolean; onNew: () => void }) {
+  const [copied, setCopied] = useState<string | null>(null);
+  async function copy(id: string, url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(id);
+      setTimeout(() => setCopied((c) => (c === id ? null : c)), 1800);
+    } catch {
+      /* sin portapapeles: el link está a la vista */
+    }
+  }
+  async function toggle(id: string, active: boolean) {
+    await fetchJson(`/api/payments/links/${id}`, jsonInit("PATCH", { active }));
+    await onChanged();
+  }
+  if (data.links.length === 0) {
+    return (
+      <EmptyState
+        icon={Link2}
+        title="Aún no has creado links de pago"
+        description="Crea uno aquí o, mejor, desde un chat: en «Detalles» toca «Enviar link de pago»."
+        action={
+          connected ? (
+            <Button size="sm" onClick={onNew}>
+              Crear el primero
+            </Button>
+          ) : undefined
+        }
+        testId="pagos-links-vacio"
+      />
+    );
+  }
+  return (
+    <div className="overflow-x-auto rounded-lg border bg-surface">
+      <table className="w-full min-w-[720px] text-left text-[13px]" data-testid="pagos-links">
+        <thead className="border-b text-xs text-text-3">
+          <tr>
+            <th className="px-3 py-2 font-medium">Concepto</th>
+            <th className="px-3 py-2 font-medium">Monto</th>
+            <th className="px-3 py-2 font-medium">Cliente</th>
+            <th className="px-3 py-2 font-medium">Abierto</th>
+            <th className="px-3 py-2 font-medium">Pagado</th>
+            <th className="px-3 py-2 font-medium">Creado</th>
+            <th className="px-3 py-2" />
+          </tr>
+        </thead>
+        <tbody>
+          {data.links.map((l) => (
+            <tr key={l.id} className={cn("border-b last:border-0", !l.active && "opacity-60")}>
+              <td className="px-3 py-2">
+                <p className="font-medium">{l.concept}</p>
+                <p className="text-xs text-text-3">
+                  {KIND_LABEL[l.kind]} · {methodsLabel(l.kind, l.amountCents)}
+                </p>
+              </td>
+              <td className="px-3 py-2 tabular-nums">{money(l.amountCents)}{l.kind === "monthly" ? " /mes" : ""}</td>
+              <td className="px-3 py-2">{l.contactName ?? <span className="text-text-3">Sin cliente</span>}</td>
+              <td className="px-3 py-2 tabular-nums">{l.opens}</td>
+              <td className="px-3 py-2 tabular-nums">{l.paid}</td>
+              <td className="px-3 py-2 text-text-3">{when(l.createdAt)}</td>
+              <td className="px-3 py-2">
+                <div className="flex items-center justify-end gap-1">
+                  <Button size="sm" variant="ghost" onClick={() => void copy(l.id, l.url)} aria-label={`Copiar link de ${l.concept}`}>
+                    {copied === l.id ? <CheckCircle2 className="h-3.5 w-3.5 text-success-text" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
+                    {copied === l.id ? "Copiado" : "Copiar"}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => void toggle(l.id, !l.active)}>
+                    {l.active ? "Apagar" : "Encender"}
+                  </Button>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function statusBadge(status: PaymentCheckoutDto["status"]) {
+  const variant = status === "paid" ? "success" : status === "failed" ? "destructive" : status === "expired" ? "secondary" : "warning";
+  return <Badge variant={variant}>{CHECKOUT_STATUS_LABEL[status]}</Badge>;
+}
+
+function CheckoutsTable({ rows, empty, paid = false }: { rows: PaymentCheckoutDto[]; empty: string; paid?: boolean }) {
+  if (rows.length === 0) return <EmptyState icon={CreditCard} title={empty} compact testId="pagos-vacio" />;
+  return (
+    <div className="overflow-x-auto rounded-lg border bg-surface">
+      <table className="w-full min-w-[640px] text-left text-[13px]" data-testid={paid ? "pagos-pagados" : "pagos-pendientes"}>
+        <thead className="border-b text-xs text-text-3">
+          <tr>
+            <th className="px-3 py-2 font-medium">Concepto</th>
+            <th className="px-3 py-2 font-medium">Monto</th>
+            <th className="px-3 py-2 font-medium">Cliente</th>
+            <th className="px-3 py-2 font-medium">Forma de pago</th>
+            <th className="px-3 py-2 font-medium">Estado</th>
+            <th className="px-3 py-2 font-medium">{paid ? "Pagado" : "Abierto"}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((c) => (
+            <tr key={c.id} className="border-b last:border-0">
+              <td className="px-3 py-2 font-medium">{c.concept}</td>
+              <td className="px-3 py-2 tabular-nums">{money(c.amountCents)}</td>
+              <td className="px-3 py-2">
+                {c.contactName ?? <span className="text-text-3">{c.customerEmail ?? "Sin cliente"}</span>}
+              </td>
+              <td className="px-3 py-2">{c.method ? (METHOD_LABEL[c.method] ?? c.method) : <span className="text-text-3">Aún no elige</span>}</td>
+              <td className="px-3 py-2">{statusBadge(c.status)}</td>
+              <td className="px-3 py-2 text-text-3">{when(paid ? c.paidAt : c.createdAt)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function SubscriptionsTab({ data }: { data: PaymentsOverviewDto }) {
+  if (data.subscriptions.length === 0) {
+    return (
+      <EmptyState
+        icon={CreditCard}
+        title="Aún no hay suscripciones"
+        description="Crea un link «Mensual» y, cuando tu cliente lo pague con tarjeta, aparecerá aquí."
+        compact
+        testId="pagos-subs-vacio"
+      />
+    );
+  }
+  return (
+    <div className="overflow-x-auto rounded-lg border bg-surface">
+      <table className="w-full min-w-[640px] text-left text-[13px]" data-testid="pagos-suscripciones">
+        <thead className="border-b text-xs text-text-3">
+          <tr>
+            <th className="px-3 py-2 font-medium">Concepto</th>
+            <th className="px-3 py-2 font-medium">Cuota</th>
+            <th className="px-3 py-2 font-medium">Cliente</th>
+            <th className="px-3 py-2 font-medium">Estado</th>
+            <th className="px-3 py-2 font-medium">Próximo cobro</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.subscriptions.map((s) => (
+            <tr key={s.id} className="border-b last:border-0">
+              <td className="px-3 py-2 font-medium">{s.concept ?? "—"}</td>
+              <td className="px-3 py-2 tabular-nums">{money(s.amountCents)} /mes</td>
+              <td className="px-3 py-2">{s.contactName ?? <span className="text-text-3">{s.customerEmail ?? "—"}</span>}</td>
+              <td className="px-3 py-2">
+                <Badge variant={isActiveSubscription(s.status) ? (s.status === "past_due" ? "warning" : "success") : "secondary"}>
+                  {SUBSCRIPTION_STATUS_LABEL[s.status] ?? s.status}
+                </Badge>
+              </td>
+              <td className="px-3 py-2 text-text-3">{isActiveSubscription(s.status) ? when(s.currentPeriodEnd) : "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Crear un link desde Pagos: se copia y se manda por donde sea. */
+function NewLinkDialog({ onCancel, onCreated }: { onCancel: () => void; onCreated: () => void }) {
+  const [concept, setConcept] = useState("");
+  const [amount, setAmount] = useState("");
+  const [kind, setKind] = useState<PaymentKind>("one_time");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const cents = amount.trim() ? parseMoneyToCents(amount) : null;
+  async function create() {
+    if (cents === null) return;
+    setBusy(true);
+    setError(null);
+    const r = await fetchJson("/api/payments/links", jsonInit("POST", { concept, amountCents: cents, kind }));
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    onCreated();
+  }
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4" role="dialog" aria-modal="true" aria-label="Nuevo link de pago">
+      <div className="w-full max-w-sm rounded-lg border bg-popover p-4 shadow-pop">
+        <h3 className="font-semibold">Nuevo link de pago</h3>
+        <PaymentFields concept={concept} setConcept={setConcept} amount={amount} setAmount={setAmount} kind={kind} setKind={setKind} cents={cents} />
+        {error && (
+          <p role="alert" className="mt-3 text-sm text-danger-text">
+            {error}
+          </p>
+        )}
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="ghost" onClick={onCancel}>
+            Cancelar
+          </Button>
+          <Button onClick={() => void create()} disabled={busy || cents === null || !concept.trim()} data-testid="pagos-crear">
+            {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />} Crear link
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Atajos con los precios de los planes (los de demfort.com) y la implementación asistida. */
+const QUICK_AMOUNTS: { label: string; concept: string; mxn: number; kind: PaymentKind }[] = [
+  ...(["esencial", "pro"] as const)
+    .filter((k) => isSellable(k))
+    .map((k) => {
+      const p = DEFAULT_PLAN_CATALOG[k];
+      return { label: `${p.name} $${p.priceMonthlyMxn.toLocaleString("es-MX")}/mes`, concept: `Dashfort ${p.name}`, mxn: p.priceMonthlyMxn, kind: "monthly" as const };
+    }),
+  { label: "Implementación $1,500", concept: "Implementación asistida de Dashfort", mxn: 1500, kind: "one_time" },
+];
+
+export function PaymentFields({
+  concept,
+  setConcept,
+  amount,
+  setAmount,
+  kind,
+  setKind,
+  cents,
+}: {
+  concept: string;
+  setConcept: (v: string) => void;
+  amount: string;
+  setAmount: (v: string) => void;
+  kind: PaymentKind;
+  setKind: (v: PaymentKind) => void;
+  cents: number | null;
+}) {
+  const invalid = amount.trim().length > 0 && cents === null;
+  return (
+    <>
+      <p className="mt-3 text-xs font-medium">Monto rápido</p>
+      <div className="mt-1.5 flex flex-wrap gap-1.5" data-testid="pago-rapidos">
+        {QUICK_AMOUNTS.map((q) => (
+          <button
+            key={q.label}
+            type="button"
+            onClick={() => {
+              setConcept(q.concept);
+              setAmount(String(q.mxn));
+              setKind(q.kind);
+            }}
+            className="rounded-full border px-2.5 py-1 text-xs font-medium text-text-2 transition-colors hover:border-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {q.label}
+          </button>
+        ))}
+      </div>
+      <label className="mt-3 block text-xs font-medium" htmlFor="pago-concepto">
+        Concepto
+      </label>
+      <Input id="pago-concepto" value={concept} maxLength={120} autoFocus onChange={(e) => setConcept(e.target.value)} placeholder="Plan Esencial · diciembre" className="mt-1" />
+      <label className="mt-3 block text-xs font-medium" htmlFor="pago-monto">
+        Monto (MXN)
+      </label>
+      <Input id="pago-monto" value={amount} inputMode="decimal" onChange={(e) => setAmount(e.target.value)} placeholder="999.00" className="mt-1" />
+      {invalid ? (
+        <p className="mt-1 text-xs text-danger-text">No reconozco ese número. Escríbelo como 999 o 1,999.00</p>
+      ) : cents !== null ? (
+        <p className="mt-1 text-xs text-text-3">Se cobrará {money(cents)}{kind === "monthly" ? " cada mes" : ""}.</p>
+      ) : null}
+      <fieldset className="mt-3">
+        <legend className="text-xs font-medium">Tipo de cobro</legend>
+        <div className="mt-1.5 inline-flex rounded-md bg-muted p-[3px]">
+          {(["one_time", "monthly"] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              aria-pressed={kind === k}
+              onClick={() => setKind(k)}
+              className={cn(
+                "rounded-[7px] px-3 py-1 text-[13px] font-medium transition-colors",
+                kind === k ? "bg-card text-foreground shadow-sm" : "text-text-2 hover:text-foreground"
+              )}
+            >
+              {KIND_LABEL[k]}
+            </button>
+          ))}
+        </div>
+        <p className="mt-1.5 text-xs text-text-3">
+          {kind === "monthly" ? "Se cobra solo cada mes, únicamente con tarjeta." : "Tu cliente podrá pagar con tarjeta, OXXO (hasta $10,000) o transferencia."}
+        </p>
+      </fieldset>
+    </>
+  );
+}

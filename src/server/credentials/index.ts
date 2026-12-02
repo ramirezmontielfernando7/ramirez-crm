@@ -24,7 +24,7 @@ import { open, seal, type OpenFailure, type SealedValue } from "./vault";
  * `./resolve.ts`, con el pool de sistema y SIN descifrar nada.
  */
 
-type CredentialKind = "whatsapp" | "instagram" | "messenger" | "capi" | "zoom" | "google";
+type CredentialKind = "whatsapp" | "instagram" | "messenger" | "capi" | "zoom" | "google" | "stripe";
 
 type CredentialError = "not_connected" | "reconnect_required" | OpenFailure;
 
@@ -89,6 +89,17 @@ export type GoogleCreds = {
   status: "connected" | "error";
 };
 
+/** 051 — Stripe del negocio: llave secreta y (si ya se registró) el secreto del webhook. */
+export type StripeCreds = {
+  secretKey: string;
+  webhookSecret: string | null;
+  accountId: string | null;
+  accountName: string | null;
+  livemode: boolean;
+  webhookEndpointId: string | null;
+  status: "connected" | "error";
+};
+
 type CredentialMap = {
   whatsapp: WhatsAppCredentials;
   instagram: InstagramCredentials;
@@ -96,6 +107,7 @@ type CredentialMap = {
   capi: CapiSettings;
   zoom: ZoomCreds;
   google: GoogleCreds;
+  stripe: StripeCreds;
 };
 
 type CredentialResult<K extends CredentialKind> =
@@ -279,6 +291,27 @@ async function load<K extends CredentialKind>(
         accountId: row.accountId,
         clientId: row.clientId,
         clientSecret: must(row.secretCipher, row.secretIv, row.secretTag, row.keyVersion),
+        status: row.status,
+      };
+      return { value, usable: row.status === "connected" } as Loaded<K>;
+    }
+    case "stripe": {
+      const [row] = await db
+        .select()
+        .from(schema.stripeCredentials)
+        .where(scoped(schema.stripeCredentials.organizationId, organizationId))
+        .limit(1);
+      if (!row) return null;
+      const value: StripeCreds = {
+        secretKey: must(row.secretCipher, row.secretIv, row.secretTag, row.keyVersion),
+        webhookSecret:
+          row.webhookSecretCipher && row.webhookSecretIv && row.webhookSecretTag
+            ? must(row.webhookSecretCipher, row.webhookSecretIv, row.webhookSecretTag, row.keyVersion)
+            : null,
+        accountId: row.accountId,
+        accountName: row.accountName,
+        livemode: row.livemode,
+        webhookEndpointId: row.webhookEndpointId,
         status: row.status,
       };
       return { value, usable: row.status === "connected" } as Loaded<K>;

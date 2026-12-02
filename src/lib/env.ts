@@ -54,6 +54,8 @@ const envSchema = z.object({
     .optional()
     .transform((v) => (v && /^\d+$/.test(v.trim()) ? v.trim() : undefined)),
   META_GRAPH_BASE_URL: z.string().url().default("https://graph.facebook.com"),
+  // 051 (Pagos): API de Stripe. Solo se cambia en pruebas (apunta al mock).
+  STRIPE_API_BASE_URL: z.string().url().default("https://api.stripe.com"),
   OPENROUTER_API_TOKEN: z.string().optional(),
   OPENROUTER_BASE_URL: z.string().url().default("https://openrouter.ai/api"),
   OPENROUTER_MODEL: z.string().optional(),

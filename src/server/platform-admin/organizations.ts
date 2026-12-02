@@ -96,6 +96,8 @@ type ModulesDto = {
   miNumeroMax: number;
   /** 047 — Conector de IA: complemento oculto (cada persona conecta su IA por MCP). */
   conectorIa: boolean;
+  /** 051 — Pagos con Stripe (complemento oculto). */
+  pagos: boolean;
 };
 
 function modulesDto(m: OrgModules): ModulesDto {
@@ -118,6 +120,7 @@ function modulesDto(m: OrgModules): ModulesDto {
     miNumero: m.miNumero,
     miNumeroMax: m.miNumeroMax,
     conectorIa: m.conectorIa,
+    pagos: m.pagos,
   };
 }
 
@@ -368,6 +371,7 @@ export async function changeOrganizationModules(
     miNumero: change.miNumero,
     miNumeroMax: change.miNumeroMax,
     conectorIa: change.conectorIa,
+    pagos: change.pagos,
   };
   if (change.instagram !== undefined || change.messenger !== undefined) {
     const current = modulesDto(await getOrgModules(organizationId));

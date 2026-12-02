@@ -86,6 +86,11 @@ export type OrgModules = {
    * IA (Claude, ChatGPT…) para que actúe como ella. Solo /platform lo cambia.
    */
   conectorIa: boolean;
+  /**
+   * Pagos con Stripe (051) — complemento OCULTO: cada negocio conecta su
+   * Stripe y cobra con links desde el chat. Solo /platform lo cambia.
+   */
+  pagos: boolean;
 };
 
 const DEFAULT_SEND_RATE = 10;
@@ -133,6 +138,8 @@ export const NEW_MODULE_DEFAULTS = {
   miNumeroMax: 0,
   // Conector de IA (047): complemento oculto; solo /platform.
   conectorIa: false,
+  // Pagos con Stripe (051): complemento oculto; solo /platform.
+  pagos: false,
 } as const;
 
 /**
@@ -151,6 +158,7 @@ export function enabledModuleKeys(m: OrgModules): Set<ModuleKey> {
   if (m.results) on.add("results");
   if (m.trabajo) on.add("trabajo");
   if (m.asistente) on.add("asistente");
+  if (m.pagos) on.add("pagos");
   if (m.channels.has("instagram")) on.add("instagram");
   if (m.channels.has("messenger")) on.add("messenger");
   return effectiveModules(on);
