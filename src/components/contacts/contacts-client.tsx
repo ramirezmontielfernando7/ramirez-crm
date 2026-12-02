@@ -129,11 +129,15 @@ export function ContactsClient() {
     setSelected(new Set());
   }, [filterParams]);
 
+  /** Solo la consulta más reciente puede pintar filas o errores (Codex V-CON-01). */
+  const reqSeq = useRef(0);
   const refetch = useCallback(async () => {
+    const seq = ++reqSeq.current;
     const params = filterParams();
     params.set("page", String(page));
     params.set("pageSize", String(PAGE_SIZE));
     const res = await fetchJson<{ contacts: ContactDto[]; total?: number }>(`/api/contacts?${params}`);
+    if (seq !== reqSeq.current) return; // llegó tarde: ya hay una consulta más nueva
     setLoaded(true);
     if (!res.ok) {
       setError(`No se pudo cargar la lista: ${res.error}`);
@@ -152,6 +156,11 @@ export function ContactsClient() {
     );
   }, [filterParams, page]);
 
+  // Siempre la versión vigente: un guardado que empezó con otros filtros no
+  // debe disparar una consulta con los filtros viejos.
+  const refetchRef = useRef(refetch);
+  refetchRef.current = refetch;
+
   useEffect(() => {
     const t = setTimeout(() => void refetch(), 250);
     return () => clearTimeout(t);
@@ -163,7 +172,7 @@ export function ContactsClient() {
       setError(`No se guardó el cambio: ${res.error}`);
       return false;
     }
-    void refetch();
+    void refetchRef.current();
     return true;
   }
 

@@ -17,6 +17,8 @@ export function WhoAnswersSettings() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [aiConfigured, setAiConfigured] = useState(true);
   const [brain, setBrain] = useState<BrainStatusDto | null>(null);
+  /** V-IAQ-01: no se pudo consultar al bot externo (distinto de «no hay bot»). */
+  const [brainFailed, setBrainFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -32,6 +34,7 @@ export function WhoAnswersSettings() {
     setEnabled(p.profile.enabled);
     setAiConfigured(p.aiConfigured);
     setBrain(b);
+    setBrainFailed(!b);
   }, []);
 
   useEffect(() => {
@@ -73,15 +76,29 @@ export function WhoAnswersSettings() {
       <Card>
         <CardContent className="flex items-center justify-between gap-4 p-4 sm:p-5">
           <div>
-            <p className="font-medium">IA de tu negocio</p>
+            <p className="font-medium">Agente incluido</p>
             <p className="text-sm text-muted-foreground">
-              {enabled ? "Encendida: contesta a tus clientes." : "Apagada: nadie contesta en automático."}
+              {enabled
+                ? "Encendido: contesta a tus clientes."
+                : brainFailed
+                  ? "Apagado. No pudimos comprobar si tu bot externo contesta."
+                  : brain && externalAnswering(brain)
+                    ? "Apagado: contesta tu bot externo, no este agente."
+                    : "Apagado: nadie contesta en automático."}
               {!aiConfigured && " El servicio de IA de tu cuenta aún no está activo: escríbenos y lo activamos."}
             </p>
           </div>
           <Switch checked={enabled} disabled={!aiConfigured} label="Agente encendido" onCheckedChange={(v) => void toggle(v)} />
         </CardContent>
       </Card>
+      {brainFailed && (
+        <p role="alert" data-testid="brain-status-error" className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-sm">
+          <span className="text-danger-text">No pudimos consultar el estado de tu bot externo.</span>
+          <button type="button" className="font-medium underline" onClick={() => void load()}>
+            Reintentar
+          </button>
+        </p>
+      )}
       <AgentPauseBar />
       {brain && <BrainStatusCard status={brain} />}
       {brain && !aiConfigured && externalAnswering(brain) && (

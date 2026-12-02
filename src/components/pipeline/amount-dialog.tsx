@@ -80,11 +80,12 @@ export function AmountDialog({
           <div className="mt-1.5">
             <PriorityPicker value={priority} onChange={onPriorityChange} />
           </div>
+          <p className="mt-1 text-xs text-text-3">La prioridad se guarda al elegirla.</p>
         </div>
 
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="ghost" onClick={onCancel}>
-            Cancelar
+            Cancelar monto
           </Button>
           <Button disabled={invalido} onClick={() => onSave(parsed)}>
             Guardar

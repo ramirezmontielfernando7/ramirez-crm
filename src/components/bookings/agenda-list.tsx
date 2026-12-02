@@ -106,7 +106,7 @@ export function AgendaList({
                     <span className="block truncate text-xs text-text-3">
                       {b.kind === "block"
                         ? `Bloqueo · ${b.durationMinutes} min`
-                        : `${b.durationMinutes} min · ${b.source === "ai" ? "Agendó la IA" : "Manual"}${b.isTest ? " · Prueba" : ""}`}
+                        : `${b.durationMinutes} min · ${b.source === "ai" ? "Agendó la IA" : "Manual"}${b.isTest ? " · Prueba" : ""}${b.status === "cancelada" || b.status === "no_show" || b.status === "realizada" ? ` · ${STATUS_LABEL[b.status]}` : ""}`}
                     </span>
                   </span>
                   {hasDeliveryIssue(b) && (
