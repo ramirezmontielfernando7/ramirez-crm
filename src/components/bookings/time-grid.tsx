@@ -13,7 +13,7 @@ import {
 } from "@/lib/time/calendar";
 import type { WeeklyHours } from "@/server/agenda/settings";
 import { cn } from "@/lib/utils";
-import { bookingTitle, bookingTone, hasDeliveryIssue, type Booking } from "./booking-look";
+import { bookingTitle, bookingTone, hasDeliveryIssue, statusLabel, type Booking } from "./booking-look";
 
 /**
  * 215 — La rejilla de horas de las vistas Día y Semana, como Google Calendar:
@@ -253,6 +253,8 @@ function EventBlock({
   // Una cita corta cabe en una línea: "Nombre, 10:00", como en Google. Si
   // además comparte el ancho, el nombre manda y la hora queda en el panel.
   const compact = height < 36;
+  // V-AGEN-03: el estado va en texto (y en el nombre accesible), no solo en color o tachado.
+  const statusTag = b.status === "cancelada" || b.status === "no_show" ? statusLabel(b) : null;
   const showTime = !compact || cols === 1;
 
   return (
@@ -262,7 +264,7 @@ function EventBlock({
         e.stopPropagation();
         onSelect(b);
       }}
-      aria-label={`${title}, ${start} a ${end}`}
+      aria-label={`${title}, ${start} a ${end}${statusTag ? `, ${statusTag}` : ""}`}
       className={cn(
         "absolute z-10 overflow-hidden rounded-[6px] border text-left leading-tight shadow-sm transition-[box-shadow,filter] hover:brightness-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
         cols > 1 ? "px-1" : "px-1.5",
@@ -291,6 +293,7 @@ function EventBlock({
         <span className="truncate">
           {b.isTest && "Prueba · "}
           {title}
+          {statusTag && <span className="font-normal opacity-90"> · {statusTag}</span>}
         </span>
       </span>
       {showTime && (

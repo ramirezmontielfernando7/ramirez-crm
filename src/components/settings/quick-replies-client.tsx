@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pencil, Plus, Search, Trash2, Zap } from "lucide-react";
 import { fetchJson, jsonInit } from "@/lib/fetch-json";
 import { BODY_MAX, normalizeShortcut, SHORTCUT_MAX, type QuickReplyDto } from "@/lib/quick-replies";
@@ -28,6 +28,12 @@ export function QuickRepliesClient() {
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<(Draft & { id: string }) | null>(null);
+  /** Guardado en curso (V-AJUS-03): un segundo clic no repite la petición. */
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  /** Qué fila está en edición ahora, para que un resultado tardío no toque otra. */
+  const editingIdRef = useRef<string | null>(null);
+  editingIdRef.current = editing?.id ?? null;
 
   const refetch = useCallback(async () => {
     const res = await fetchJson<{ replies: QuickReplyDto[] }>("/api/quick-replies");
@@ -55,11 +61,23 @@ export function QuickRepliesClient() {
   }
 
   async function saveEdit() {
-    if (!editing) return;
-    const res = await fetchJson(`/api/quick-replies/${editing.id}`, jsonInit("PATCH", { shortcut: editing.shortcut, body: editing.body }));
-    if (!res.ok) return setError(res.error);
-    setError(null);
-    setEditing(null);
+    if (!editing || savingRef.current) return;
+    const startedId = editing.id;
+    savingRef.current = true;
+    setSaving(true);
+    const res = await fetchJson(`/api/quick-replies/${startedId}`, jsonInit("PATCH", { shortcut: editing.shortcut, body: editing.body }));
+    savingRef.current = false;
+    setSaving(false);
+    // El resultado solo afecta al borrador que inició esta acción.
+    const sameRow = editingIdRef.current === startedId;
+    if (!res.ok) {
+      if (sameRow) setError(res.error);
+      return;
+    }
+    if (sameRow) {
+      setError(null);
+      setEditing(null);
+    }
     void refetch();
   }
 
@@ -155,7 +173,7 @@ export function QuickRepliesClient() {
                         </p>
                       )}
                       <div className="flex gap-2">
-                        <Button size="sm" disabled={!ready(editing)} onClick={() => void saveEdit()}>
+                        <Button size="sm" disabled={!ready(editing) || saving} onClick={() => void saveEdit()}>
                           Guardar
                         </Button>
                         <Button

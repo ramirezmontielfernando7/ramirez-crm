@@ -1,5 +1,6 @@
 "use client";
 
+import { radioGroupKeyDown } from "@/lib/radio-keys";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
@@ -109,7 +110,7 @@ function Segmented<T extends string>({
   onChange: (v: T) => void;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex flex-wrap rounded-md bg-muted p-1 text-[13px]">
+    <div role="radiogroup" aria-label={label} onKeyDown={radioGroupKeyDown} className="inline-flex flex-wrap rounded-md bg-muted p-1 text-[13px]">
       {options.map(([k, text]) => (
         <button
           key={k}
@@ -279,8 +280,16 @@ export function AppearanceClient({
 
   const dirty = font !== base.font || chatStyle !== base.chatStyle || uiStyle !== base.uiStyle;
 
+  /** V-PERS-01: un borrador por ámbito; cambiar de pestaña no descarta lo escrito. */
+  const [drafts, setDrafts] = useState<Partial<Record<Scope, { font: FontKey; chatStyle: ChatStyle; uiStyle: UiStyle }>>>({});
+
   function changeScope(next: Scope) {
-    const b = next === "org" ? savedOrg : resolveAppearance(savedOrg, savedPersonal);
+    if (next === scope) return;
+    const keep = { ...drafts };
+    if (dirty) keep[scope] = { font, chatStyle, uiStyle };
+    else delete keep[scope];
+    const b = keep[next] ?? (next === "org" ? savedOrg : resolveAppearance(savedOrg, savedPersonal));
+    setDrafts(keep);
     setScope(next);
     setFont(b.font);
     setChatStyle(b.chatStyle);
@@ -361,7 +370,7 @@ export function AppearanceClient({
           <div className="space-y-5 p-4">
             <div className="space-y-2">
               <p className="text-sm font-medium">Estilo</p>
-              <div role="radiogroup" aria-label="Estilo de interfaz" className="grid gap-3 sm:grid-cols-3">
+              <div role="radiogroup" aria-label="Estilo de interfaz" onKeyDown={radioGroupKeyDown} className="grid gap-3 sm:grid-cols-3">
                 {UI_STYLES.map((k) => {
                   const checked = uiStyle === k;
                   return (
@@ -433,6 +442,11 @@ export function AppearanceClient({
                   )}
                 >
                   {sc === "me" ? "Para mí" : "Toda la organización"}
+                  {sc !== scope && drafts[sc] ? (
+                    <span className="ml-1 text-[11px] font-normal text-text-3" data-testid={`borrador-${sc}`}>
+                      · cambios sin guardar
+                    </span>
+                  ) : null}
                 </button>
               ))}
             </div>
@@ -441,7 +455,7 @@ export function AppearanceClient({
 
         <section aria-labelledby="ap-font" className="max-w-sm space-y-2">
           <h4 id="ap-font" className="text-[13.5px] font-medium">Tipografía</h4>
-          <div role="radiogroup" aria-labelledby="ap-font" className="space-y-1.5">
+          <div role="radiogroup" aria-labelledby="ap-font" onKeyDown={radioGroupKeyDown} className="space-y-1.5">
             {FONT_KEYS.map((k) => (
               <Option
                 key={k}
@@ -479,7 +493,7 @@ export function AppearanceClient({
           <p className="text-[12.5px] text-text-3">
             La letra ya cambió en toda la pantalla mientras eliges; cada tarjeta muestra su estilo. Si sales sin guardar, todo vuelve como estaba.
           </p>
-          <div role="radiogroup" aria-labelledby="ap-chat" className="grid gap-3 md:grid-cols-3">
+          <div role="radiogroup" aria-labelledby="ap-chat" onKeyDown={radioGroupKeyDown} className="grid gap-3 md:grid-cols-3">
             {CHAT_STYLES.map((k) => {
               const checked = chatStyle === k;
               return (

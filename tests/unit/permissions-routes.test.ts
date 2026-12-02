@@ -209,6 +209,7 @@ const PROTEGIDAS: [string, Method, Permission][] = [
   ["pipeline/stages/[id]", "DELETE", "pipeline.edit"],
   ["pipeline/loss-reasons", "POST", "pipeline.edit"],
   ["pipeline/loss-reasons/[id]", "PATCH", "pipeline.edit"],
+  ["pipeline/loss-reasons/order", "PUT", "pipeline.edit"],
   ["quick-replies", "POST", "templates.manage"],
   ["quick-replies/[id]", "PATCH", "templates.manage"],
   ["quick-replies/[id]", "DELETE", "templates.manage"],

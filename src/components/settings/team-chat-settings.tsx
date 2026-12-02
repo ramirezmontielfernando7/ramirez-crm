@@ -137,18 +137,25 @@ function GroupsCard() {
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
   const viewer = useViewer();
 
+  /** V-EQC-01: grupos y personas se leen y fallan por separado. */
+  const [peopleError, setPeopleError] = useState<string | null>(null);
   const refetch = useCallback(async () => {
     const [g, p] = await Promise.all([
       fetchJson<{ groups: Group[] }>("/api/team-chat/groups"),
       fetchJson<{ people: TeamPersonDto[] }>("/api/team-chat/people"),
     ]);
-    if (!g.ok || !p.ok) {
-      setLoadError(`No se pudieron cargar los grupos: ${!g.ok ? g.error : !p.ok ? p.error : ""}`);
-      return;
+    if (g.ok) {
+      setLoadError(null);
+      setGroups(g.data.groups);
+    } else {
+      setLoadError(`No se pudieron cargar los grupos: ${g.error}`);
     }
-    setLoadError(null);
-    setGroups(g.data.groups);
-    setPeople(p.data.people);
+    if (p.ok) {
+      setPeopleError(null);
+      setPeople(p.data.people);
+    } else {
+      setPeopleError(`No se pudo cargar el directorio de personas: ${p.error}`);
+    }
   }, []);
 
   useEffect(() => {
@@ -233,7 +240,7 @@ function GroupsCard() {
               {createError}
             </p>
           )}
-          <Button disabled={!name.trim() || creating} onClick={() => void create()}>
+          <Button disabled={!name.trim() || creating || !!peopleError} onClick={() => void create()}>
             {creating ? "Creando…" : "Crear grupo"}
           </Button>
         </CardContent>
@@ -245,6 +252,14 @@ function GroupsCard() {
           <CardDescription>Borrar un grupo borra sus mensajes y archivos.</CardDescription>
         </CardHeader>
         <CardContent>
+          {peopleError && (
+            <p role="alert" data-testid="people-load-error" className="mb-3 flex flex-wrap items-center gap-2 text-sm text-danger-text">
+              {peopleError} Puedes ver los grupos, pero no editar a sus integrantes hasta que cargue.
+              <Button size="sm" variant="outline" onClick={() => void refetch()}>
+                Reintentar
+              </Button>
+            </p>
+          )}
           {loadError ? (
             <p role="alert" className="text-sm text-danger-text">
               {loadError}
@@ -296,8 +311,9 @@ function GroupsCard() {
                         <button
                           type="button"
                           aria-label={`Editar ${g.name}`}
+                          disabled={!!peopleError}
                           onClick={() => setEditing({ id: g.id, name: g.name, members: new Set(g.members.map((m) => m.id)) })}
-                          className="rounded p-1.5 text-text-3 hover:bg-secondary hover:text-foreground"
+                          className="rounded p-1.5 text-text-3 hover:bg-secondary hover:text-foreground disabled:opacity-40"
                         >
                           <Pencil className="h-4 w-4" strokeWidth={1.7} />
                         </button>

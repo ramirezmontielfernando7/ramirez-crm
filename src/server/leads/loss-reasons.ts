@@ -107,3 +107,29 @@ export async function updateLossReason(
     .returning();
   return row ? toDto(row) : null;
 }
+
+/**
+ * Guarda el orden COMPLETO de los motivos en una sola transacción: o se aplica
+ * todo o no cambia nada (Codex V-MOT-02). `ids` son los motivos que se
+ * reordenan (los activos); a cada uno le toca su posición en la lista.
+ * `false` si algún id no es de la organización.
+ */
+export async function reorderLossReasons(organizationId: string, ids: string[]): Promise<boolean> {
+  const db = getDb();
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .select({ id: schema.lossReason.id })
+      .from(schema.lossReason)
+      .where(scoped(schema.lossReason.organizationId, organizationId));
+    const known = new Set(rows.map((r) => r.id));
+    if (new Set(ids).size !== ids.length || ids.some((id) => !known.has(id))) return false;
+    const now = new Date();
+    for (const [i, id] of ids.entries()) {
+      await tx
+        .update(schema.lossReason)
+        .set({ position: i, updatedAt: now })
+        .where(scoped(schema.lossReason.organizationId, organizationId, eq(schema.lossReason.id, id)));
+    }
+    return true;
+  });
+}
