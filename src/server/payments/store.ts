@@ -327,10 +327,27 @@ export async function startCheckout(organizationId: string, token: string): Prom
       });
       params.customer = customer.id;
     }
-    session = await stripeCall<SessionResponse>(key, "POST", "/v1/checkout/sessions", params as Record<string, never>);
+    try {
+      session = await stripeCall<SessionResponse>(key, "POST", "/v1/checkout/sessions", params as Record<string, never>);
+    } catch (first) {
+      // Una cuenta recién abierta puede no tener OXXO o SPEI activados: Stripe
+      // rechaza el cobro (400). No se pierde la venta: se reintenta solo con tarjeta.
+      if (!(first instanceof StripeApiError) || first.status !== 400 || methods.length === 1) throw first;
+      log.warn("Stripe rechazó los métodos; se reintenta con tarjeta", { org: organizationId, detail: first.message.slice(0, 200) });
+      const { payment_method_options: _omit, ...rest } = params;
+      void _omit;
+      session = await stripeCall<SessionResponse>(key, "POST", "/v1/checkout/sessions", {
+        ...rest,
+        payment_method_types: ["card"],
+      } as unknown as Record<string, never>);
+    }
   } catch (err) {
     if (err instanceof StripeApiError && err.status === 401) await markStripeError(organizationId);
-    log.warn("Stripe no creó el cobro", { org: organizationId, code: err instanceof StripeApiError ? err.code : "error" });
+    log.warn("Stripe no creó el cobro", {
+      org: organizationId,
+      code: err instanceof StripeApiError ? err.code : "error",
+      detail: err instanceof StripeApiError ? err.message.slice(0, 200) : undefined,
+    });
     throw new PaymentsError("stripe_failed", "No pude abrir el pago en este momento. Inténtalo de nuevo en un minuto.");
   }
   if (!session.url) throw new PaymentsError("stripe_failed", "Stripe no devolvió la página de pago.");

@@ -339,6 +339,11 @@ async function main() {
   await pOff.p.close();
   ok("un link que no existe → 404", (await A.call("POST", `/api/pay/${orgId}~0123456789abcdef0123456789abcd`)).status === 404);
   ok("un token mal formado → 404", (await A.call("POST", "/api/pay/loquesea")).status === 404);
+  await mock("_no_extra_methods", "POST");
+  const unico = await O.call("POST", "/api/payments/links", { concept: `Sin OXXO ${RUN}`, amountCents: 30000 });
+  const conTarjeta = await A.call("POST", `/api/pay/${unico.json?.link?.token}`);
+  const sesT = (await mock("_state")).sessions.at(-1);
+  ok("si la cuenta no tiene OXXO/SPEI activados, el cobro sigue con tarjeta sola", conTarjeta.status === 200 && sesT?.form?.["payment_method_types[0]"] === "card" && !sesT.form["payment_method_types[1]"], JSON.stringify(conTarjeta));
   await mock("_fail_sessions", "POST");
   const caido = await A.call("POST", `/api/pay/${tokM}`);
   ok("con Stripe caído: 502 con un mensaje en español, sin romper", caido.status === 502 && /No pude abrir el pago/.test(caido.json?.error?.message ?? ""), JSON.stringify(caido));
