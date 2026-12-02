@@ -16,7 +16,7 @@ import type { ConsentAnswer, ImportConsentResult, OptOutTreatment } from "@/lib/
 import { ConsentQuestion, ConsentResultLine, OptOutPanel } from "@/components/import-consent";
 import { ImportTagPicker, extraTagFormFields, type ExtraTagChoice } from "@/components/tags/import-tag-picker";
 import { useViewer } from "@/components/viewer-context";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -125,14 +125,12 @@ export function AudiencesClient() {
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <Link href={`/campaigns/new?audience=${a.id}`}>
-                        <Button size="sm" variant="outline">Crear campaña</Button>
+                      <Link href={`/campaigns/new?audience=${a.id}`} className={buttonVariants({ size: "sm", variant: "outline" })}>
+                        Crear campaña
                       </Link>
                       {a.failuresCount > 0 && (
-                        <a href={`/api/campaigns/audiences/${a.id}/failures`} download>
-                          <Button size="sm" variant="ghost" type="button">
-                            <Download className="mr-1 h-4 w-4" /> Filas con error
-                          </Button>
+                        <a href={`/api/campaigns/audiences/${a.id}/failures`} download className={buttonVariants({ size: "sm", variant: "ghost" })}>
+                          <Download className="mr-1 h-4 w-4" /> Filas con error
                         </a>
                       )}
                       <Button size="sm" variant="ghost" aria-label={`Borrar ${a.name}`} onClick={() => void remove(a)}>
@@ -303,15 +301,13 @@ export function UploadFlow({
           )}
           <div className="flex flex-wrap gap-2">
             {!compact && (
-              <Link href={`/campaigns/new?audience=${result.audience.id}`}>
-                <Button size="sm">Crear campaña con esta base</Button>
+              <Link href={`/campaigns/new?audience=${result.audience.id}`} className={buttonVariants({ size: "sm" })}>
+                Crear campaña con esta base
               </Link>
             )}
             {result.audience.failuresCount > 0 && (
-              <a href={`/api/campaigns/audiences/${result.audience.id}/failures`} download>
-                <Button size="sm" variant="outline" type="button">
-                  <Download className="mr-1 h-4 w-4" /> Descargar filas con error
-                </Button>
+              <a href={`/api/campaigns/audiences/${result.audience.id}/failures`} download className={buttonVariants({ size: "sm", variant: "outline" })}>
+                <Download className="mr-1 h-4 w-4" /> Descargar filas con error
               </a>
             )}
             {!compact && (

@@ -98,11 +98,11 @@ export function PipelineClient() {
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
   );
 
-  const refetch = useCallback(async () => {
+  const refetch = useCallback(async (): Promise<boolean> => {
     const res = await fetch(`/api/pipeline/board?take=${takeRef.current}`).catch(() => null);
     if (!res?.ok) {
       setLoadError(true);
-      return;
+      return false;
     }
     setLoadError(false);
     const data = (await res.json()) as {
@@ -115,6 +115,7 @@ export function PipelineClient() {
     setTotals(data.totals ?? {});
     setStages(data.stages);
     setLeads(data.leads);
+    return true;
   }, []);
 
   useEffect(() => {
@@ -182,15 +183,20 @@ export function PipelineClient() {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     }).catch(() => null);
-    if (!res?.ok) {
-      const name = leads.find((l) => l.id === leadId)?.contact.name;
-      setSaveError(
-        `No se pudo guardar ${what}${name ? ` de ${name}` : ""}. Lo regresamos a como estaba; intenta de nuevo.`
-      );
-    } else {
+    const saved = !!res?.ok;
+    const reread = await refetch();
+    if (saved) {
       setSaveError(null);
+    } else {
+      const name = leads.find((l) => l.id === leadId)?.contact.name;
+      const who = name ? ` de ${name}` : "";
+      // V-VENT-03: solo se dice «regresamos» si el tablero se volvió a leer de verdad.
+      setSaveError(
+        reread
+          ? `No se pudo guardar ${what}${who}. Lo regresamos a como estaba; intenta de nuevo.`
+          : `No se pudo guardar ${what}${who} y tampoco pudimos volver a leer el tablero: lo que ves puede no ser lo guardado. Reintenta cuando haya conexión.`
+      );
     }
-    void refetch();
   }
 
   function onDragStart(event: DragStartEvent) {

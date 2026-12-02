@@ -74,9 +74,10 @@ export function LossReasonsClient() {
     const order = list.map((r) => r.id);
     order[index] = b.id;
     order[index + delta] = a.id;
-    for (const [i, id] of order.entries()) {
-      if (!(await patch(id, { position: i }))) break;
-    }
+    // Todo el orden en UNA petición: o se aplica completo o no cambia nada.
+    const res = await fetchJson("/api/pipeline/loss-reasons/order", jsonInit("PUT", { ids: order }));
+    if (!res.ok) setError(`No se pudo guardar el orden (quedó como estaba): ${res.error}`);
+    else setError(null);
     void refetch();
   }
 

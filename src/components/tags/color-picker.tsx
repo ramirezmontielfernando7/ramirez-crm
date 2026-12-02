@@ -1,5 +1,6 @@
 "use client";
 
+import { radioGroupKeyDown } from "@/lib/radio-keys";
 import { TAG_COLORS, tagColorClass, type TagColor } from "@/lib/tags";
 import { cn } from "@/lib/utils";
 
@@ -31,7 +32,7 @@ export function ColorPicker({
   onClear?: () => void;
 }) {
   return (
-    <div className={cn("flex flex-wrap gap-1.5", className)} role="radiogroup" aria-label={label}>
+    <div className={cn("flex flex-wrap gap-1.5", className)} role="radiogroup" aria-label={label} onKeyDown={radioGroupKeyDown}>
       {TAG_COLORS.map((c) => (
         <button
           key={c}

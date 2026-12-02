@@ -64,6 +64,11 @@ export function WhatsappWizard({
   const [loaded, setLoaded] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const advancedRef = useRef<HTMLDivElement>(null);
+  /** V-CAN-01: «no pudimos comprobar» ≠ «sin configurar». */
+  const [connFailed, setConnFailed] = useState(false);
+  const [webhookFailed, setWebhookFailed] = useState(false);
+  /** V-CAN-02: el detalle se abre solo UNA vez si pide atención y luego se puede plegar. */
+  const autoOpened = useRef(false);
 
   const refetch = useCallback(async () => {
     const [c, w] = await Promise.all([
@@ -74,12 +79,21 @@ export function WhatsappWizard({
       console.error("[ajustes/whatsapp] no se pudo cargar la conexión o el webhook:", err);
       return [null, null];
     });
+    setConnFailed(!c);
+    setWebhookFailed(!w);
     if (c) {
       setConnection(c.connection);
       setNumbers(c.numbers ?? []);
       setEmbeddedSignup(c.embeddedSignup ?? null);
     }
     if (w) setWebhook(w);
+    if (c && !autoOpened.current) {
+      autoOpened.current = true;
+      const attention =
+        c.connection?.status !== "connected" ||
+        (w && (!w.signatureLayer || (w.managedByPlatform && w.platformConfigMissing)));
+      if (attention) setAdvancedOpen(true);
+    }
     setLoaded(true);
   }, []);
 
@@ -95,7 +109,7 @@ export function WhatsappWizard({
   // Plegado salvo que algo pida atención: sin número, token vencido o firma del webhook sin configurar.
   const needsAttention =
     !connected || (webhook !== null && (!webhook.signatureLayer || (webhook.managedByPlatform && webhook.platformConfigMissing)));
-  const showAdvanced = advancedOpen || needsAttention;
+  const showAdvanced = advancedOpen;
   const advanced = (
     <>
       <ConnectForm
@@ -127,6 +141,24 @@ export function WhatsappWizard({
           </Button>
         )}
       </div>
+
+      {(connFailed || webhookFailed) && (
+        <div role="alert" data-testid="whatsapp-status-error" className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-4 py-3 text-sm">
+          <span className="text-danger-text">
+            {connFailed
+              ? "No pudimos comprobar el estado de tu conexión de WhatsApp. No significa que esté sin configurar."
+              : "No pudimos comprobar el estado del webhook."}
+          </span>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>
+            Reintentar
+          </Button>
+        </div>
+      )}
+      {needsAttention && !showAdvanced && !connFailed && (
+        <p role="status" className="rounded-lg border border-warning-soft bg-warning-tint px-4 py-3 text-sm" data-testid="atencion-avanzadas">
+          Hay algo pendiente en la conexión. Abre «Opciones avanzadas» para revisarlo.
+        </p>
+      )}
 
       {connection?.status === "reconnect_required" && (
         <div className="flex items-start gap-2 rounded-lg border border-danger-soft bg-danger-tint p-4 text-sm">
@@ -185,7 +217,7 @@ export function WhatsappWizard({
           )}
           <button
             type="button"
-            onClick={() => (showAdvanced && !needsAttention ? setAdvancedOpen(false) : openAdvanced())}
+            onClick={() => (showAdvanced ? setAdvancedOpen(false) : openAdvanced())}
             aria-expanded={showAdvanced}
             className="flex min-w-0 items-center gap-3 rounded-card border bg-surface px-4 py-3.5 text-left hover:bg-subtle"
             data-testid="conexion-manual"

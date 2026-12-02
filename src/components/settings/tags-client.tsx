@@ -28,6 +28,8 @@ export function TagsClient() {
   const [systemTags, setSystemTags] = useState<TagDto[]>([]);
   const [systemOpen, setSystemOpen] = useState(false);
   const [merging, setMerging] = useState<string | null>(null);
+  /** V-ETIQ-01: si falla solo la lectura de las automáticas se avisa, no desaparece. */
+  const [systemError, setSystemError] = useState<string | null>(null);
 
   const refetch = useCallback(async () => {
     const [res, sys] = await Promise.all([
@@ -40,7 +42,12 @@ export function TagsClient() {
     }
     setLoadError(null);
     setTags(res.data.tags);
-    if (sys.ok) setSystemTags(sys.data.tags);
+    if (sys.ok) {
+      setSystemTags(sys.data.tags);
+      setSystemError(null);
+    } else {
+      setSystemError(`No se pudieron cargar las automáticas de importación: ${sys.error}`);
+    }
   }, []);
 
   useEffect(() => {
@@ -179,8 +186,10 @@ export function TagsClient() {
                     </div>
                   ) : (
                     <div className="flex items-center justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <TagChip tag={t} />
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-2">
+                        <span className="min-w-0 max-w-full [&>*]:max-w-full [&>*]:truncate">
+                          <TagChip tag={t} />
+                        </span>
                         <span className="text-xs text-muted-foreground">
                           {t.contactCount ?? 0} contacto(s)
                         </span>
@@ -236,6 +245,14 @@ export function TagsClient() {
         </CardContent>
       </Card>
 
+      {systemError && (
+        <p role="alert" data-testid="system-tags-error" className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-sm">
+          <span className="text-danger-text">{systemError}</span>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>
+            Reintentar
+          </Button>
+        </p>
+      )}
       {systemTags.length > 0 && (
         <Card data-testid="system-tags">
           <CardHeader>
