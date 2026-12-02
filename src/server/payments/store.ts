@@ -22,7 +22,7 @@ import {
 } from "@/lib/payments";
 import { contactLabel } from "@/lib/phone-search";
 import { getOrgCredentials, sealForStorage } from "@/server/credentials";
-import { stripeCall, StripeApiError, WEBHOOK_EVENTS } from "./stripe-api";
+import { STRIPE_API_VERSION, stripeCall, StripeApiError, WEBHOOK_EVENTS } from "./stripe-api";
 
 /**
  * 051 — Pagos con Stripe: la puerta única de los datos de cobro.
@@ -123,6 +123,7 @@ export async function connectStripe(organizationId: string, rawKey: string): Pro
       url: `${baseUrl()}/api/webhooks/stripe/${organizationId}`,
       enabled_events: [...WEBHOOK_EVENTS],
       description: "Dashfort — avisos de pagos",
+      api_version: STRIPE_API_VERSION,
     });
     endpointId = endpoint.id;
     webhookSecret = endpoint.secret ?? null;

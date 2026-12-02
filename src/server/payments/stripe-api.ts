@@ -9,6 +9,13 @@ import { getEnv } from "@/lib/env";
  * hipo de Stripe nunca toca la Bandeja ni el resto del CRM.
  */
 
+/**
+ * Versión de la API de Stripe que Dashfort habla, FIJA. Sin ella Stripe usa la
+ * de la cuenta (la más nueva al abrirla), y la 2026-11-18 ya no acepta
+ * `payment_method_types` en Checkout (400): el link de pago fallaba.
+ */
+export const STRIPE_API_VERSION = "2025-09-30.clover";
+
 export class StripeApiError extends Error {
   constructor(
     readonly status: number,
@@ -54,6 +61,7 @@ export async function stripeCall<T>(
       method,
       headers: {
         authorization: `Bearer ${secretKey}`,
+        "stripe-version": STRIPE_API_VERSION,
         ...(body ? { "content-type": "application/x-www-form-urlencoded" } : {}),
       },
       body,
