@@ -111,6 +111,12 @@ const statements = {
    * ese chat (como escribirle).
    */
   payments: ["manage", "read"],
+  /**
+   * 053 — Formularios web (solo si la plataforma encendió el complemento).
+   * `read`: ver los formularios y sus envíos. `manage`: crear, editar, apagar
+   * y borrar formularios (Propietario y Coordinador).
+   */
+  forms: ["manage", "read"],
 } as const;
 
 export const ac = createAccessControl(statements);
@@ -138,6 +144,7 @@ const owner = ac.newRole({
   direct_connection: ["mode", "link", "limits"],
   mi_numero: ["manage"],
   payments: ["manage", "read"],
+  forms: ["manage", "read"],
 });
 
 /** Operación: reparte, ve todo, edita etapas y plantillas. No configura. */
@@ -166,6 +173,8 @@ const coordinador = ac.newRole({
   mi_numero: ["manage"],
   // 051: ve los cobros (no conecta la cuenta de Stripe).
   payments: ["read"],
+  // 053: la Coordinadora crea y edita formularios (como cualquier captura de leads).
+  forms: ["manage", "read"],
 });
 
 /** Solo lo suyo: sus chats y sus leads (que sí puede mover). Sin Resultados (022). */
@@ -218,7 +227,9 @@ export type Permission =
   | "direct_connection.limits"
   | "mi_numero.manage"
   | "payments.manage"
-  | "payments.read";
+  | "payments.read"
+  | "forms.manage"
+  | "forms.read";
 
 /**
  * 025 — Permisos que el Propietario puede DELEGAR por organización, desde

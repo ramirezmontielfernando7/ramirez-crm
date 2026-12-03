@@ -189,6 +189,12 @@ const PROTEGIDAS: [string, Method, Permission][] = [
   ["usage/plans", "GET", "usage.read"],
   ["usage/pace", "GET", "usage.read"],
   ["usage/plan-request", "POST", "usage.read"],
+  // 053: formularios web.
+  ["forms", "GET", "forms.read"],
+  ["forms", "POST", "forms.manage"],
+  ["forms/[id]", "PATCH", "forms.manage"],
+  ["forms/[id]", "DELETE", "forms.manage"],
+  ["forms/[id]/submissions", "GET", "forms.read"],
   ["settings/whatsapp/connection-request", "POST", "settings.manage"],
   // 038 (PR 1): asistente interno (solo el Propietario; 404 sin el módulo).
   ["assistant/status", "GET", "assistant.use"],
@@ -501,10 +507,12 @@ const PLATAFORMA: [string, Method][] = [
  * `mcp` (047): el conector de IA; la llave Bearer de la persona arma su sesión.
  * `pay/` (051): la página pública de un link de pago; el token del link ES la
  *   credencial (lleva la organización y 30 caracteres al azar), con freno por IP.
+ * `f/` (053): el envío público de un formulario web; el token del formulario ES la
+ *   credencial (lleva la organización y azar), con freno por IP y casilla trampa.
  * `oauth/register|token|revoke` (047 PR 3): OAuth público por estándar; el
  *   código de un solo uso y PKCE son la credencial.
  */
-const EXENTAS_PREFIJOS = ["auth/", "bot/", "mcp", "oauth/register", "oauth/token", "oauth/revoke", "webhooks/", "dev/", "health", "branding/favicon", "account-link/", "csp-report", "pay/"];
+const EXENTAS_PREFIJOS = ["auth/", "bot/", "mcp", "oauth/register", "oauth/token", "oauth/revoke", "webhooks/", "dev/", "health", "branding/favicon", "account-link/", "csp-report", "pay/", "f/"];
 
 // El login valida credenciales con Better Auth y revoke exige el Bearer firmado.
 const AUTENTICACION_MOVIL = new Set(["mobile/session POST", "mobile/session/revoke POST"]);

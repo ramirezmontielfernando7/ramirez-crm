@@ -40,6 +40,8 @@ const prefixes = {
   // 051 — pagos con Stripe
   stripeCredentials: "scred",
   paymentLink: "plk",
+  webForm: "wfm",
+  formSubmission: "fsb",
   paymentCheckout: "pck",
   paymentSubscription: "psub",
   googleCredentials: "gcred",

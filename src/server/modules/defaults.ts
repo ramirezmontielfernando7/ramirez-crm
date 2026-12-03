@@ -91,6 +91,8 @@ export type OrgModules = {
    * Stripe y cobra con links desde el chat. Solo /platform lo cambia.
    */
   pagos: boolean;
+  /** Formularios web (053) — complemento OCULTO: solo /platform lo enciende. */
+  formularios: boolean;
 };
 
 const DEFAULT_SEND_RATE = 10;
@@ -140,6 +142,8 @@ export const NEW_MODULE_DEFAULTS = {
   conectorIa: false,
   // Pagos con Stripe (051): complemento oculto; solo /platform.
   pagos: false,
+  // Formularios web (053): complemento oculto; solo /platform.
+  formularios: false,
 } as const;
 
 /**
@@ -159,6 +163,7 @@ export function enabledModuleKeys(m: OrgModules): Set<ModuleKey> {
   if (m.trabajo) on.add("trabajo");
   if (m.asistente) on.add("asistente");
   if (m.pagos) on.add("pagos");
+  if (m.formularios) on.add("formularios");
   if (m.channels.has("instagram")) on.add("instagram");
   if (m.channels.has("messenger")) on.add("messenger");
   return effectiveModules(on);
