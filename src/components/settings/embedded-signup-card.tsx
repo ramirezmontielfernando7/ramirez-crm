@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Smartphone, SquarePlus } from "lucide-react";
+import { AlertTriangle, Check, Copy, Smartphone, SquarePlus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -96,17 +96,31 @@ export function readSignupMessage(event: MessageEvent, expectedSource: MessageEv
   return null;
 }
 
+/** PIN de 6 dígitos que Dashfort inventa por la persona (Meta lo exige para registrar un número nuevo). */
+export function randomPin(): string {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return String(100000 + ((buf[0] ?? 0) % 900000));
+}
+
 export function EmbeddedSignupCard({
   config,
   connected,
   onConnected,
+  onClose,
 }: {
   config: EmbeddedSignupConfig;
   connected: boolean;
   onConnected: () => void;
+  /** Cierra la tarjeta cuando la persona termina de leer el «Listo». */
+  onClose?: () => void;
 }) {
   const [flow, setFlow] = useState<Flow>("business_app");
-  const [pin, setPin] = useState("");
+  // El PIN lo genera Dashfort: la persona no tiene que inventar nada (antes pedía un «PIN»
+  // que parecía el código de Meta). Se le muestra y se le pide guardarlo.
+  const [pin] = useState(randomPin);
+  const [copiedPin, setCopiedPin] = useState(false);
+  const [doneFlow, setDoneFlow] = useState<Flow | null>(null);
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -119,8 +133,7 @@ export function EmbeddedSignupCard({
   const sent = useRef(false);
   const signupWindow = useRef<Window | null | undefined>(null);
 
-  const pinOk = /^\d{6}$/.test(pin);
-  const canStart = !busy && (flow === "business_app" || pinOk);
+  const canStart = !busy;
 
   async function finish() {
     const { code, data } = pending.current;
@@ -144,12 +157,13 @@ export function EmbeddedSignupCard({
     if (!res?.ok) {
       setError(
         json?.error?.code === "pin_required"
-          ? "Meta conectó un número nuevo: elige «Quiero un número nuevo», escribe un PIN y vuelve a conectar."
+          ? "Meta conectó un número nuevo: elige «Quiero un número nuevo» y vuelve a conectar."
           : (json?.error?.message ?? "No se pudo terminar la conexión. Intenta de nuevo.")
       );
       return;
     }
     setDone(json?.displayPhoneNumber ?? data.phoneNumberId);
+    setDoneFlow(data.flow);
     setWarnings(connectionWarnings(json ?? {}));
     onConnected();
   }
@@ -179,6 +193,7 @@ export function EmbeddedSignupCard({
   async function start() {
     setError(null);
     setDone(null);
+    setDoneFlow(null);
     setWarnings([]);
     setBusy(true);
     pending.current = { code: null, data: null };
@@ -231,22 +246,71 @@ export function EmbeddedSignupCard({
     }
   }
 
+  async function copyPin() {
+    try {
+      await navigator.clipboard.writeText(pin);
+      setCopiedPin(true);
+      setTimeout(() => setCopiedPin(false), 1500);
+    } catch {
+      // Sin portapapeles el PIN sigue a la vista para anotarlo.
+    }
+  }
+
+  // Terminó bien: la tarjeta deja de ser formulario y dice qué quedó y qué falta.
+  if (done) {
+    return (
+      <Card data-testid="conectar-facebook">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Check className="h-5 w-5 text-success" strokeWidth={2} />
+            {warnings.length === 0 ? `Listo: ${done} quedó conectado` : `${done} quedó guardado, pero falta algo`}
+          </CardTitle>
+          {warnings.length === 0 && (
+            <CardDescription>Ya puedes recibir y contestar chats desde Dashfort.</CardDescription>
+          )}
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {warnings.length > 0 && (
+            <div
+              className="flex items-start gap-2 rounded-md border border-warning-soft bg-warning-tint p-3 text-xs text-warning-text"
+              data-testid="conexion-incompleta"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div className="space-y-1">
+                {warnings.map((w) => (
+                  <p key={w}>{w}</p>
+                ))}
+              </div>
+            </div>
+          )}
+          {doneFlow === "new_number" && <PinBox pin={pin} copied={copiedPin} onCopy={() => void copyPin()} />}
+          {onClose && (
+            <Button variant="outline" onClick={onClose} data-testid="conectar-facebook-cerrar">
+              Entendido
+            </Button>
+          )}
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <Card data-testid="conectar-facebook">
       <CardHeader>
-        <CardTitle>{connected ? "Conectar otro número con Facebook" : "Conecta tu WhatsApp en 2 minutos"}</CardTitle>
+        <CardTitle>{connected ? "Conectar otro número" : "Conecta tu WhatsApp en 2 minutos"}</CardTitle>
         <CardDescription>
           Entra con tu cuenta de Facebook, elige tu negocio y listo: no tienes que copiar IDs ni tokens.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="grid gap-3 md:grid-cols-2" role="radiogroup" aria-label="Tipo de número">
+        <p className="text-sm font-medium">¿Dónde está hoy el número que quieres conectar?</p>
+        <div className="grid gap-3 md:grid-cols-2" role="radiogroup" aria-label="¿Dónde está hoy tu número?">
           <FlowOption
             selected={flow === "business_app"}
             onSelect={() => setFlow("business_app")}
             icon={<Smartphone className="h-5 w-5" />}
-            title="Ya uso WhatsApp Business en mi celular"
-            badge="Recomendado"
+            title="En la app WhatsApp Business de mi celular"
+            badge="Lo más común"
           >
             Sigues contestando desde tu celular y además desde Dashfort, con el mismo número. Se traen tus contactos y
             los chats de los últimos 6 meses.
@@ -255,10 +319,9 @@ export function EmbeddedSignupCard({
             selected={flow === "new_number"}
             onSelect={() => setFlow("new_number")}
             icon={<SquarePlus className="h-5 w-5" />}
-            title="Quiero un número nuevo"
+            title="En ninguna app: es un número nuevo"
           >
-            Un número que no esté en ninguna app de WhatsApp (un chip nuevo o un teléfono fijo). Lo escribes en la ventana de
-            Facebook y ahí mismo Meta te manda un código para verificarlo.
+            Un chip nuevo o un teléfono fijo que no esté en WhatsApp. Solo se podrá usar desde Dashfort.
           </FlowOption>
         </div>
 
@@ -272,47 +335,35 @@ export function EmbeddedSignupCard({
             onChange={(e) => setLabel(e.target.value)}
           />
         </div>
+
         {flow === "business_app" ? (
-          <div className="flex items-start gap-2 rounded-md border border-warning-soft bg-warning-tint p-3 text-xs text-warning-text">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <div className="space-y-1">
-              <p className="font-medium">Ten tu celular a la mano</p>
-              <p>
-                Facebook te va a pedir escanear un código desde la app de WhatsApp Business (versión 2.24.17 o más nueva).
-                Al conectar se cierran las sesiones de WhatsApp Web y de otros dispositivos vinculados; después las puedes
-                volver a vincular. Las listas de difusión dejan de funcionar en el celular.
-              </p>
-            </div>
+          <div className="rounded-md border bg-muted/40 p-3 text-xs" data-testid="pasos-celular">
+            <p className="mb-1 font-medium">Ten tu celular a la mano. Así funciona:</p>
+            <ol className="list-decimal space-y-0.5 pl-4 text-muted-foreground">
+              <li>Da clic en «Conectar con Facebook» e inicia sesión.</li>
+              <li>
+                Facebook te muestra un código QR: escanéalo desde WhatsApp Business en tu celular (Ajustes → el
+                escáner). Necesitas la versión 2.24.17 o más nueva.
+              </li>
+              <li>Elige tu negocio y acepta. Dashfort se conecta solo.</li>
+            </ol>
+            <p className="mt-2 text-muted-foreground">
+              Al conectar se cierran las sesiones de WhatsApp Web y de otros dispositivos vinculados (después las puedes
+              volver a vincular) y las listas de difusión dejan de funcionar en el celular.
+            </p>
           </div>
         ) : (
-          <div className="space-y-4">
-            <div className="flex items-start gap-2 rounded-md border bg-muted/40 p-3 text-xs" data-testid="pasos-numero-nuevo">
-              <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-              <div className="space-y-1">
-                <p className="font-medium">Ten a la mano el teléfono con ese número. Así funciona:</p>
-                <ol className="list-decimal space-y-0.5 pl-4 text-muted-foreground">
-                  <li>Aquí abajo inventa un PIN de 6 dígitos. Es una clave tuya, no es el código de Meta.</li>
-                  <li>Da clic en «Conectar con Facebook». En la ventana de Facebook escribe el número nuevo y elige cómo recibir el código: mensaje de texto (SMS) o llamada.</li>
-                  <li>En ese momento Meta manda un código de 6 dígitos a ESE número. Escríbelo en la misma ventana de Facebook.</li>
-                  <li>Al cerrar la ventana, Dashfort activa el número con tu PIN y queda listo.</li>
-                </ol>
-                <p className="text-muted-foreground">Si es un teléfono fijo, elige «llamada». Si el código no llega en unos minutos, pide otro en la misma ventana.</p>
-              </div>
+          <div className="space-y-3">
+            <div className="rounded-md border bg-muted/40 p-3 text-xs" data-testid="pasos-numero-nuevo">
+              <p className="mb-1 font-medium">Ten a la mano el teléfono con ese número. Así funciona:</p>
+              <ol className="list-decimal space-y-0.5 pl-4 text-muted-foreground">
+                <li>Da clic en «Conectar con Facebook» e inicia sesión.</li>
+                <li>En la ventana de Facebook escribe tu número nuevo y elige cómo recibir el código: mensaje (SMS) o llamada. Si es un teléfono fijo, elige llamada.</li>
+                <li>Meta manda un código de 6 dígitos a ese número. Escríbelo ahí mismo, en la ventana de Facebook (Dashfort no te pide ningún código).</li>
+                <li>Al cerrar la ventana, Dashfort activa el número y queda listo.</li>
+              </ol>
             </div>
-            <div className="max-w-xs space-y-1.5">
-              <Label htmlFor="es-pin">PIN de seguridad (6 dígitos)</Label>
-              <Input
-                id="es-pin"
-                inputMode="numeric"
-                maxLength={6}
-                placeholder="123456"
-                value={pin}
-                onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              />
-              <p className="text-xs text-muted-foreground">
-                Protege tu número (verificación en dos pasos). Guárdalo: Meta te lo pide si mueves el número.
-              </p>
-            </div>
+            <PinBox pin={pin} copied={copiedPin} onCopy={() => void copyPin()} compact />
           </div>
         )}
 
@@ -321,27 +372,34 @@ export function EmbeddedSignupCard({
             {error}
           </p>
         )}
-        {done && warnings.length === 0 && <p className="text-sm text-success">✓ Listo: {done} quedó conectado.</p>}
-        {done && warnings.length > 0 && (
-          <div
-            className="flex items-start gap-2 rounded-md border border-warning-soft bg-warning-tint p-3 text-xs text-warning-text"
-            data-testid="conexion-incompleta"
-          >
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <div className="space-y-1">
-              <p className="font-medium">{done} quedó guardado, pero falta algo</p>
-              {warnings.map((w) => (
-                <p key={w}>{w}</p>
-              ))}
-            </div>
-          </div>
-        )}
 
         <Button disabled={!canStart} onClick={() => void start()} data-testid="boton-conectar-facebook">
           {busy ? "Esperando a Facebook…" : "Conectar con Facebook"}
         </Button>
       </CardContent>
     </Card>
+  );
+}
+
+/** El PIN de seguridad que Dashfort inventó: se muestra para guardarlo, no se pide. */
+function PinBox({ pin, copied, onCopy, compact }: { pin: string; copied: boolean; onCopy: () => void; compact?: boolean }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-md border p-3" data-testid="pin-automatico">
+      <div className="min-w-0 flex-1 text-xs text-muted-foreground">
+        <p className="text-sm font-medium text-foreground">
+          Tu PIN de seguridad: <span className="font-mono tracking-widest" data-testid="pin-valor">{pin}</span>
+        </p>
+        <p>
+          {compact
+            ? "Lo creamos por ti: no tienes que escribirlo en ningún lado. Guárdalo, Meta te lo pide si algún día mueves el número."
+            : "Guárdalo en un lugar seguro: Meta te lo pide si algún día mueves el número."}
+        </p>
+      </div>
+      <Button size="sm" variant="outline" onClick={onCopy}>
+        <Copy className="h-4 w-4" />
+        {copied ? "Copiado ✓" : "Copiar"}
+      </Button>
+    </div>
   );
 }
 

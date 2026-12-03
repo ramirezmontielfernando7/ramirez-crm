@@ -143,6 +143,10 @@ const PERMITIDOS: Record<string, { usos: number; motivo: string }> = {
     usos: 1,
     motivo: "048: semáforo de clientes en la lista de /platform: último mensaje y envíos fallidos de 7 días de TODAS las organizaciones en lecturas agrupadas (solo conteos y fechas, nunca contenido)",
   },
+  "src/server/whatsapp/connection-request.ts": {
+    usos: 1,
+    motivo: "Solicitud de conexión de WhatsApp (sin «Conectar con Facebook» abierto a clientes): toma el nombre de la organización y el correo de quien pide (tablas de plataforma de Better Auth) para la bitácora y el aviso de plataforma; solo metadatos, nunca contenido",
+  },
   "src/server/plan-catalog/request.ts": {
     usos: 1,
     motivo: "0073: la solicitud de cambio de plan del Propietario toma el nombre de su organización y su correo (tablas de plataforma de Better Auth) para la bitácora de plataforma; solo metadatos, nunca contenido",
