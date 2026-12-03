@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { PG_CONNECTION_OPTIONS } from "@/lib/db";
 import * as schema from "@/lib/db/schema";
-import { seedDemo, isDomainEmpty } from "@/server/seed/demo";
+import { DEMO_DATASETS, seedDemo, isDomainEmpty } from "@/server/seed/demo";
 
 function loadEnvVar(name: string): string | undefined {
   if (process.env[name]) return process.env[name];
@@ -51,9 +51,11 @@ if (!force && !(await isDomainEmpty(db, org.id))) {
   process.exit(1);
 }
 
-const result = await seedDemo(db, org.id);
+const negocio = process.argv.includes("--tours") ? "tours" : "ferreteria";
+const dataset = DEMO_DATASETS[negocio]!;
+const result = await seedDemo(db, org.id, dataset);
 console.log(
-  `[seed] Ferretería El Martillo cargada: ${result.contacts} contactos, ${result.kbEntries} entradas de KB, 1 corrida de ejemplo`
+  `[seed] Negocio demo (${negocio}) cargado: ${result.contacts} contactos, ${result.kbEntries} entradas de KB, 1 corrida de ejemplo`
 );
 await sql.end();
 process.exit(0);
