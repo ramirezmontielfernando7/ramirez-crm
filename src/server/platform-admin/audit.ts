@@ -22,6 +22,7 @@ type AuditAction =
   | "ai_settings.changed"
   | "plans.changed"
   | "plan.requested"
+  | "connection.requested"
   | "organization.ai_changed"
   | "link.activation_created"
   | "link.reset_created"

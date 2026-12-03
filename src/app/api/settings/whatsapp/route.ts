@@ -9,6 +9,7 @@ import {
 } from "@/server/whatsapp/credentials";
 import { listWhatsAppNumbers } from "@/server/credentials";
 import { embeddedSignupConfig } from "@/server/whatsapp/embedded-signup";
+import { facebookOpenFor, lastConnectionRequest } from "@/server/whatsapp/connection-request";
 import { storeConnection, validateConnection } from "@/server/whatsapp/save-connection";
 
 export const dynamic = "force-dynamic";
@@ -18,11 +19,20 @@ export const GET = withAuth(async (session) => {
   // Tech Provider: lo público que necesita el botón «Conectar con Facebook»
   // (null = la plataforma aún no lo configura; queda la conexión manual).
   const embeddedSignup = embeddedSignupConfig();
-  if (!creds) return Response.json({ connection: null, numbers: [], embeddedSignup });
+  // «Conectar con Facebook» solo funciona para clientes cuando Meta aprueba la app:
+  // mientras tanto, «Solicitar conexión» (y la fecha de la última solicitud).
+  const facebookOpen = facebookOpenFor(session.organizationId);
+  const connectionRequest = await lastConnectionRequest(session.organizationId).catch(() => null);
+  const connectionRequestAt = connectionRequest?.at ?? null;
+  const connectionRequestKind = connectionRequest?.kind ?? null;
+  if (!creds) return Response.json({ connection: null, numbers: [], embeddedSignup, facebookOpen, connectionRequestAt, connectionRequestKind });
   // 0080: `connection` sigue siendo el número principal; `numbers` trae todos.
   const numbers = await listWhatsAppNumbers(session.organizationId);
   return Response.json({
     embeddedSignup,
+    facebookOpen,
+    connectionRequestAt,
+    connectionRequestKind,
     numbers,
     connection: {
       label: creds.label,

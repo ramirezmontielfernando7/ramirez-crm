@@ -28,6 +28,7 @@ import { isTagColor, type TagColor } from "@/lib/tags";
 import { CONNECTION_STATUS_LABEL, type ConnectionMode } from "@/lib/direct-connection";
 import { phoneCompact } from "@/lib/utils";
 import { EmbeddedSignupCard, type EmbeddedSignupConfig } from "@/components/settings/embedded-signup-card";
+import { ConnectionRequestCard } from "@/components/settings/connection-request-card";
 
 type Connection = {
   wabaId: string;
@@ -61,6 +62,12 @@ export function WhatsappWizard({
   const [numbers, setNumbers] = useState<NumberRow[]>([]);
   const [webhook, setWebhook] = useState<WebhookInfo | null>(null);
   const [embeddedSignup, setEmbeddedSignup] = useState<EmbeddedSignupConfig | null>(null);
+  /** ¿Puede esta organización usar «Conectar con Facebook»? (si no: «Solicitar conexión»). */
+  const [facebookOpen, setFacebookOpen] = useState(false);
+  const [requestedAt, setRequestedAt] = useState<string | null>(null);
+  const [requestedKind, setRequestedKind] = useState<string | null>(null);
+  /** «Conectar otro número» abierto, o la tarjeta de conexión que sigue a la vista tras terminar. */
+  const [connectOpen, setConnectOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const advancedRef = useRef<HTMLDivElement>(null);
@@ -85,13 +92,14 @@ export function WhatsappWizard({
       setConnection(c.connection);
       setNumbers(c.numbers ?? []);
       setEmbeddedSignup(c.embeddedSignup ?? null);
+      setFacebookOpen(c.facebookOpen === true);
+      setRequestedAt(c.connectionRequestAt ?? null);
+      setRequestedKind(c.connectionRequestKind ?? null);
     }
     if (w) setWebhook(w);
     if (c && !autoOpened.current) {
       autoOpened.current = true;
-      const attention =
-        c.connection?.status !== "connected" ||
-        (w && (!w.signatureLayer || (w.managedByPlatform && w.platformConfigMissing)));
+      const attention = w && (!w.signatureLayer || (w.managedByPlatform && w.platformConfigMissing));
       if (attention) setAdvancedOpen(true);
     }
     setLoaded(true);
@@ -106,10 +114,14 @@ export function WhatsappWizard({
   }
 
   const connected = connection?.status === "connected";
-  // Plegado salvo que algo pida atención: sin número, token vencido o firma del webhook sin configurar.
-  const needsAttention =
-    !connected || (webhook !== null && (!webhook.signatureLayer || (webhook.managedByPlatform && webhook.platformConfigMissing)));
+  const needsReconnect = connection?.status === "reconnect_required";
+  // Solo hay algo que pida atención TÉCNICA si el webhook de la plataforma no está listo.
+  const needsAttention = webhook !== null && (!webhook.signatureLayer || (webhook.managedByPlatform && webhook.platformConfigMissing));
   const showAdvanced = advancedOpen;
+  // La conexión se ofrece sola sin número o con el acceso vencido; con número, solo al pedir «Conectar otro número».
+  const showConnect = !connected || connectOpen;
+  const connectKind = needsReconnect ? "reconnect" : numbers.length > 0 ? "add" : "connect";
+  const closeConnect = () => setConnectOpen(false);
   const advanced = (
     <>
       <ConnectForm
@@ -134,8 +146,8 @@ export function WhatsappWizard({
             {connected ? "Tus números y por dónde salen los mensajes." : "Conecta tu WhatsApp para recibir y contestar chats desde Dashfort."}
           </p>
         </div>
-        {connected && (
-          <Button variant="outline" onClick={openAdvanced} data-testid="conectar-otro-numero">
+        {connected && !connectOpen && (
+          <Button variant="outline" onClick={() => setConnectOpen(true)} data-testid="conectar-otro-numero">
             <Plus className="h-4 w-4" strokeWidth={1.8} />
             Conectar otro número
           </Button>
@@ -156,20 +168,17 @@ export function WhatsappWizard({
       )}
       {needsAttention && !showAdvanced && !connFailed && (
         <p role="status" className="rounded-lg border border-warning-soft bg-warning-tint px-4 py-3 text-sm" data-testid="atencion-avanzadas">
-          Hay algo pendiente en la conexión. Abre «Opciones avanzadas» para revisarlo.
+          La plataforma todavía no termina de configurar la recepción de mensajes. Quien la administra puede revisarlo en «Para técnicos».
         </p>
       )}
 
-      {connection?.status === "reconnect_required" && (
+      {needsReconnect && (
         <div className="flex items-start gap-2 rounded-lg border border-danger-soft bg-danger-tint p-4 text-sm">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
           <div>
-            <p className="font-medium text-danger-text">
-              El token de WhatsApp expiró o fue revocado.
-            </p>
+            <p className="font-medium text-danger-text">Tu WhatsApp se desconectó.</p>
             <p className="text-danger-text opacity-80">
-              Los envíos están pausados. Pega un token nuevo abajo y prueba la
-              conexión para reconectar.
+              El acceso a tu número venció o se revocó, así que los envíos están pausados. Vuelve a conectarlo aquí abajo.
             </p>
           </div>
         </div>
@@ -195,60 +204,52 @@ export function WhatsappWizard({
 
       {direct?.canMode && connected && <NewChatsModeCard />}
 
-      {embeddedSignup && !connected && (
-        <EmbeddedSignupCard config={embeddedSignup} connected={connected} onConnected={() => void refetch()} />
-      )}
+      {showConnect &&
+        (embeddedSignup && facebookOpen ? (
+          <EmbeddedSignupCard
+            config={embeddedSignup}
+            connected={connected || numbers.length > 0}
+            onConnected={() => {
+              // La tarjeta sigue a la vista para decir «Listo» (y mostrar el PIN, si lo hay).
+              setConnectOpen(true);
+              void refetch();
+            }}
+            onClose={closeConnect}
+          />
+        ) : (
+          <ConnectionRequestCard kind={connectKind} requestedAt={requestedKind === connectKind ? requestedAt : null} onClose={connected ? closeConnect : undefined} />
+        ))}
 
-      {connected && (
-        <div className="grid gap-4 lg:grid-cols-2">
-          {templatesHref ? (
-            <Link
-              href={templatesHref}
-              className="flex min-w-0 items-center gap-3 rounded-card border bg-surface px-4 py-3.5 hover:bg-subtle"
-              data-testid="canales-plantillas"
-            >
-              <MessageCircle className="h-[18px] w-[18px] shrink-0 text-text-2" strokeWidth={1.8} />
-              <span className="text-[14px] font-semibold">Plantillas</span>
-              <TemplatesSummary />
-              <ChevronRight className="h-4 w-4 shrink-0 text-text-3" />
-            </Link>
-          ) : (
-            <span className="max-lg:hidden" />
-          )}
-          <button
-            type="button"
-            onClick={() => (showAdvanced ? setAdvancedOpen(false) : openAdvanced())}
-            aria-expanded={showAdvanced}
-            className="flex min-w-0 items-center gap-3 rounded-card border bg-surface px-4 py-3.5 text-left hover:bg-subtle"
-            data-testid="conexion-manual"
+      <div className="grid gap-4 lg:grid-cols-2">
+        {connected && templatesHref ? (
+          <Link
+            href={templatesHref}
+            className="flex min-w-0 items-center gap-3 rounded-card border bg-surface px-4 py-3.5 hover:bg-subtle"
+            data-testid="canales-plantillas"
           >
-            <SlidersHorizontal className="h-[18px] w-[18px] shrink-0 text-text-2" strokeWidth={1.8} />
-            <span className="text-[14px] font-semibold">Opciones avanzadas</span>
-            <span className="ml-auto truncate text-[13px] text-text-2">Webhook, token y PIN</span>
-            <ChevronRight className={`h-4 w-4 shrink-0 text-text-3 transition-transform ${showAdvanced ? "rotate-90" : ""}`} />
-          </button>
-        </div>
-      )}
+            <MessageCircle className="h-[18px] w-[18px] shrink-0 text-text-2" strokeWidth={1.8} />
+            <span className="text-[14px] font-semibold">Plantillas</span>
+            <TemplatesSummary />
+            <ChevronRight className="h-4 w-4 shrink-0 text-text-3" />
+          </Link>
+        ) : null}
+        <button
+          type="button"
+          onClick={() => (showAdvanced ? setAdvancedOpen(false) : openAdvanced())}
+          aria-expanded={showAdvanced}
+          className={`flex min-w-0 items-center gap-3 rounded-card border bg-surface px-4 py-3.5 text-left hover:bg-subtle ${connected && templatesHref ? "" : "lg:col-span-2"}`}
+          data-testid="conexion-manual"
+        >
+          <SlidersHorizontal className="h-[18px] w-[18px] shrink-0 text-text-2" strokeWidth={1.8} />
+          <span className="text-[14px] font-semibold">Para técnicos</span>
+          <span className="ml-auto truncate text-[13px] text-text-2">Conexión con datos de Meta</span>
+          <ChevronRight className={`h-4 w-4 shrink-0 text-text-3 transition-transform ${showAdvanced ? "rotate-90" : ""}`} />
+        </button>
+      </div>
 
-      {connected && embeddedSignup && showAdvanced && (
-        <EmbeddedSignupCard config={embeddedSignup} connected={connected} onConnected={() => void refetch()} />
-      )}
-
-      {(showAdvanced || !connected) && (
+      {showAdvanced && (
         <div ref={advancedRef} className="space-y-4" data-testid="opciones-avanzadas">
-          {embeddedSignup && !connected ? (
-            <details className="group rounded-lg border bg-card">
-              <summary className="cursor-pointer select-none px-5 py-4 text-sm font-medium">
-                Conexión manual
-                <span className="ml-2 font-normal text-muted-foreground">
-                  Token de Meta, webhook y PIN · solo si tu técnico te lo pide
-                </span>
-              </summary>
-              <div className="space-y-4 border-t p-4">{advanced}</div>
-            </details>
-          ) : (
-            advanced
-          )}
+          {advanced}
         </div>
       )}
     </div>
@@ -484,7 +485,7 @@ function OfficialNumberCard({
         <div>
           <p className="text-xl font-semibold">{connection.displayPhoneNumber ?? connection.phoneNumberId}</p>
           <p className="text-sm text-muted-foreground">
-            {connection.verifiedName ? `${connection.verifiedName} · ` : ""}llave de acceso guardada (termina en {connection.tokenLast4})
+            {connection.verifiedName ? `${connection.verifiedName} · ` : ""}acceso guardado (…{connection.tokenLast4})
           </p>
         </div>
         <div className="space-y-1.5" data-testid="numero-nombre">
@@ -538,7 +539,7 @@ function OfficialNumberCard({
             </div>
           </dl>
         ) : (
-          <p className="text-sm text-muted-foreground">Todavía no hay lectura de hoy. Pulsa «Actualizar».</p>
+          <p className="text-sm text-muted-foreground">Aún no consultamos el estado de este número hoy. Pulsa el botón de actualizar de arriba.</p>
         )}
         {down && (
           <p className="text-sm text-danger-text" data-testid="numero-desconectado-ayuda">
@@ -637,55 +638,38 @@ function ConnectForm({
     <Card>
       <CardHeader>
         <CardTitle>
-          {existing ? "Reconectar / actualizar el número" : "Conectar un número de WhatsApp"}
+          {existing ? "Actualizar el acceso del número" : "Conectar con datos de Meta"}
         </CardTitle>
         <CardDescription>
-          Pega las credenciales de WhatsApp Cloud API. El token se valida
-          contra Meta ANTES de guardarse y se almacena cifrado.
+          Pega los datos de tu cuenta de Meta. El token se comprueba con Meta antes de guardarse y se almacena cifrado.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="grid gap-3 rounded-md border bg-background p-4 text-sm">
-          <p className="font-medium">¿De dónde sale el token?</p>
-          <div className="grid gap-3 md:grid-cols-2">
-            <div className="rounded-md border p-3">
-              <p className="mb-1 font-medium text-primary">Modo directo</p>
-              <p className="text-muted-foreground">
-                El negocio tiene su propia app en{" "}
-                <span className="text-foreground">developers.facebook.com</span>:
-                usa un token de <span className="text-foreground">usuario del sistema</span>{" "}
-                (no expira) con permisos de WhatsApp. En este modo conviene
-                configurar también el App Secret para la firma del webhook.
-              </p>
-            </div>
-            <div className="rounded-md border p-3">
-              <p className="mb-1 font-medium text-primary">Modo agencia (Tech Provider)</p>
-              <p className="text-muted-foreground">
-                Tu agencia hace el Embedded Signup en SU plataforma y su
-                backend obtiene el token del cliente; te lo entrega para
-                pegarlo aquí. El webhook se conecta con el{" "}
-                <span className="text-foreground">override por WABA</span>{" "}
-                (checklist de 5 pasos en el README).
-              </p>
-            </div>
-          </div>
+        <div className="rounded-md border bg-background p-4 text-sm text-muted-foreground">
+          <p>
+            Solo si tu negocio ya tiene su propia app en <span className="text-foreground">developers.facebook.com</span>.
+            Necesitas tres datos de tu cuenta de Meta: el <span className="text-foreground">ID de la cuenta de WhatsApp Business</span>,
+            el <span className="text-foreground">ID del número</span> (los dos en WhatsApp Manager) y un{" "}
+            <span className="text-foreground">token de usuario del sistema</span> con permisos de WhatsApp. Si no los tienes,
+            usa «Solicitar conexión» arriba y lo hacemos por ti.
+          </p>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="waba-id">WABA ID</Label>
+            <Label htmlFor="waba-id">ID de la cuenta de WhatsApp Business</Label>
             <Input
               id="waba-id"
-              placeholder="ID de la cuenta de WhatsApp Business"
+              placeholder="Solo dígitos"
               value={wabaId}
               onChange={(e) => setWabaId(e.target.value)}
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="phone-number-id">Phone Number ID</Label>
+            <Label htmlFor="phone-number-id">ID del número de teléfono</Label>
             <Input
               id="phone-number-id"
-              placeholder="ID del número de teléfono"
+              placeholder="Solo dígitos"
               value={phoneNumberId}
               onChange={(e) => setPhoneNumberId(e.target.value)}
             />
@@ -828,8 +812,7 @@ function WebhookCard({ webhook }: { webhook: PlatformWebhookInfo }) {
       <CardHeader>
         <CardTitle>Webhook de WhatsApp</CardTitle>
         <CardDescription>
-          Pega estos valores en el panel de Meta (modo directo) o úsalos en el
-          override de tu backend de agencia (a nivel WABA).{" "}
+          Pega estos valores en el panel de Meta (tu app → WhatsApp → Configuración).{" "}
           <strong className="text-foreground">
             Guarda la conexión ANTES de configurar el webhook:
           </strong>{" "}

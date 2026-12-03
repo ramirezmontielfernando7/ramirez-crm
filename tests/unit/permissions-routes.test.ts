@@ -188,6 +188,7 @@ const PROTEGIDAS: [string, Method, Permission][] = [
   ["usage/plans", "GET", "usage.read"],
   ["usage/pace", "GET", "usage.read"],
   ["usage/plan-request", "POST", "usage.read"],
+  ["settings/whatsapp/connection-request", "POST", "settings.manage"],
   // 038 (PR 1): asistente interno (solo el Propietario; 404 sin el módulo).
   ["assistant/status", "GET", "assistant.use"],
   ["assistant/notice", "POST", "assistant.use"],

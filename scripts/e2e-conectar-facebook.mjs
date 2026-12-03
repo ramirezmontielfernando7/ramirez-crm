@@ -251,6 +251,18 @@ ok("la conexión queda «por reconectar» (los envíos se detienen)", estado?.st
 r = await post(a, { code: `cod-vuelta-${RUN}`, wabaId: WABA_CEL, phoneNumberId: PN_CEL, flow: "business_app" });
 ok("volver a conectar con Facebook la deja conectada otra vez", r.res.status === 200 && (await conexionDe(PN_CEL))?.status === "connected", JSON.stringify(r.json));
 
+console.log("\n== «Solicitar conexión» (mientras Meta no abre el botón a clientes) ==");
+const antesSol = (await a("/api/settings/whatsapp")).json;
+ok("la pantalla sabe si «Conectar con Facebook» está abierto para esta organización", typeof antesSol?.facebookOpen === "boolean", JSON.stringify(antesSol?.facebookOpen));
+let sol = await a("/api/settings/whatsapp/connection-request", { method: "POST", body: JSON.stringify({ kind: "connect", phone: "998 123 4567", use: "business_app" }) });
+ok("pedir la conexión de un número → 200", sol.res.status === 200 && sol.json?.ok === true, JSON.stringify(sol.json));
+const luego = (await a("/api/settings/whatsapp")).json;
+ok("queda la fecha de la solicitud para mostrarla al recargar", typeof luego?.connectionRequestAt === "string", JSON.stringify(luego?.connectionRequestAt));
+const filaSol = (await sql`select detail from platform_audit_log where action = 'connection.requested' order by at desc limit 1`)[0];
+ok("y en la bitácora de plataforma, con el número y cómo lo usa", filaSol?.detail?.numero === "998 123 4567" && filaSol?.detail?.uso === "business_app", JSON.stringify(filaSol));
+sol = await a("/api/settings/whatsapp/connection-request", { method: "POST", body: JSON.stringify({ kind: "connect", phone: "1", use: "x" }) });
+ok("un dato mal escrito → 422, sin romper nada", sol.res.status === 422, String(sol.res.status));
+
 await sql.end();
 console.log(`\n${checks - failures}/${checks} comprobaciones OK`);
 process.exit(failures ? 1 : 0);
