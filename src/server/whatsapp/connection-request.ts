@@ -4,6 +4,7 @@ import { logger } from "@/lib/log";
 import { runWithOrganization } from "@/lib/request-context";
 import { isPlatformOrg, platformOrgId } from "@/server/platform";
 import { listPlatformAudit, recordPlatformAudit } from "@/server/platform-admin/audit";
+import { createPlatformRequest } from "@/server/platform-admin/requests";
 import { postSystemNotice } from "@/server/team-chat/messages";
 
 const log = logger("platform");
@@ -67,6 +68,15 @@ export async function requestWhatsappConnection(input: {
     user: who ?? null,
     detail: { tipo: input.kind, numero: input.phone, uso: input.use },
     ip: input.ip,
+  });
+  // 053: también a la bandeja de Solicitudes (con estado).
+  await createPlatformRequest({
+    kind: "connection",
+    org: org ?? { id: input.organizationId, name: "(sin nombre)" },
+    user: who ?? null,
+    title: `${org?.name ?? "Un negocio"} ${KIND_TEXT[input.kind]}`,
+    body: `Número: ${input.phone}; ${USE_TEXT[input.use]}.`,
+    detail: { tipo: input.kind, numero: input.phone, uso: input.use },
   });
   const platform = platformOrgId();
   if (!platform || platform === input.organizationId) return;
