@@ -75,7 +75,7 @@ export function ConnectionRequestCard({
           </CardTitle>
           <CardDescription>
             Enviada el {new Date(shownAt).toLocaleDateString("es-MX", { day: "numeric", month: "long" })}. Te contactamos por correo
-            o WhatsApp para dejar tu número conectado (lunes a viernes, de 10 am a 7 pm). No tienes que hacer nada más.
+            o WhatsApp para dejar tu número conectado. No tienes que hacer nada más.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
@@ -97,8 +97,7 @@ export function ConnectionRequestCard({
       <CardHeader>
         <CardTitle>{title}</CardTitle>
         <CardDescription>
-          Nosotros lo conectamos por ti, sin que copies tokens ni IDs. Dinos qué número quieres usar y te contactamos
-          (lunes a viernes, de 10 am a 7 pm).
+          Nosotros lo conectamos por ti, sin que copies tokens ni IDs. Dinos qué número quieres usar y te contactamos.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
