@@ -1,0 +1,57 @@
+import { afterAll, describe, expect, it } from "vitest";
+import { eq, like } from "drizzle-orm";
+import { getSystemDb, schema } from "@/lib/db";
+import { countOpenRequests, createPlatformRequest, listPlatformRequests, updatePlatformRequest } from "@/server/platform-admin/requests";
+
+/**
+ * 053 — La bandeja de solicitudes contra Postgres real: crear, listar por
+ * estado, pasar a «en proceso» y «resuelta» (con fecha) y reabrir.
+ */
+const MARCA = "prueba-053:";
+
+afterAll(async () => {
+  await getSystemDb().delete(schema.platformRequest).where(like(schema.platformRequest.title, `${MARCA}%`));
+});
+
+describe("053 — solicitudes de la plataforma", () => {
+  it("nace «nueva», se atiende y se resuelve con fecha; reabrir limpia la fecha", async () => {
+    const id = await createPlatformRequest({
+      kind: "support",
+      org: { id: "org_x", name: "Negocio X" },
+      user: { id: "usr_x", email: "dueno@x.test" },
+      title: `${MARCA} no me llegan mensajes`,
+      body: "Desde ayer",
+    });
+    expect(id).toBeTruthy();
+
+    const nuevas = await listPlatformRequests({ status: "new" });
+    const mia = nuevas.find((r) => r.id === id);
+    expect(mia?.orgName).toBe("Negocio X");
+    expect(mia?.kind).toBe("support");
+    expect((await countOpenRequests()).new).toBeGreaterThanOrEqual(1);
+
+    const enProceso = await updatePlatformRequest(id!, { status: "in_progress", note: "lo reviso" });
+    expect(enProceso?.status).toBe("in_progress");
+    expect(enProceso?.note).toBe("lo reviso");
+    expect(enProceso?.resolvedAt).toBeNull();
+
+    const resuelta = await updatePlatformRequest(id!, { status: "resolved" });
+    expect(resuelta?.resolvedAt).not.toBeNull();
+    expect((await listPlatformRequests({ status: "new" })).some((r) => r.id === id)).toBe(false);
+
+    const reabierta = await updatePlatformRequest(id!, { status: "new" });
+    expect(reabierta?.resolvedAt).toBeNull();
+    expect(reabierta?.note).toBe("lo reviso");
+  });
+
+  it("una solicitud que no existe responde null", async () => {
+    expect(await updatePlatformRequest("prq_noexiste", { status: "resolved" })).toBeNull();
+  });
+
+  it("el estado y el tipo solo aceptan los valores permitidos (restricción de la BD)", async () => {
+    await expect(
+      getSystemDb().insert(schema.platformRequest).values({ id: "prq_mal", kind: "otro" as never, title: `${MARCA} x` })
+    ).rejects.toThrow();
+    await getSystemDb().delete(schema.platformRequest).where(eq(schema.platformRequest.id, "prq_mal"));
+  });
+});
