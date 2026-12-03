@@ -74,6 +74,7 @@ const prefixes = {
   webhookInbox: "whi",
   // PR 2 Fase 3
   platformAudit: "pal",
+  platformRequest: "prq",
   accountLinkToken: "alt",
   // Campañas v2 (PR 1)
   phoneHealth: "wph",

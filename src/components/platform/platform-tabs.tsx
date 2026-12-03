@@ -11,6 +11,7 @@ import { PageShell } from "@/components/ui/page-shell";
  */
 export const PLATFORM_TABS = [
   { href: "/platform/panel", label: "Mi panel" },
+  { href: "/platform/solicitudes", label: "Solicitudes" },
   { href: "/platform/organizaciones", label: "Organizaciones y Planes" },
   { href: "/platform/costos", label: "IA: modelos y costos" },
   { href: "/platform/controles", label: "Controles" },

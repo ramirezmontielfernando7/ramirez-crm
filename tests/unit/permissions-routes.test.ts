@@ -371,6 +371,8 @@ const DEL_NEGOCIO: [string, Method][] = [
  * participa recibe 404. Su prueba vive en `team-chat-routes.test.ts`.
  */
 const POR_MEMBRESIA: [string, Method][] = [
+  // 053: «Pedir ayuda»: cualquier persona del equipo; solo crea, con freno por persona.
+  ["support-requests", "POST"],
   ["team-chat/threads", "GET"],
   ["team-chat/threads", "POST"],
   ["team-chat/threads/[id]/messages", "GET"],
@@ -472,6 +474,9 @@ const PLATAFORMA: [string, Method][] = [
   ["platform/pricing/openrouter", "POST"],
   ["platform/users/[id]/link", "POST"],
   ["platform/audit", "GET"],
+  // 053: bandeja de solicitudes de la plataforma.
+  ["platform/requests", "GET"],
+  ["platform/requests/[id]", "PATCH"],
   // 040: ficha de una organización, administradores y webhooks sin ruta.
   ["platform/organizations/[id]/summary", "GET"],
   ["platform/admins", "GET"],

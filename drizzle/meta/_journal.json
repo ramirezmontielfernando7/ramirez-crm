@@ -596,6 +596,13 @@
       "when": 1795737600000,
       "tag": "0085_busqueda_chats",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1795824000000,
+      "tag": "0086_solicitudes_plataforma",
+      "breakpoints": true
     }
   ]
 }

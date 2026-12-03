@@ -6,6 +6,7 @@ import { runWithOrganization } from "@/lib/request-context";
 import { PLAN_LABEL } from "@/lib/modules/registry";
 import { platformOrgId } from "@/server/platform";
 import { recordPlatformAudit } from "@/server/platform-admin/audit";
+import { createPlatformRequest } from "@/server/platform-admin/requests";
 import { postSystemNotice } from "@/server/team-chat/messages";
 
 const log = logger("platform");
@@ -39,9 +40,17 @@ export async function requestPlanChange(input: {
     detail: { plan: input.plan, cobro: input.billing === "yearly" ? "anual" : "mensual" },
     ip: input.ip,
   });
+  const planName = PLAN_LABEL[input.plan];
+  // 053: también a la bandeja de Solicitudes (con estado), para no perderla.
+  await createPlatformRequest({
+    kind: "plan",
+    org: org ?? { id: input.organizationId, name: "(sin nombre)" },
+    user: who ?? null,
+    title: `Quiere el plan ${planName} (cobro ${input.billing === "yearly" ? "anual" : "mensual"})`,
+    detail: { plan: input.plan, cobro: input.billing },
+  });
   const platform = platformOrgId();
   if (!platform || platform === input.organizationId) return;
-  const planName = PLAN_LABEL[input.plan];
   try {
     await runWithOrganization(platform, () =>
       postSystemNotice(

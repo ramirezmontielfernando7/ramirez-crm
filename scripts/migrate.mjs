@@ -29,6 +29,7 @@ const SOLO_SISTEMA = [
   "webhook_inbox",
   "platform_admin",
   "platform_audit_log",
+  "platform_request",
   "account_link_token",
   "evolution_server",
   "ai_oauth_client",
