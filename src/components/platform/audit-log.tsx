@@ -23,6 +23,7 @@ export const ACTION_LABEL: Record<string, string> = {
   "ai_settings.changed": "cambió los modelos de IA, sus precios o el presupuesto",
   "plans.changed": "cambió el nombre, el precio o lo que incluye un plan",
   "plan.requested": "pidió cambiar de plan (cobro manual: hay que contactarle)",
+  "organization.self_erased": "borró todos sus datos desde Ajustes (irreversible; la cuenta y sus archivos ya no existen)",
   "connection.requested": "pidió que le conectemos su WhatsApp (hay que contactarle)",
   "organization.ai_changed": "cambió el modelo o el tope en dólares de IA",
   "link.activation_created": "generó un enlace de activación",

@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Smartphone, SquarePlus, HelpCircle } from "lucide-react";
+import Link from "next/link";
+import { Check, QrCode, Smartphone, SquarePlus, HelpCircle } from "lucide-react";
 import { fetchJson } from "@/lib/fetch-json";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,11 +30,14 @@ export function ConnectionRequestCard({
   kind,
   requestedAt,
   onClose,
+  qr = false,
 }: {
   kind: Kind;
   /** Última solicitud de esta organización (ISO) o null. */
   requestedAt: string | null;
   onClose?: () => void;
+  /** El complemento «Conexión directa» está activo para esta organización: se ofrece vincular con QR. Sin él, no hay rastro. */
+  qr?: boolean;
 }) {
   const [phone, setPhone] = useState("");
   const [use, setUse] = useState<Use>("business_app");
@@ -101,6 +105,18 @@ export function ConnectionRequestCard({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        {qr && (
+          <div className="flex flex-wrap items-center gap-3 rounded-md border bg-muted/40 p-3" data-testid="conectar-por-qr">
+            <QrCode className="h-5 w-5 shrink-0 text-primary" />
+            <p className="min-w-0 flex-1 text-sm">
+              <span className="font-medium">¿Lo quieres conectar ahora mismo?</span>{" "}
+              <span className="text-muted-foreground">Vincula tu WhatsApp escaneando un código QR, sin esperar.</span>
+            </p>
+            <Link href="/settings/direct-connection" className={buttonVariants({ size: "sm", variant: "outline" })}>
+              Vincular con QR
+            </Link>
+          </div>
+        )}
         <div className="max-w-xs space-y-1.5">
           <Label htmlFor="cr-phone">Número de WhatsApp de tu negocio</Label>
           <Input

@@ -179,6 +179,7 @@ const PROTEGIDAS: [string, Method, Permission][] = [
   ["conversations/[id]", "DELETE", "conversation.delete"],
   // 036 (PR 3a): avisos de consumo (solo el Propietario).
   ["data-export", "GET", "data.export"],
+  ["data-erase", "POST", "data.erase"],
   // 049: bienvenida / fuera de horario / chats olvidados.
   ["settings/auto-replies", "GET", "settings.manage"],
   ["settings/auto-replies", "PUT", "settings.manage"],
