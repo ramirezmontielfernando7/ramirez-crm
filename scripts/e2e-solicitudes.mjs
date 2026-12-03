@@ -99,6 +99,12 @@ async function main() {
   const plan = lista.json?.requests?.find((r) => r.kind === "plan" && r.fromEmail === OWNER.email);
   ok("aparece «Nueva» de tipo plan, con su negocio y correo", !!plan && plan.status === "new" && plan.orgName === `Negocio Solicitudes ${RUN}`, JSON.stringify(lista.json?.requests?.slice(0, 2)));
 
+  const conexion = await O.call("POST", "/api/settings/whatsapp/connection-request", { kind: "connect", phone: "+52 998 555 0199", use: "business_app" });
+  ok("la Propietaria solicita conectar su WhatsApp", conexion.status === 200, JSON.stringify(conexion.json));
+  const conLista = await A.call("GET", "/api/platform/requests?status=new");
+  const con = conLista.json?.requests?.find((r) => r.kind === "connection" && r.fromEmail === OWNER.email);
+  ok("la solicitud de conexión aparece «Nueva» con el número", !!con && String(con.body).includes("998 555 0199"), JSON.stringify(con));
+
   console.log("\n== 2 · Pedir ayuda desde Tutoriales (navegador) ==");
   const ayuda = await S.pagina("/ayuda");
   ok("la Asesora abre Tutoriales (200)", ayuda.status === 200, String(ayuda.status));
