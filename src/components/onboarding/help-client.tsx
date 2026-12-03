@@ -5,6 +5,7 @@ import { GraduationCap, Play } from "lucide-react";
 import { PageShell } from "@/components/ui/page-shell";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useViewer } from "@/components/viewer-context";
+import { SupportRequestCard } from "@/components/onboarding/support-request-card";
 import { OnboardingCard } from "@/components/onboarding/onboarding-card";
 import { useOnboarding } from "@/components/onboarding/use-onboarding";
 import { openTour } from "@/lib/tour-dialog";
@@ -71,6 +72,9 @@ export function HelpClient() {
             </details>
           ))
         )}
+        <div className="pt-3">
+          <SupportRequestCard />
+        </div>
       </div>
     </PageShell>
   );

@@ -3351,6 +3351,33 @@ export const platformAuditLog = pgTable(
 );
 
 /**
+ * 053 — Bandeja de solicitudes de la PLATAFORMA: lo que los negocios piden al
+ * administrador (conexión de WhatsApp, cambio de plan, ayuda) con su estado.
+ * Tabla de plataforma, sin `organization_id` de dominio (la organización de
+ * origen va en `source_org_id`, solo metadatos): solo el pool de sistema.
+ */
+export const platformRequest = pgTable(
+  "platform_request",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind", { enum: ["connection", "plan", "support", "other"] }).notNull(),
+    status: text("status", { enum: ["new", "in_progress", "resolved"] }).notNull().default("new"),
+    sourceOrgId: text("source_org_id"),
+    sourceOrgName: text("source_org_name"),
+    fromUserId: text("from_user_id"),
+    fromEmail: text("from_email"),
+    title: text("title").notNull(),
+    body: text("body"),
+    detail: jsonb("detail"),
+    note: text("note"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+    resolvedAt: timestamp("resolved_at"),
+  },
+  (t) => [index("platform_request_status_idx").on(t.status, t.createdAt)]
+);
+
+/**
  * Fase 3, PR 2 — Enlaces de un solo uso para que una persona ponga SU
  * contraseña: activación del primer Propietario de una organización nueva y
  * restablecimiento que genera el administrador de plataforma. Solo se guarda

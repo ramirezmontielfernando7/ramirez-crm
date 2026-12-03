@@ -42,9 +42,10 @@ describe("filtros de organizaciones", () => {
 });
 
 describe("pestañas de Plataforma", () => {
-  it("siete secciones: mi panel, organizaciones y planes, costos, controles (048), webhooks sin ruta, conexión directa y administradores", () => {
+  it("ocho secciones: mi panel, solicitudes (053), organizaciones y planes, costos, controles (048), webhooks sin ruta, conexión directa y administradores", () => {
     expect(PLATFORM_TABS.map((t) => t.href)).toEqual([
       "/platform/panel",
+      "/platform/solicitudes",
       "/platform/organizaciones",
       "/platform/costos",
       "/platform/controles",

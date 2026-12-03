@@ -25,6 +25,7 @@ const EXCEPCIONES: Record<string, string> = {
   verification: "better-auth (tokens de verificación); sin organization_id; solo el pool de sistema",
   platform_admin: "Fase 3 PR 2: administradores de la plataforma, por encima de las organizaciones; solo el pool de sistema",
   platform_audit_log: "Fase 3 PR 2: bitácora del administrador de plataforma, sobrevive al borrado de la organización; solo el pool de sistema",
+  platform_request: "053: bandeja de solicitudes de la plataforma (conexión, plan, ayuda); la organización de origen va solo como metadato; solo el pool de sistema",
   account_link_token: "Fase 3 PR 2: enlaces de un solo uso para poner contraseña, antes de tener sesión; solo el pool de sistema",
   platform_ai_pricing: "036 PR 3: precios de IA y tipo de cambio del administrador de plataforma, para estimar el costo de todas las organizaciones; solo el pool de sistema",
   platform_ai_defaults: "0070: modelos de IA por defecto de la instancia y de cada plan, y la meta de gasto de la plataforma; solo el pool de sistema",

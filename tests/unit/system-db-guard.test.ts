@@ -75,6 +75,10 @@ const PERMITIDOS: Record<string, { usos: number; motivo: string }> = {
     usos: 1,
     motivo: "Fase 3: quién es administrador de plataforma y su reautenticación (tabla de plataforma)",
   },
+  "src/server/platform-admin/requests.ts": {
+    usos: 1,
+    motivo: "053: bandeja de solicitudes de la plataforma (tabla de plataforma, sin organización de dominio)",
+  },
   "src/server/platform-admin/audit.ts": {
     usos: 1,
     motivo: "Fase 3: bitácora de plataforma (tabla de plataforma, sin organización)",

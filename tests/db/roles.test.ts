@@ -11,7 +11,7 @@ const usaRoles = new URL(process.env.DATABASE_URL!).username === "vocero_app";
 
 /** Igual que SOLO_SISTEMA en scripts/migrate.mjs. */
 const SOLO_SISTEMA = [
-  "webhook_unrouted", "webhook_inbox", "platform_admin", "platform_audit_log", "account_link_token", "evolution_server",
+  "webhook_unrouted", "webhook_inbox", "platform_admin", "platform_audit_log", "platform_request", "account_link_token", "evolution_server",
   "ai_oauth_client", "platform_ai_defaults", "platform_ai_model_price", "platform_plan_catalog", "platform_setting",
   // Auditoría 2026-11: better-auth y controles de plataforma.
   "session", "account", "verification", "platform_kill_switch", "platform_broadcast", "platform_ai_pricing",
