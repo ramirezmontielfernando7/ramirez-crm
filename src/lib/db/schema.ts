@@ -2843,6 +2843,12 @@ export const organizationModule = pgTable(
    * links desde el chat (`src/server/payments/`).
    */
   pagos: boolean("pagos").notNull().default(false),
+  /**
+   * Formularios web (053, 0087) — complemento OCULTO: DEFAULT false y solo
+   * /platform lo enciende. Con él, el negocio crea formularios públicos cuyos
+   * envíos entran como contactos y leads (`src/server/forms/`).
+   */
+  formularios: boolean("formularios").notNull().default(false),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
   updatedBy: text("updated_by"),
 },
@@ -4981,5 +4987,69 @@ export const paymentSubscription = pgTable(
     }).onDelete("set null"),
     uniqueIndex("payment_subscription_stripe_uq").on(t.organizationId, t.stripeSubscriptionId),
     check("payment_subscription_status_chk", sql`char_length(${t.status}) between 1 and 40`),
+  ]
+);
+
+/**
+ * 053 — Un formulario web de Dashfort (`/f/<token>`): lo arma el negocio y
+ * cada envío entra como contacto + lead. `fields` son las preguntas extra
+ * (nombre y WhatsApp van siempre); la forma exacta la valida `src/lib/forms.ts`.
+ */
+export const webForm = pgTable(
+  "web_form",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    token: text("token").notNull(),
+    name: text("name").notNull(),
+    title: text("title").notNull(),
+    description: text("description"),
+    fields: jsonb("fields").notNull().$type<unknown[]>().default(sql`'[]'::jsonb`),
+    buttonText: text("button_text").notNull().default("Enviar"),
+    successMessage: text("success_message").notNull().default("¡Gracias! Te contactamos muy pronto."),
+    /** Texto de la casilla de consentimiento; NULL = sin casilla (no cambia el consentimiento). */
+    consentText: text("consent_text"),
+    /** Etapa donde cae el lead; NULL = la primera etapa abierta. Sin FK: si la etapa se borra, se usa la primera. */
+    stageId: text("stage_id"),
+    source: text("source", { enum: ["anuncio", "organico", "referido", "conocido", "otro"] }).notNull().default("otro"),
+    active: boolean("active").notNull().default(true),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique("web_form_org_id_uq").on(t.organizationId, t.id),
+    uniqueIndex("web_form_token_uq").on(t.token),
+    index("web_form_org_created_idx").on(t.organizationId, t.createdAt),
+  ]
+);
+
+/** 053 — Un envío de un formulario web: lo que la persona respondió y el contacto que quedó. */
+export const formSubmission = pgTable(
+  "form_submission",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    formId: text("form_id").notNull(),
+    contactId: text("contact_id"),
+    answers: jsonb("answers").notNull().$type<Record<string, string>>(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "form_submission_org_form_fk",
+      columns: [t.organizationId, t.formId],
+      foreignColumns: [webForm.organizationId, webForm.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "form_submission_org_contact_fk",
+      columns: [t.organizationId, t.contactId],
+      foreignColumns: [contact.organizationId, contact.id],
+    }).onDelete("set null"),
+    index("form_submission_form_idx").on(t.organizationId, t.formId, t.createdAt),
   ]
 );

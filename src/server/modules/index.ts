@@ -102,6 +102,11 @@ export async function moduleOff(organizationId: string, key: ModuleKey): Promise
   return (await orgHasModule(organizationId, key)) ? null : new Response(null, { status: 404 });
 }
 
+/** Formularios web (053) — el complemento oculto. */
+export async function orgHasFormularios(organizationId: string): Promise<boolean> {
+  return (await getOrgModules(organizationId)).formularios;
+}
+
 /** Pagos con Stripe (051) — el complemento oculto. */
 export async function orgHasPagos(organizationId: string): Promise<boolean> {
   return (await getOrgModules(organizationId)).pagos;

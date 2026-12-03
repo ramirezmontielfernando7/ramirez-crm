@@ -501,6 +501,16 @@ export function PlanModulesSection() {
           />
           <span className="min-w-0">Pagos con Stripe (links de cobro desde el chat)</span>
         </label>
+        <label className="flex items-center gap-2 text-sm" data-testid="platform-addon-formularios">
+          <Switch
+            size="sm"
+            checked={modules.formularios}
+            disabled={disabled}
+            label={`Formularios web en ${org.name}`}
+            onCheckedChange={(next) => void save({ formularios: next })}
+          />
+          <span className="min-w-0">Formularios web (los envíos entran como leads)</span>
+        </label>
         {modules.conectorIa && org.usage?.aiConnector && (
           <p className="pl-10 text-xs text-text-3" data-testid="platform-ai-connector-usage">
             {org.usage.aiConnector.people === 1 ? "1 persona conectada" : `${org.usage.aiConnector.people} personas conectadas`} ·{" "}

@@ -58,6 +58,8 @@ const MATRIZ: Record<Permission, Record<Role, boolean>> = {
   // 051 — Pagos con Stripe: el Propietario conecta; el Coordinador ve los cobros.
   "payments.manage": { owner: true, coordinador: false, asesor: false },
   "payments.read": { owner: true, coordinador: true, asesor: false },
+  "forms.manage": { owner: true, coordinador: true, asesor: false },
+  "forms.read": { owner: true, coordinador: true, asesor: false },
 };
 
 describe("matriz de permisos (020)", () => {

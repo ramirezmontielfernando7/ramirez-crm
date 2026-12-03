@@ -40,6 +40,8 @@ export const MODULE_KEYS = [
   "asistente",
   // 051 — Pagos con Stripe (complemento oculto; solo /platform lo enciende).
   "pagos",
+  // 053 — Formularios web (complemento oculto; solo /platform lo enciende).
+  "formularios",
 ] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 
@@ -62,7 +64,8 @@ export type ModuleIcon =
   | "BriefcaseBusiness"
   | "ListChecks"
   | "BotMessageSquare"
-  | "CreditCard";
+  | "CreditCard"
+  | "ClipboardList";
 
 /**
  * 039 — Una pestaña de un pilar del menú: una pantalla que ya existe (su ruta
@@ -276,6 +279,21 @@ export const MODULES: readonly ModuleDef[] = [
     requires: [],
     group: "crecer",
     sections: [{ label: "Pagos", route: "/pagos", module: "pagos", permissions: ["payments.read"] }],
+  },
+  // 053 — Formularios web: páginas públicas cuyos envíos entran como leads.
+  // Complemento OCULTO: sin `formularios` encendido por /platform, no existe.
+  {
+    key: "formularios",
+    label: "Formularios",
+    aka: "Formulario web Captura de leads Registro Contacto",
+    route: "/formularios",
+    icon: "ClipboardList",
+    core: false,
+    permissions: ["forms.read"],
+    defaultRoles: ["owner", "coordinador"],
+    requires: [],
+    group: "crecer",
+    sections: [{ label: "Formularios", route: "/formularios", module: "formularios", permissions: ["forms.read"] }],
   },
   // ── Inteligencia artificial.
   {

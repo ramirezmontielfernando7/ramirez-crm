@@ -98,6 +98,8 @@ type ModulesDto = {
   conectorIa: boolean;
   /** 051 — Pagos con Stripe (complemento oculto). */
   pagos: boolean;
+  /** 053 — Formularios web (complemento oculto). */
+  formularios: boolean;
 };
 
 function modulesDto(m: OrgModules): ModulesDto {
@@ -121,6 +123,7 @@ function modulesDto(m: OrgModules): ModulesDto {
     miNumeroMax: m.miNumeroMax,
     conectorIa: m.conectorIa,
     pagos: m.pagos,
+    formularios: m.formularios,
   };
 }
 
@@ -372,6 +375,7 @@ export async function changeOrganizationModules(
     miNumeroMax: change.miNumeroMax,
     conectorIa: change.conectorIa,
     pagos: change.pagos,
+    formularios: change.formularios,
   };
   if (change.instagram !== undefined || change.messenger !== undefined) {
     const current = modulesDto(await getOrgModules(organizationId));

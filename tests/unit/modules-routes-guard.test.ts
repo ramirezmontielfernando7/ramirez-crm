@@ -34,6 +34,8 @@ const CARPETAS: [string, ModuleKey[]][] = [
   ["assistant", ["asistente"]],
   // 051 — Pagos con Stripe (complemento oculto).
   ["payments", ["pagos"]],
+  // 053 — Formularios web (complemento oculto).
+  ["forms", ["formularios"]],
   ["conversations/[id]/payment-link", ["pagos"]],
 ];
 
@@ -79,6 +81,7 @@ describe("030 (PR 4) — rutas de módulos apagables", () => {
     ["lab", "agent"],
     ["results", "results"],
     ["pagos", "pagos"],
+    ["formularios", "formularios"],
   ])("la página /%s responde 404 sin el módulo %s", (page, key) => {
     const code = readFileSync(path.join(APP, page, "page.tsx"), "utf8");
     expect(code).toContain(`requireModulePage("${key}")`);

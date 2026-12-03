@@ -38,6 +38,8 @@ const schema = z
     conectorIa: z.boolean().optional(),
     // 051: Pagos con Stripe (complemento oculto; apagado por defecto).
     pagos: z.boolean().optional(),
+    // 053: Formularios web (complemento oculto; apagado por defecto).
+    formularios: z.boolean().optional(),
     // 040: aplicar la plantilla de un plan (los 13 a la vez); los
     // interruptores sueltos que vengan junto a ella la ajustan.
     plan: z.enum(["inicio", "esencial", "pro", "ultra"]).optional(),
