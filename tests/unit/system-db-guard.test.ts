@@ -147,6 +147,10 @@ const PERMITIDOS: Record<string, { usos: number; motivo: string }> = {
     usos: 1,
     motivo: "048: semáforo de clientes en la lista de /platform: último mensaje y envíos fallidos de 7 días de TODAS las organizaciones en lecturas agrupadas (solo conteos y fechas, nunca contenido)",
   },
+  "src/server/platform-admin/self-erase.ts": {
+    usos: 1,
+    motivo: "«Borrar todos mis datos» del Propietario: borra su organización (en cascada), las cuentas que solo pertenecían a ella y deja una sola fila mínima en la bitácora de plataforma (organización y fecha, sin contenido); es trabajo de plataforma porque la organización y las cuentas no son tablas de dominio",
+  },
   "src/server/whatsapp/connection-request.ts": {
     usos: 1,
     motivo: "Solicitud de conexión de WhatsApp (sin «Conectar con Facebook» abierto a clientes): toma el nombre de la organización y el correo de quien pide (tablas de plataforma de Better Auth) para la bitácora y el aviso de plataforma; solo metadatos, nunca contenido",

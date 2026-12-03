@@ -48,6 +48,11 @@ export const TENANT_QUERY_EXCEPTIONS: Record<string, { max: number; motivo: stri
     motivo:
       "Fase 3, PR 3 — Relleno al arrancar: a TODA organización sin fila de módulos le pone los de las variables de entorno (insert … select de organization where not exists). Pool de sistema, una vez por arranque, nunca pisa una fila existente. 036 PR 4 — getManyOrgModules: los módulos de las organizaciones de la lista de /platform en UNA consulta (inArray de sus ids) en vez de una por organización; solo interruptores, pool de sistema.",
   },
+  "server/platform-admin/self-erase.ts": {
+    max: 2,
+    motivo:
+      "«Borrar todos mis datos» del Propietario: lee las membresías de su propia organización y, con el pool de sistema, mira si esas personas pertenecen también a otra empresa para NO borrar su cuenta (solo ids, nunca contenido). Detrás del permiso `data.erase` (solo Propietario).",
+  },
   "server/platform-admin/links.ts": {
     max: 2,
     motivo:
