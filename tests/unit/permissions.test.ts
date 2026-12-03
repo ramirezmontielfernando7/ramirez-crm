@@ -44,6 +44,8 @@ const MATRIZ: Record<Permission, Record<Role, boolean>> = {
   "usage.read": { owner: true, coordinador: false, asesor: false },
   // 049: exportar todos los datos, solo el Propietario.
   "data.export": { owner: true, coordinador: false, asesor: false },
+  // Borrar TODOS los datos del negocio (irreversible), solo el Propietario.
+  "data.erase": { owner: true, coordinador: false, asesor: false },
   // 038: asistente interno, solo el Propietario (y no se delega).
   "assistant.use": { owner: true, coordinador: false, asesor: false },
   "contacts.consent_override": { owner: true, coordinador: true, asesor: false },

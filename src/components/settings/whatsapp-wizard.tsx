@@ -217,7 +217,7 @@ export function WhatsappWizard({
             onClose={closeConnect}
           />
         ) : (
-          <ConnectionRequestCard kind={connectKind} requestedAt={requestedKind === connectKind ? requestedAt : null} onClose={connected ? closeConnect : undefined} />
+          <ConnectionRequestCard kind={connectKind} qr={direct !== null} requestedAt={requestedKind === connectKind ? requestedAt : null} onClose={connected ? closeConnect : undefined} />
         ))}
 
       <div className="grid gap-4 lg:grid-cols-2">

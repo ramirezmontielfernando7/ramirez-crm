@@ -81,7 +81,7 @@ const statements = {
    * 049 — «Exportar todos mis datos» (contactos, embudo, chats y mensajes en
    * un ZIP). Solo el Propietario: es TODA la base de clientes.
    */
-  data: ["export"],
+  data: ["export", "erase"],
   /**
    * 038 — Usar el asistente interno (preguntas sobre los datos propios; solo
    * lectura). Solo el Propietario, y solo si la plataforma encendió el módulo.
@@ -133,7 +133,7 @@ const owner = ac.newRole({
   work: ["manage"],
   conversation: ["delete"],
   usage: ["read"],
-  data: ["export"],
+  data: ["export", "erase"],
   assistant: ["use"],
   direct_connection: ["mode", "link", "limits"],
   mi_numero: ["manage"],
@@ -211,6 +211,7 @@ export type Permission =
   | "conversation.delete"
   | "usage.read"
   | "data.export"
+  | "data.erase"
   | "assistant.use"
   | "direct_connection.mode"
   | "direct_connection.link"
