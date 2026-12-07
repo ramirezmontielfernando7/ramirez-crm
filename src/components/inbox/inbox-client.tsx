@@ -66,12 +66,12 @@ type PendingOut = {
 };
 
 /**
- * `2xl` es el umbral donde caben las tres columnas (lista + hilo + detalles)
+ * 1400 px es el umbral donde caben las tres columnas (lista + hilo + detalles)
  * sin apretar el chat (auditoría UX 2026-11, punto 7: a 1440 px el chat
  * quedaba en ~250 px). Debajo, el panel de detalles flota sobre el hilo.
- * Debe coincidir con el breakpoint `2xl:` de la sección de detalles.
+ * Debe coincidir con el breakpoint `min-[1400px]:` de la sección de detalles.
  */
-const PANEL_MEDIA_QUERY = "(min-width: 1536px)";
+const PANEL_MEDIA_QUERY = "(min-width: 1400px)";
 /** Respiro para juntar avisos en vivo seguidos; el mismo del globo del menú. */
 const REFETCH_DEBOUNCE_MS = 250;
 const isWideEnoughForPanel = () =>
@@ -1006,37 +1006,37 @@ export function InboxClient({
           aria-label="Cerrar los detalles"
           tabIndex={-1}
           onClick={() => togglePanel(false)}
-          className="fixed inset-0 z-30 bg-overlay 2xl:hidden"
+          className="fixed inset-0 z-30 bg-overlay min-[1400px]:hidden"
         />
       )}
 
       <section
         className={cn(
-          // 2xl: la sección es el HUECO de la columna y su ancho se anima con
+          // min-[1400px]: la sección es el HUECO de la columna y su ancho se anima con
           // el mismo tiempo y curva que el menú lateral, para que el hilo se
           // estire o encoja PEGADO al panel (sin hueco vacío). La tarjeta va
           // anclada a la izquierda del hueco: sale empujada hacia la derecha
           // y entra desde ahí. Solo se reacomoda el hilo (la lista tiene
           // ancho fijo).
-          "shrink-0 overflow-hidden border-l 2xl:overflow-visible 2xl:border-0",
-          "2xl:transition-[width,margin-left] 2xl:duration-nav 2xl:ease-panel",
+          "shrink-0 overflow-hidden border-l min-[1400px]:overflow-visible min-[1400px]:border-0",
+          "min-[1400px]:transition-[width,margin-left] min-[1400px]:duration-nav min-[1400px]:ease-panel",
           // Debajo de xl no hay ancho para una tercera columna: el panel se
           // vuelve un cajón que entra desde la derecha, encima del hilo.
-          "max-2xl:fixed max-2xl:inset-y-0 max-2xl:right-0 max-2xl:z-40 max-2xl:w-auto max-2xl:bg-popover max-2xl:transition-transform max-2xl:duration-nav max-2xl:ease-panel",
+          "max-[1399px]:fixed max-[1399px]:inset-y-0 max-[1399px]:right-0 max-[1399px]:z-40 max-[1399px]:w-auto max-[1399px]:bg-popover max-[1399px]:transition-transform max-[1399px]:duration-nav max-[1399px]:ease-panel",
           // Cerrado mide 0 y el margen negativo se come el hueco del `gap`.
           panelOpen && selected
-            ? "w-[330px] max-2xl:translate-x-0 max-2xl:shadow-pop"
-            : "w-0 border-l-0 max-2xl:translate-x-full 2xl:-ml-3"
+            ? "w-[330px] max-[1399px]:translate-x-0 max-[1399px]:shadow-pop"
+            : "w-0 border-l-0 max-[1399px]:translate-x-full min-[1400px]:-ml-3"
         )}
       >
         {selected && (
           <div
             className={cn(
-              "h-full w-[330px] max-2xl:w-[min(330px,88vw)]",
-              // 2xl: el tercer panel flotante, que entra y sale deslizándose.
-              "2xl:overflow-hidden 2xl:rounded-panel 2xl:border 2xl:bg-surface 2xl:shadow-panel",
-              "2xl:transition-opacity 2xl:duration-nav 2xl:ease-panel",
-              panelOpen ? "2xl:opacity-100" : "2xl:pointer-events-none 2xl:opacity-0"
+              "h-full w-[330px] max-[1399px]:w-[min(330px,88vw)]",
+              // min-[1400px]: el tercer panel flotante, que entra y sale deslizándose.
+              "min-[1400px]:overflow-hidden min-[1400px]:rounded-panel min-[1400px]:border min-[1400px]:bg-surface min-[1400px]:shadow-panel",
+              "min-[1400px]:transition-opacity min-[1400px]:duration-nav min-[1400px]:ease-panel",
+              panelOpen ? "min-[1400px]:opacity-100" : "min-[1400px]:pointer-events-none min-[1400px]:opacity-0"
             )}
           >
             {/* key por contacto: el panel y sus tarjetas (asignación,
