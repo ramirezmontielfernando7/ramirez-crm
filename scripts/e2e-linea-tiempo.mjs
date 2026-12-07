@@ -240,39 +240,14 @@ const perfil = op.getByRole("dialog", { name: "Tu perfil" });
 ok("el avatar abre la tarjeta de perfil", await perfil.isVisible().catch(() => false));
 ok("con nombre y rol", ((await perfil.innerText().catch(() => "")) || "").includes("Propietario"));
 await op.keyboard.press("Escape");
-// 022 — Tercer estado: oculto. El botón para volver queda fijo en la esquina.
-await op.getByRole("button", { name: "Ocultar el menú" }).click();
-await hasta(async () => !(await aside.isVisible()), 2000, 50);
-ok("el tercer clic oculta el menú", !(await aside.isVisible()));
-const revelar = op.getByRole("button", { name: "Mostrar el menú" });
-await op.waitForTimeout(400); // que termine el deslizamiento de la columna
-const caja = await revelar.boundingBox();
-const titulo = await op.getByRole("heading", { name: "Chats" }).boundingBox();
-const columna = await op
-  .locator("header", { has: op.getByRole("heading", { name: "Chats" }) })
-  .boundingBox();
-ok(
-  "oculto, el hamburguesa va en la fila del título, alineado con el texto",
-  !!caja && !!titulo && (await revelar.isVisible()) &&
-    Math.abs(caja.y + caja.height / 2 - (titulo.y + titulo.height / 2)) <= 2 &&
-    caja.x + caja.width <= titulo.x,
-  JSON.stringify({ caja, titulo })
-);
-ok(
-  "…y la columna de la Bandeja ocupa el ancho que dejó el menú (sin franja)",
-  !!columna && columna.x <= 1,
-  JSON.stringify(columna)
-);
-await hasta(async () => (await owner.call("GET", "/api/preferences")).json?.navMode === "hidden", 3000);
-ok("el estado oculto se guarda", (await owner.call("GET", "/api/preferences")).json?.navMode === "hidden");
-await op.reload();
-await revelar.waitFor();
-ok("y sigue oculto al volver (persistió)", !(await aside.isVisible()));
-await revelar.click();
+// Dos estados (2026-12): completo e íconos; el menú de escritorio nunca se oculta.
+await op.getByRole("button", { name: "Expandir el menú" }).click();
 await hasta(async () => (await ancho(op)) > 200, 2000, 50);
-ok("el cuarto clic vuelve a expandido", (await ancho(op)) > 200);
-await hasta(async () => (await revelar.count()) === 0, 2000, 50);
-ok("…y el botón flotante se va", (await revelar.count()) === 0);
+ok("el segundo clic vuelve a expandido (no hay estado oculto)", (await ancho(op)) > 200);
+ok("…y el menú sigue visible", await aside.isVisible());
+ok("…y no existe el botón «Mostrar el menú»", (await op.getByRole("button", { name: "Mostrar el menú" }).count()) === 0);
+await hasta(async () => (await owner.call("GET", "/api/preferences")).json?.navMode === "expanded", 3000);
+ok("el estado expandido se guarda", (await owner.call("GET", "/api/preferences")).json?.navMode === "expanded");
 
 // Filtros de la Bandeja: una cápsula en la fila del título que despliega el
 // resto; la selección múltiple, pegada a ella; sin la fila de cápsulas.
@@ -413,11 +388,8 @@ await ap.goto(`${BASE}/inbox?contact=${contactId}`);
 await ap.locator("aside").first().waitFor();
 ok("el menú arranca COLAPSADO para el asesor", (await ancho(ap)) < 80, `w=${await ancho(ap)}`);
 ok("sin Resultados (colapsado)", (await ap.locator('a[href="/results"]').count()) === 0);
-// El mismo ciclo de tres pasos para el asesor: íconos → oculto → expandido.
-await ap.getByRole("button", { name: "Ocultar el menú" }).click();
-await hasta(async () => !(await ap.locator("aside").first().isVisible()), 2000, 50);
-ok("el asesor también puede ocultarlo", !(await ap.locator("aside").first().isVisible()));
-await ap.getByRole("button", { name: "Mostrar el menú" }).click();
+// El mismo ciclo de dos pasos para el asesor: íconos → expandido.
+await ap.getByRole("button", { name: "Expandir el menú" }).click();
 await hasta(async () => (await ancho(ap)) > 200, 2000, 50);
 ok("el asesor lo expande", (await ancho(ap)) > 200);
 ok("sin Resultados (expandido)", (await ap.locator('a[href="/results"]').count()) === 0);
