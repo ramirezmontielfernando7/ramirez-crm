@@ -317,7 +317,7 @@ export function ContactPanel({
   if (view === "history") {
     return (
       <div className="flex h-full flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-1 border-b bg-surface px-3 max-xl:bg-popover">
+        <header className="flex h-16 shrink-0 items-center gap-1 border-b bg-surface px-3 max-xl:bg-popover">
           <button type="button" onClick={() => setView("details")} aria-label="Volver a Detalles" className="btn-r3 g ic h-8 w-8">
             <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
           </button>
@@ -337,7 +337,7 @@ export function ContactPanel({
     <div className="flex h-full flex-col">
       {/* Ronda 3: «Detalles» de 56 px. Por debajo de xl el panel flota
           (bg-popover): su cabecera va del mismo tono. */}
-      <header className="sticky top-0 flex h-14 shrink-0 items-center justify-between border-b bg-surface pl-4 pr-3 max-xl:bg-popover">
+      <header className="sticky top-0 flex h-16 shrink-0 items-center justify-between border-b bg-surface pl-4 pr-3 max-xl:bg-popover">
         <h3 className="text-[15px] font-semibold">Detalles</h3>
         <button type="button" onClick={onClose} aria-label="Ocultar panel" className="btn-r3 g ic h-8 w-8">
           <X className="h-4 w-4" strokeWidth={1.75} />

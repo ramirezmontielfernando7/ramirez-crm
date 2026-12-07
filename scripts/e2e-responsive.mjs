@@ -304,19 +304,19 @@ const medirColumnas = () =>
       secs: secs.map((s) => Math.round(s.getBoundingClientRect().width)),
     };
   });
-// Auditoría UX 2026-11 (punto 7): a 1440 px Detalles ya no le roba ancho al
-// chat (flota encima, cerrado al abrir); desde 1536 px vuelve a ser columna.
+// Fer 2026-12-07: Detalles vuelve a EMPUJAR las pantallas desde 1400 px (antes
+// solo desde 1536). A 1440 px abre como columna y el hilo queda en ≥ 380 px.
 const anchoHilo = () =>
   desk.evaluate(() => {
     const box = document.querySelector('[data-pm="chat-head"]');
     return box ? Math.round(box.getBoundingClientRect().width) : 0;
   });
-await until(async () => (await anchoHilo()) >= 600, 8000);
+await until(async () => (await anchoHilo()) >= 380, 8000);
 const hilo1440 = await anchoHilo();
-ok("a 1440 px el chat queda ancho (≥ 600 px) con Detalles cerrado", hilo1440 >= 600, String(hilo1440));
+ok("a 1440 px el chat queda ≥ 380 px con Detalles abierto como columna", hilo1440 >= 380, String(hilo1440));
 ok(
-  "a 1440 px Detalles arranca cerrado y se abre encima",
-  await desk.getByRole("button", { name: "Mostrar detalles" }).isVisible()
+  "a 1440 px Detalles abre empujando (no cajón encima)",
+  await desk.getByRole("button", { name: "Ocultar detalles" }).isVisible()
 );
 await desk.setViewportSize({ width: 1680, height: 950 });
 await desk.goto(`${BASE}/inbox`);
