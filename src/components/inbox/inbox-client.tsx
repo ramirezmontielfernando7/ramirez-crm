@@ -791,9 +791,6 @@ export function InboxClient({
       <section
         className={cn(
           "w-full shrink-0 overflow-hidden border-r md:w-[clamp(340px,36vw,400px)] lg:w-[420px]",
-          // Con los detalles abiertos y poco ancho (1400–1535 px) la lista cede
-          // 40 px para que el hilo no quede apretado.
-          panelOpen && selected && "min-[1400px]:max-[1535px]:w-[380px]",
           "lg:rounded-panel lg:border lg:bg-surface lg:shadow-panel",
           selected && "max-md:hidden"
         )}
