@@ -44,7 +44,8 @@
     /* Radios: controles, tarjetas y contenedores grandes. */
     --radius-control: 8px;
     --radius-card: 12px;
-    --radius-panel: 16px;
+    --radius-panel: 12px; /* experimento: antes 16px */
+    --panel-gap: 8px; /* experimento: antes 12px */
     /* Sombras suaves y neutras (sin tinte de color). */
     --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 14px -6px rgba(0, 0, 0, 0.08);
     --shadow-panel: none;

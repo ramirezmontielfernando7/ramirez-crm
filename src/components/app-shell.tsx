@@ -24,7 +24,7 @@ import { TourDialog } from "@/components/onboarding/tour-dialog";
 import { UsagePrompt } from "@/components/usage/usage-prompt";
 import { MotionProvider, NAV } from "@/components/motion";
 import { NavModeProvider } from "@/components/nav-mode";
-import { nextNavMode, type NavMode } from "@/lib/preferences";
+import { type NavMode } from "@/lib/preferences";
 import type { Permission } from "@/lib/auth/permissions";
 import type { ModuleKey } from "@/lib/modules/registry";
 import type { NavEntries } from "@/lib/modules/nav-layout";
@@ -164,8 +164,30 @@ function ShellFrame({
   const [savedMode, setMode] = useState<NavMode>(navMode);
   // En el Asistente el menú nunca se oculta del todo (sin encabezado no habría cómo reabrirlo):
   // solo completo o con íconos.
-  const noHidden = pathname === "/asistente" || pathname.startsWith("/asistente/");
-  const mode: NavMode = noHidden && savedMode === "hidden" ? "collapsed" : savedMode;
+  // Experimento: el menú de escritorio solo tiene dos estados (completo e
+  // íconos) y nunca desaparece. Lo guardado como «hidden» se lee como íconos.
+  const noHidden = true;
+  const baseMode: NavMode = savedMode === "hidden" ? "collapsed" : savedMode;
+  // Regla automática: con los detalles de la derecha abiertos y poco ancho
+  // (< 1440 px), el menú completo se semicolapsa; al cerrarlos vuelve solo.
+  // Si la persona lo cambia a mano mientras están abiertos, se respeta.
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [narrowScreen, setNarrowScreen] = useState(false);
+  const [manualWhileOpen, setManualWhileOpen] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1439.98px)");
+    const sync = () => setNarrowScreen(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+  useEffect(() => {
+    if (!detailsOpen) setManualWhileOpen(false);
+  }, [detailsOpen]);
+  const detailsOpenRef = useRef(detailsOpen);
+  detailsOpenRef.current = detailsOpen;
+  const mode: NavMode =
+    detailsOpen && narrowScreen && !manualWhileOpen && baseMode === "expanded" ? "collapsed" : baseMode;
   const content = useRef<HTMLDivElement>(null);
   const slideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Dónde empezaba el contenido antes de cambiar el menú (para deslizarlo).
@@ -183,6 +205,7 @@ function ShellFrame({
   const setNavMode = useCallback((wanted: NavMode) => {
     const next: NavMode = noHiddenRef.current && wanted === "hidden" ? "collapsed" : wanted;
     if (next === modeRef.current) return;
+    if (detailsOpenRef.current) setManualWhileOpen(true);
     leftBefore.current = content.current?.getBoundingClientRect().left ?? null;
     setMode(next);
     // Por usuario y en BD: la elección lo sigue a otro dispositivo. Si no se
@@ -199,12 +222,13 @@ function ShellFrame({
     }, 300);
   }, []);
   const cycleNav = useCallback(() => {
-    let next = nextNavMode(modeRef.current);
-    if (noHiddenRef.current && next === "hidden") next = "expanded";
-    setNavMode(next);
+    setNavMode(modeRef.current === "expanded" ? "collapsed" : "expanded");
   }, [setNavMode]);
   const closeNav = useCallback(() => setNavOpen(false), []);
-  const navCtx = useMemo(() => ({ mode, cycle: cycleNav, setMode: setNavMode, branding }), [mode, cycleNav, setNavMode, branding]);
+  const navCtx = useMemo(
+    () => ({ mode, cycle: cycleNav, setMode: setNavMode, branding, setDetailsOpen }),
+    [mode, cycleNav, setNavMode, branding]
+  );
 
   // El lugar del menú (el separador) cambia de golpe; el menú anima su ancho
   // por CSS (AppNav) y la columna de contenido ENTERA se desliza pegada a su
@@ -256,7 +280,7 @@ function ShellFrame({
     <NavModeProvider value={navCtx}>
       {/* Fondo base de la página; en escritorio, la barra y el contenido son
           dos paneles que flotan sobre él (radio + sombra), separados. */}
-      <div className="shell-root relative flex h-dvh overflow-hidden bg-canvas lg:p-3">
+      <div className="shell-root relative flex h-dvh overflow-hidden bg-canvas lg:p-[var(--panel-gap)]">
         {navOpen && (
           <button
             aria-label="Cerrar el menú"
@@ -287,7 +311,7 @@ function ShellFrame({
           aria-hidden
           className={cn(
             "hidden shrink-0 lg:block",
-            mode === "expanded" ? "lg:mr-3 lg:w-[14.5rem]" : mode === "collapsed" ? "lg:mr-3 lg:w-14" : "lg:w-0"
+            mode === "expanded" ? "lg:mr-[var(--panel-gap)] lg:w-[14.5rem]" : mode === "collapsed" ? "lg:mr-[var(--panel-gap)] lg:w-14" : "lg:w-0"
           )}
         />
 

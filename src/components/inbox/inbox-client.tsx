@@ -46,6 +46,7 @@ import { showOnboarding } from "@/lib/onboarding";
 // segundo plano, no en el arranque de la Bandeja. Va dentro de una tarjeta que
 // ya tiene su tamaño, así que al llegar solo se llena.
 import { OPEN_HISTORY_EVENT } from "./panel-events";
+import { useReportDetailsOpen } from "@/components/nav-mode";
 
 const ContactPanel = dynamic(
   () => import("./contact-panel").then((mod) => mod.ContactPanel),
@@ -66,12 +67,12 @@ type PendingOut = {
 };
 
 /**
- * 1400 px es el umbral donde caben las tres columnas (lista + hilo + detalles)
+ * 1280 px (xl) es el umbral donde caben las tres columnas (lista + hilo + detalles)
  * sin apretar el chat (auditoría UX 2026-11, punto 7: a 1440 px el chat
  * quedaba en ~250 px). Debajo, el panel de detalles flota sobre el hilo.
- * Debe coincidir con el breakpoint `min-[1400px]:` de la sección de detalles.
+ * Debe coincidir con el breakpoint `xl:` de la sección de detalles.
  */
-const PANEL_MEDIA_QUERY = "(min-width: 1400px)";
+const PANEL_MEDIA_QUERY = "(min-width: 1280px)";
 /** Respiro para juntar avisos en vivo seguidos; el mismo del globo del menú. */
 const REFETCH_DEBOUNCE_MS = 250;
 const isWideEnoughForPanel = () =>
@@ -633,6 +634,7 @@ export function InboxClient({
   const selected =
     conversations?.find((c) => c.id === selectedId) ??
     (openConv?.id === selectedId ? openConv : null);
+  useReportDetailsOpen(panelOpen && !!selected);
 
   /**
    * Hilo visible = lo confirmado + lo que aún viaja. El mensaje real puede
@@ -779,7 +781,7 @@ export function InboxClient({
   return (
     // Escritorio: lista, hilo y detalles son paneles separados que flotan
     // sobre el fondo base (ver `.shell-content` en globals.css).
-    <div data-split-panels className="flex h-full lg:gap-3">
+    <div data-split-panels className="flex h-full lg:gap-[var(--panel-gap)]">
       {headerActions.element}
       {headerNotice && (
         <p role="status" className="fixed bottom-4 left-1/2 z-[70] -translate-x-1/2 rounded-md border bg-popover px-3 py-2 text-[12.5px] shadow-pop">
@@ -791,9 +793,9 @@ export function InboxClient({
       <section
         className={cn(
           "w-full shrink-0 overflow-hidden border-r md:w-[clamp(340px,36vw,400px)] lg:w-[420px]",
-          // Con los detalles abiertos y poco ancho (1400–1535 px) la lista cede
+          // Con los detalles abiertos y poco ancho (1280–1535 px) la lista cede
           // 40 px para que el hilo no quede apretado.
-          panelOpen && selected && "min-[1400px]:max-[1535px]:w-[380px]",
+          panelOpen && selected && "xl:max-[1535px]:w-[380px]",
           "lg:rounded-panel lg:border lg:bg-surface lg:shadow-panel",
           selected && "max-md:hidden"
         )}
@@ -1009,37 +1011,37 @@ export function InboxClient({
           aria-label="Cerrar los detalles"
           tabIndex={-1}
           onClick={() => togglePanel(false)}
-          className="fixed inset-0 z-30 bg-overlay min-[1400px]:hidden"
+          className="fixed inset-0 z-30 bg-overlay xl:hidden"
         />
       )}
 
       <section
         className={cn(
-          // min-[1400px]: la sección es el HUECO de la columna y su ancho se anima con
+          // xl: la sección es el HUECO de la columna y su ancho se anima con
           // el mismo tiempo y curva que el menú lateral, para que el hilo se
           // estire o encoja PEGADO al panel (sin hueco vacío). La tarjeta va
           // anclada a la izquierda del hueco: sale empujada hacia la derecha
           // y entra desde ahí. Solo se reacomoda el hilo (la lista tiene
           // ancho fijo).
-          "shrink-0 overflow-hidden border-l min-[1400px]:overflow-visible min-[1400px]:border-0",
-          "min-[1400px]:transition-[width,margin-left] min-[1400px]:duration-nav min-[1400px]:ease-panel",
+          "shrink-0 overflow-hidden border-l xl:overflow-visible xl:border-0",
+          "xl:transition-[width,margin-left] xl:duration-nav xl:ease-panel",
           // Debajo de xl no hay ancho para una tercera columna: el panel se
           // vuelve un cajón que entra desde la derecha, encima del hilo.
-          "max-[1399px]:fixed max-[1399px]:inset-y-0 max-[1399px]:right-0 max-[1399px]:z-40 max-[1399px]:w-auto max-[1399px]:bg-popover max-[1399px]:transition-transform max-[1399px]:duration-nav max-[1399px]:ease-panel",
+          "max-xl:fixed max-xl:inset-y-0 max-xl:right-0 max-xl:z-40 max-xl:w-auto max-xl:bg-popover max-xl:transition-transform max-xl:duration-nav max-xl:ease-panel",
           // Cerrado mide 0 y el margen negativo se come el hueco del `gap`.
           panelOpen && selected
-            ? "w-[330px] max-[1399px]:translate-x-0 max-[1399px]:shadow-pop"
-            : "w-0 border-l-0 max-[1399px]:translate-x-full min-[1400px]:-ml-3"
+            ? "w-[330px] max-xl:translate-x-0 max-xl:shadow-pop"
+            : "w-0 border-l-0 max-xl:translate-x-full xl:-ml-[var(--panel-gap)]"
         )}
       >
         {selected && (
           <div
             className={cn(
-              "h-full w-[330px] max-[1399px]:w-[min(330px,88vw)]",
-              // min-[1400px]: el tercer panel flotante, que entra y sale deslizándose.
-              "min-[1400px]:overflow-hidden min-[1400px]:rounded-panel min-[1400px]:border min-[1400px]:bg-surface min-[1400px]:shadow-panel",
-              "min-[1400px]:transition-opacity min-[1400px]:duration-nav min-[1400px]:ease-panel",
-              panelOpen ? "min-[1400px]:opacity-100" : "min-[1400px]:pointer-events-none min-[1400px]:opacity-0"
+              "h-full w-[330px] max-xl:w-[min(330px,88vw)]",
+              // xl: el tercer panel flotante, que entra y sale deslizándose.
+              "xl:overflow-hidden xl:rounded-panel xl:border xl:bg-surface xl:shadow-panel",
+              "xl:transition-opacity xl:duration-nav xl:ease-panel",
+              panelOpen ? "xl:opacity-100" : "xl:pointer-events-none xl:opacity-0"
             )}
           >
             {/* key por contacto: el panel y sus tarjetas (asignación,

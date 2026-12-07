@@ -243,7 +243,7 @@ export function TeamChatClient() {
   return (
     // Escritorio: lista y conversación son paneles separados que flotan sobre
     // el fondo base, como en la Bandeja (ver `.shell-content` en globals.css).
-    <div data-split-panels className="flex h-full lg:gap-3">
+    <div data-split-panels className="flex h-full lg:gap-[var(--panel-gap)]">
       <section
         className={cn(
           "w-full shrink-0 overflow-hidden border-r md:w-[clamp(300px,32vw,340px)] lg:w-[360px]",
