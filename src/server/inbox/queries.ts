@@ -279,6 +279,8 @@ function leadActualDe(access: Access) {
       stageId: schema.lead.stageId,
       stageName: schema.pipelineStage.name,
       stageColor: schema.pipelineStage.color,
+      // 0089: «Oportunidad abierta» = marcada y con la etapa aún abierta.
+      opportunityTitle: sql<string | null>`case when ${schema.lead.opportunityOpenedAt} is not null and ${schema.pipelineStage.kind} = 'open' then ${schema.lead.opportunityTitle} end`.as("opportunity_title"),
     })
     .from(schema.lead)
     .leftJoin(
@@ -404,6 +406,7 @@ async function queryConversations(
       stageColor: leadActual.stageColor,
       leadId: leadActual.leadId,
       stageId: leadActual.stageId,
+      opportunityTitle: leadActual.opportunityTitle,
       tags: tagsSql,
       agentOn: agentOnSql,
       anuncio: anuncioDeLista,
@@ -465,6 +468,7 @@ async function queryConversations(
       {
         leadId: r.leadId,
         stageId: r.stageId,
+        opportunityTitle: r.opportunityTitle,
         stageColor: r.stageColor,
         tags: r.tags ?? [],
         aiAvailable: !!r.agentOn || externalSeen,
@@ -684,6 +688,7 @@ export function serializeConversation(
   extra: {
     leadId?: string | null;
     stageId?: string | null;
+    opportunityTitle?: string | null;
     stageColor?: string | null;
     tags?: ConversationDto["tags"];
     aiAvailable?: boolean;
@@ -703,6 +708,7 @@ export function serializeConversation(
     waNumberId: c.channel === "whatsapp" ? c.waPhoneNumberId : null,
     leadId: extra.leadId ?? null,
     stageId: extra.stageId ?? null,
+    opportunityTitle: extra.opportunityTitle ?? null,
     tags: extra.tags ?? [],
     archivedAt: c.archivedAt?.toISOString() ?? null,
     aiAvailable: !contact.waGroupJid && (extra.aiAvailable ?? false),

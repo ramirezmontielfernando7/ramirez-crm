@@ -29,6 +29,7 @@ function fila(id: string, minutos: number, over: Partial<ConversationDto> = {}):
     waNumberId: null,
     leadId: null,
     stageId: null,
+    opportunityTitle: null,
     tags: [],
     archivedAt: null,
     aiAvailable: false,

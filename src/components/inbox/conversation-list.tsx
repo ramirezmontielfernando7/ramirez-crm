@@ -1,5 +1,6 @@
 "use client";
 
+import { OpportunityBadge } from "@/components/inbox/opportunity-badge";
 import {
   memo,
   useEffect,
@@ -1219,6 +1220,7 @@ const ConversationRow = memo(function ConversationRow({
               onRefetch={onRefetch}
               onError={onError}
             />
+            {c.opportunityTitle && <OpportunityBadge title={c.opportunityTitle} />}
             <TagsCapsule
               conversation={c}
               catalog={tagCatalog}
