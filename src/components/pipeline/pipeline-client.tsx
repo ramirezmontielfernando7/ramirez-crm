@@ -40,6 +40,8 @@ export type BoardLead = {
   lastActivityAt: string | null;
   contact: { id: string; name: string; phone: string | null };
   conversationId: string | null;
+  /** 0088: el chat de origen es de un «Mi número» (se abre en esa pestaña). */
+  conversationViaNumber?: boolean;
   /** Etiquetas del contacto (ronda 3: se ven en la tarjeta). */
   tags?: Pick<TagDto, "id" | "name" | "color">[];
   amountCents: number | null;

@@ -18,7 +18,8 @@ const log = logger("assignment");
 export async function onLeadActivity(
   organizationId: string,
   contactId: string,
-  at: Date
+  at: Date,
+  conversationId?: string | null
 ): Promise<void> {
   const db = getDb();
 
@@ -36,7 +37,7 @@ export async function onLeadActivity(
     return;
   }
 
-  await createLeadForContact({ organizationId, contactId, at });
+  await createLeadForContact({ organizationId, contactId, at, conversationId });
 }
 
 /**
@@ -55,6 +56,8 @@ export async function createLeadForContact(input: {
   contactId: string;
   stageId?: string;
   at?: Date;
+  /** 0088: el chat donde nace la ficha (solo al crearla; jamás se reescribe). */
+  conversationId?: string | null;
   /** Quién dio de alta: el webhook es `sistema`, la captura manual `dueno`. */
   source?: StageChangeSource;
   actorUserId?: string | null;
@@ -93,6 +96,7 @@ export async function createLeadForContact(input: {
       organizationId: input.organizationId,
       contactId: input.contactId,
       stageId,
+      conversationId: input.conversationId ?? null,
       position: (maxPos[0]?.max ?? -1) + 1,
       lastActivityAt: input.at ?? null,
     })

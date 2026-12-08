@@ -610,6 +610,13 @@
       "when": 1795910400000,
       "tag": "0087_formularios_web",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1796083200000,
+      "tag": "0088_lead_chat_de_origen",
+      "breakpoints": true
     }
   ]
 }

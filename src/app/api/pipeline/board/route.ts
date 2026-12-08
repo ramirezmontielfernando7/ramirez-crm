@@ -1,4 +1,5 @@
 import { and, asc, eq, lte, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { withAuth } from "@/lib/api";
 import { getDb, schema } from "@/lib/db";
 import { companyChat, scoped, scopedContacts } from "@/lib/db/tenant";
@@ -54,11 +55,15 @@ export const GET = withAuth(async (session, req: Request) => {
     .where(scoped(schema.pipelineStage.organizationId, session.organizationId))
     .orderBy(asc(schema.pipelineStage.position));
 
+  // 0088: el chat donde nació la ficha (si lo hay y no es de prueba).
+  const origin = alias(schema.conversation, "origin_conv");
   const leads = await db
     .select({
       lead: schema.lead,
       contact: schema.contact,
       conversationId: schema.conversation.id,
+      originId: origin.id,
+      originViaNumber: sql<boolean>`${origin.directNumberId} is not null`,
       assigneeName: sql<string | null>`(
         select u."name" from "user" u where u."id" = ${schema.contact.assignedUserId}
       )`,
@@ -72,6 +77,10 @@ export const GET = withAuth(async (session, req: Request) => {
         eq(schema.conversation.contactId, schema.contact.id),
         companyChat()
       )
+    )
+    .leftJoin(
+      origin,
+      and(eq(origin.id, schema.lead.conversationId), eq(origin.isTest, false))
     )
     // 020: el asesor ve SOLO sus tarjetas; las etapas son de todos.
     .where(and(scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId), sql`${ranked.rn} > ${offset}`, lte(ranked.rn, offset + take)))
@@ -123,7 +132,9 @@ export const GET = withAuth(async (session, req: Request) => {
         name: r.contact.name,
         phone: r.contact.phone,
       },
-      conversationId: r.conversationId,
+      // El chat de origen manda; sin él (fichas anteriores) se usa el chat de la empresa.
+      conversationId: r.originId ?? r.conversationId,
+      conversationViaNumber: r.originId ? Boolean(r.originViaNumber) : false,
       tags: (tagsByContact.get(r.contact.id) ?? []).map((t) => ({
         id: t.id,
         name: t.name,
