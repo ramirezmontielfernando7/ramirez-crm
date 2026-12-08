@@ -26,6 +26,7 @@ import { MessageBubble } from "./message-bubble";
 import { NumberNewChatCard } from "./my-number-new-chat";
 import { refreshNumberUnread } from "./number-unread-store";
 import { AccessRequestDialog, OverlapPills, PendingRequestsBanner, SharedChatsSection, useAccessOverview } from "./my-number-access";
+import { useReportDetailsOpen } from "@/components/nav-mode";
 import { CompanyNumbersSection, findCompanyChat, RequestableSection, useTeamNumbers } from "./my-number-team";
 
 type MyChat = {
@@ -299,12 +300,13 @@ export function MyNumberInbox({ own = true, team = false }: { own?: boolean; tea
   const sinRegistrar = own && !!list && looksLikePhone(query) && shown.length === 0;
 
   const selected = sharedId || companyId ? null : (list?.chats.find((c) => c.id === selectedId) ?? null);
+  useReportDetailsOpen(panelOpen && !!selected);
   const companyChat = findCompanyChat(teamData, companyId);
   const sharedChat = sharedId ? (overview?.sharedWithMe.find((c) => c.conversationId === sharedId) ?? null) : null;
   const request = reviewing ? (overview?.incoming[0] ?? null) : null;
 
   return (
-    <div data-split-panels className="flex h-full lg:gap-3">
+    <div data-split-panels className="flex h-full lg:gap-[var(--panel-gap)]">
       <section
         className={cn(
           "w-full shrink-0 overflow-hidden border-r md:w-[clamp(340px,36vw,400px)] lg:w-[420px]",
@@ -543,7 +545,7 @@ export function MyNumberInbox({ own = true, team = false }: { own?: boolean; tea
           "shrink-0 overflow-hidden border-l xl:overflow-visible xl:border-0",
           "xl:transition-[width,margin-left] xl:duration-nav xl:ease-panel",
           "max-xl:fixed max-xl:inset-y-0 max-xl:right-0 max-xl:z-40 max-xl:w-auto max-xl:bg-popover max-xl:transition-transform max-xl:duration-nav max-xl:ease-panel",
-          panelOpen && selected ? "w-[320px] max-xl:translate-x-0 max-xl:shadow-pop" : "w-0 border-l-0 max-xl:translate-x-full xl:-ml-3",
+          panelOpen && selected ? "w-[320px] max-xl:translate-x-0 max-xl:shadow-pop" : "w-0 border-l-0 max-xl:translate-x-full xl:-ml-[var(--panel-gap)]",
         )}
       >
         {selected && (

@@ -158,7 +158,7 @@ export function AppNav({
   // Oculta se va deslizando desde su forma angosta (íconos): así al ocultar
   // solo se mueve, y al volver crece mientras entra.
   const narrow = desktop && (mini || hidden);
-  const toggleLabel = mini ? "Ocultar el menú" : "Colapsar el menú";
+  const toggleLabel = mini ? "Expandir el menú" : "Colapsar el menú";
 
   const signOutAndLeave = useCallback(async () => {
     await signOut();

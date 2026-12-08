@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect } from "react";
 import { m } from "framer-motion";
 import { NAV } from "@/components/motion";
 import { BrandTile, type BrandingMark } from "@/components/brand-mark";
@@ -13,7 +13,14 @@ import type { NavMode } from "@/lib/preferences";
  * con el menú oculto, el logo para volver vive en el encabezado de cada
  * pantalla, en la fila de su título (no flotando en una esquina).
  */
-type NavModeContext = { mode: NavMode; cycle: () => void; setMode: (mode: NavMode) => void; branding: BrandingMark };
+type NavModeContext = {
+  mode: NavMode;
+  cycle: () => void;
+  setMode: (mode: NavMode) => void;
+  branding: BrandingMark;
+  /** El panel de detalles de la derecha avisa si está abierto (el menú se semicolapsa si hace falta). */
+  setDetailsOpen: (open: boolean) => void;
+};
 
 const Ctx = createContext<NavModeContext | null>(null);
 
@@ -30,6 +37,17 @@ export function NavModeProvider({
 /** El estado del menú lateral y cómo cambiarlo (Ajustes → Apariencia). `null` fuera del armazón. */
 export function useNavMode(): NavModeContext | null {
   return useContext(Ctx);
+}
+
+/** Una pantalla con panel derecho avisa al armazón mientras está abierto. */
+export function useReportDetailsOpen(open: boolean) {
+  const nav = useContext(Ctx);
+  const set = nav?.setDetailsOpen;
+  useEffect(() => {
+    if (!set) return;
+    set(open);
+    return () => set(false);
+  }, [open, set]);
 }
 
 /**

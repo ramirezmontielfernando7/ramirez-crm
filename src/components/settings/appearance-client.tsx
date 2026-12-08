@@ -133,7 +133,6 @@ function Segmented<T extends string>({
 const NAV_OPTIONS = [
   ["expanded", "Abierto"],
   ["collapsed", "Colapsado"],
-  ["hidden", "Se oculta"],
 ] as const satisfies readonly (readonly [NavMode, string])[];
 
 const THEME_OPTIONS = [
