@@ -440,6 +440,7 @@ async function ingestManualEcho(
     organizationId,
     contactId: contact.id,
     at: waTimestamp,
+    conversationId: conversation.id,
     source: "sistema",
   });
 
@@ -626,7 +627,7 @@ async function ingestInboundMessageInOrg(input: {
     ? await attachMediaAsset(organizationId, message.id, input.media)
     : null;
 
-  await onLeadActivity(organizationId, contact.id, waTimestamp);
+  await onLeadActivity(organizationId, contact.id, waTimestamp, conversation.id);
 
   // Conexión directa (PR 5): el contacto escribió, el chat vuelve a Oficial.
   await autoReturnOnInbound(organizationId, conversation);

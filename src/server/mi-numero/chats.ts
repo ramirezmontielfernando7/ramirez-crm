@@ -260,7 +260,7 @@ async function applyClientMark(
     });
     if (!r.ok) log.warn("no se pudo asignar el cliente marcado", { org: organizationId, reason: r.reason });
   }
-  await createLeadForContact({ organizationId, contactId: contact.id, at: now, source: "dueno", actorUserId: userId });
+  await createLeadForContact({ organizationId, contactId: contact.id, at: now, conversationId: conversation.id, source: "dueno", actorUserId: userId });
   // PR 8: si «La IA contesta mis chats» está encendido, desde ahora contesta aquí.
   await syncNumberAi(organizationId, number.id);
   publish(organizationId, { type: "number.conversation", data: { conversationId: conversation.id }, audience: await numberAudience(organizationId, number) });

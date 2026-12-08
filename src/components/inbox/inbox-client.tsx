@@ -534,14 +534,19 @@ export function InboxClient({
   // Enlace directo desde Contactos/Pipeline: /inbox?contact=<id>
   const searchParams = useSearchParams();
   const contactParam = searchParams.get("contact");
+  // 0088: el chat EXACTO (el de origen de una venta); manda sobre `contact`.
+  const conversationParam = searchParams.get("conversation");
   const contactOpened = useRef<string | null>(null);
   useEffect(() => {
     // Auditoría UX 2026-11 (C): la búsqueda (Ctrl/⌘ K) abre otro chat aunque
     // ya haya uno abierto; solo se ignora el enlace que ya se atendió.
-    if (!contactParam || !conversations) return;
-    if (contactOpened.current === contactParam) return;
-    contactOpened.current = contactParam;
-    const match = conversations.find((c) => c.contact.id === contactParam);
+    if (!(conversationParam ?? contactParam) || !conversations) return;
+    const linkKey = `${conversationParam ?? ""}|${contactParam ?? ""}`;
+    if (contactOpened.current === linkKey) return;
+    contactOpened.current = linkKey;
+    const match = conversationParam
+      ? conversations.find((c) => c.id === conversationParam)
+      : conversations.find((c) => c.contact.id === contactParam);
     if (match) {
       select(match.id, match);
       return;
@@ -551,7 +556,9 @@ export function InboxClient({
     let cancelled = false;
     void (async () => {
       for (const view of ["main", "campaigns", "groups"] as const) {
-        const q = new URLSearchParams({ contactIds: contactParam });
+        const q = new URLSearchParams(
+          conversationParam ? { ids: conversationParam } : { contactIds: contactParam! }
+        );
         if (view !== "main") q.set("view", view);
         const res = await fetch(`/api/conversations?${q}`).catch(() => null);
         if (!res?.ok) return;
@@ -567,7 +574,7 @@ export function InboxClient({
     return () => {
       cancelled = true;
     };
-  }, [contactParam, conversations, select]);
+  }, [contactParam, conversationParam, conversations, select]);
 
   useEvents({
     onMessageNew: ({ conversationId, message }) => {

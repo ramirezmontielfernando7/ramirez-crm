@@ -490,6 +490,13 @@ export const lead = pgTable(
      * sabe, y el tablero lo dice con palabras en vez de sumar un cero.
      */
     amountCents: integer("amount_cents"),
+    /**
+     * 0088 — El chat donde nació esta ficha (NULL = ficha anterior, o nació sin
+     * chat: alta manual, importación, formulario). Es el chat al que vuelve
+     * «Abrir conversación»; si falta, se usa el chat de la empresa del contacto.
+     * Nunca se rellena por coincidencia con fichas viejas.
+     */
+    conversationId: text("conversation_id"),
     /** Moneda del monto; la del negocio al capturarlo (Ajustes → Marca). */
     currency: text("currency"),
     /**
@@ -513,6 +520,12 @@ export const lead = pgTable(
       columns: [t.organizationId, t.contactId],
       foreignColumns: [contact.organizationId, contact.id],
     }).onDelete("cascade"),
+    // 0088: el chat de origen es de la MISMA organización; si se borra, queda NULL
+    foreignKey({
+      name: "lead_org_conversation_fk",
+      columns: [t.organizationId, t.conversationId],
+      foreignColumns: [conversation.organizationId, conversation.id],
+    }).onDelete("set null"),
     // Fase 1 (H6): la etapa es de la MISMA organización
     foreignKey({
       name: "lead_org_stage_fk",
