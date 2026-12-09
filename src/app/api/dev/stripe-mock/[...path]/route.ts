@@ -13,9 +13,9 @@ export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ path: string[] }> };
 
 type Session = { id: string; form: Record<string, string>; url: string; version: string | null };
-const g = globalThis as unknown as { __stripeMock?: { n: number; secret: string | null; endpoints: string[]; sessions: Session[]; failSessions: boolean; noExtraMethods: boolean } };
+const g = globalThis as unknown as { __stripeMock?: { n: number; secret: string | null; endpoints: string[]; sessions: Session[]; failSessions: boolean; noExtraMethods: boolean; status: Record<string, "complete_paid" | "complete_unpaid" | "expired"> } };
 function state() {
-  if (!g.__stripeMock) g.__stripeMock = { n: 0, secret: null, endpoints: [], sessions: [], failSessions: false, noExtraMethods: false };
+  if (!g.__stripeMock) g.__stripeMock = { n: 0, secret: null, endpoints: [], sessions: [], failSessions: false, noExtraMethods: false, status: {} };
   return g.__stripeMock;
 }
 
@@ -57,6 +57,12 @@ async function handle(req: Request, ctx: Ctx): Promise<Response> {
     s.failSessions = true;
     return Response.json({ ok: true });
   }
+  // El arnés decide cómo «va» una sesión: pagada, con la ficha emitida (sin pagar) o vencida.
+  if (route.startsWith("_session/") && method === "POST") {
+    const [, id, how] = route.split("/");
+    if (id && (how === "complete_paid" || how === "complete_unpaid" || how === "expired")) s.status[id] = how;
+    return Response.json({ ok: true });
+  }
   if (route.startsWith("checkout/") && method === "GET") {
     return new Response("<!doctype html><title>Stripe de prueba</title><h1>Página de pago de Stripe (de mentira)</h1>", {
       headers: { "content-type": "text/html; charset=utf-8" },
@@ -96,6 +102,20 @@ async function handle(req: Request, ctx: Ctx): Promise<Response> {
     const url = `${base}/api/dev/stripe-mock/checkout/${id}`;
     s.sessions.push({ id, form, url, version: req.headers.get("stripe-version") });
     return Response.json({ id, url, expires_at: Math.floor(Date.now() / 1000) + 86_400 });
+  }
+  if (route.startsWith("v1/checkout/sessions/") && method === "GET") {
+    const id = route.split("/")[3] ?? "";
+    const how = s.status[id];
+    const known = s.sessions.find((x) => x.id === id);
+    if (!known) return Response.json({ error: { type: "invalid_request_error", code: "resource_missing", message: "No such session" } }, { status: 404 });
+    return Response.json({
+      id,
+      mode: known.form.mode ?? "payment",
+      status: how === "expired" ? "expired" : how ? "complete" : "open",
+      payment_status: how === "complete_paid" ? "paid" : "unpaid",
+      payment_intent: how === "complete_unpaid" ? "pi_mock_oxxo_sync" : how === "complete_paid" ? "pi_mock_card_sync" : null,
+      customer_details: how ? { email: "volvio@example.com" } : null,
+    });
   }
   if (route.startsWith("v1/payment_intents/") && method === "GET") {
     const id = route.split("/")[2] ?? "";

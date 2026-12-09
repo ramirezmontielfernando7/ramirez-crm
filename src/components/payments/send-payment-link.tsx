@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { CreditCard, Loader2 } from "lucide-react";
+import { CheckCircle2, Clock, CreditCard, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fetchJson, jsonInit } from "@/lib/fetch-json";
-import { parseMoneyToCents } from "@/lib/money";
-import type { PaymentKind } from "@/lib/payments";
+import { formatMoneyCents, parseMoneyToCents } from "@/lib/money";
+import type { PaymentChatLinkDto, PaymentKind } from "@/lib/payments";
 import { PaymentFields } from "@/components/payments/payments-client";
 import { useViewer } from "@/components/viewer-context";
 
@@ -46,7 +46,37 @@ export function SendPaymentLink({
     };
   }, [open, conversationId]);
 
-  if (!viewer.hasModule("pagos")) return null;
+  const hasPagos = viewer.hasModule("pagos");
+  const [links, setLinks] = useState<PaymentChatLinkDto[]>([]);
+  const [syncing, setSyncing] = useState(false);
+  const loadLinks = useCallback(
+    async (sync: boolean) => {
+      if (sync) setSyncing(true);
+      const r = await fetchJson<{ links?: PaymentChatLinkDto[] }>(`/api/conversations/${conversationId}/payment-link${sync ? "?sync=1" : ""}`);
+      if (r.ok && r.data.links) setLinks(r.data.links);
+      if (sync) setSyncing(false);
+    },
+    [conversationId]
+  );
+  const hasPending = links.some((l) => l.status === "pending" || l.status === "awaiting");
+  useEffect(() => {
+    if (!hasPagos) return;
+    setLinks([]);
+    void loadLinks(true);
+  }, [hasPagos, loadLinks]);
+  // En vivo: mientras haya un link sin pagar se relee de la base cada 6 s, y de Stripe cada 30 s.
+  useEffect(() => {
+    if (!hasPagos || !hasPending) return;
+    let n = 0;
+    const t = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      n += 1;
+      void loadLinks(n % 5 === 0);
+    }, 6000);
+    return () => clearInterval(t);
+  }, [hasPagos, hasPending, loadLinks]);
+
+  if (!hasPagos) return null;
 
   async function send() {
     if (cents === null) return;
@@ -63,6 +93,7 @@ export function SendPaymentLink({
     setConcept("");
     setAmount("");
     setKind("one_time");
+    void loadLinks(false);
     onSent();
   }
 
@@ -72,6 +103,40 @@ export function SendPaymentLink({
       <Button variant="outline" size="sm" className="w-full" onClick={() => setOpen(true)} data-testid="panel-enviar-pago">
         <CreditCard className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden /> Enviar link de pago
       </Button>
+      {links.length > 0 && (
+        <div className="mt-2 space-y-1.5" data-testid="panel-cobro-links">
+          {links.map((l) => (
+            <div key={l.id} className="flex items-center justify-between gap-2 rounded-md border bg-subtle px-2 py-1.5 text-xs" data-testid="panel-cobro-link" data-status={l.status}>
+              <span className="min-w-0">
+                <span className="block truncate font-medium text-text-1">{l.concept}</span>
+                <span className="text-text-3">
+                  {formatMoneyCents(l.amountCents, "MXN")}
+                  {l.kind === "monthly" ? " al mes" : ""}
+                </span>
+              </span>
+              <span
+                className={
+                  l.status === "paid"
+                    ? "inline-flex shrink-0 items-center gap-1 font-semibold text-success-text"
+                    : "inline-flex shrink-0 items-center gap-1 text-text-3"
+                }
+              >
+                {l.status === "paid" ? <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden /> : <Clock className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />}
+                {l.status === "paid" ? (l.kind === "monthly" ? "Suscrito" : "Pagado") : l.status === "awaiting" ? "Esperando pago" : l.status === "inactive" ? "Desactivado" : l.opened ? "Abierto, sin pagar" : "Pendiente"}
+              </span>
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={() => void loadLinks(true)}
+            disabled={syncing}
+            className="inline-flex items-center gap-1 text-xs text-text-3 hover:text-foreground"
+            data-testid="panel-cobro-actualizar"
+          >
+            <RefreshCw className={syncing ? "h-3 w-3 animate-spin" : "h-3 w-3"} aria-hidden /> Actualizar
+          </button>
+        </div>
+      )}
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4" role="dialog" aria-modal="true" aria-label="Enviar link de pago">
           <div className="w-full max-w-sm rounded-lg border bg-popover p-4 shadow-pop">

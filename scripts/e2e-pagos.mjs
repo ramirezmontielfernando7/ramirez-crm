@@ -255,6 +255,55 @@ async function main() {
   ok("el cobro quedó «abierto» y el link cuenta 1 apertura", co?.status === "open" && co.stripe_session_id === ses?.id && (await sql`select opens from payment_link where id = ${link?.id}`)[0].opens === 1, JSON.stringify(co));
   await pub.p.close();
 
+  console.log("\n== 4b · Confirmar sin esperar el aviso (webhook) ==");
+  const lc = await O.call("POST", "/api/payments/links", { concept: `Volver de Stripe ${RUN}`, amountCents: 80000 });
+  const tokC = lc.json?.link?.token;
+  await A.call("POST", `/api/pay/${tokC}`);
+  const sesC = (await mock("_state")).sessions.at(-1);
+  const clienteC = await persona({ width: 390, height: 780 });
+  const antes = await clienteC.pagina(`/pagar/${tokC}?ok=1&sid=${sesC.id}`);
+  ok("al volver SIN que Stripe haya cobrado aún, no dice «confirmado»", (await antes.p.getByTestId("pay-confirmed").count()) === 0 && (await antes.p.getByTestId("pay-returned").count()) === 1);
+  await antes.p.close();
+  await mock(`_session/${sesC.id}/complete_paid`, "POST");
+  const vuelta = await clienteC.pagina(`/pagar/${tokC}?ok=1&sid=${sesC.id}`);
+  ok("al volver de pagar la página dice «Pago confirmado» (sin webhook)", (await vuelta.p.getByTestId("pay-confirmed").innerText()).includes("Pago confirmado"));
+  ok("…y en la base el cobro quedó pagado", (await sql`select status from payment_checkout where stripe_session_id = ${sesC.id}`)[0].status === "paid");
+  await shot(vuelta.p, "pagos-4b-confirmado");
+  await vuelta.p.close();
+  const ajena = await clienteC.pagina(`/pagar/${tokC}?ok=1&sid=cs_test_otra_sesion_123`);
+  ok("una sesión que no es de este link no confirma nada", (await ajena.p.getByTestId("pay-confirmed").count()) === 0);
+  await ajena.p.close();
+
+  // «Actualizar» de Pagos y del chat: consultan a Stripe en el momento.
+  const lr = await S.call("POST", `/api/conversations/${chat?.conv}/payment-link`, { concept: `Pendiente del chat ${RUN}`, amountCents: 60000 });
+  const tokR = lr.json?.url?.split("/pagar/")[1];
+  await A.call("POST", `/api/pay/${tokR}`);
+  const sesR = (await mock("_state")).sessions.at(-1);
+  const lista0 = await S.call("GET", `/api/conversations/${chat?.conv}/payment-link`);
+  ok("el chat lista el link enviado como pendiente", lista0.json?.links?.find((l) => l.concept === `Pendiente del chat ${RUN}`)?.status === "pending", JSON.stringify(lista0.json?.links));
+  await mock(`_session/${sesR.id}/complete_paid`, "POST");
+  ok("sin consultar a Stripe sigue pendiente (la base no cambió)", (await S.call("GET", `/api/conversations/${chat?.conv}/payment-link`)).json?.links?.find((l) => l.concept === `Pendiente del chat ${RUN}`)?.status === "pending");
+  const lista1 = await S.call("GET", `/api/conversations/${chat?.conv}/payment-link?sync=1`);
+  ok("con «actualizar» el chat consulta a Stripe y lo ve pagado", lista1.json?.links?.find((l) => l.concept === `Pendiente del chat ${RUN}`)?.status === "paid", JSON.stringify(lista1.json?.links));
+  const lp = await O.call("POST", "/api/payments/links", { concept: `Actualizar Pagos ${RUN}`, amountCents: 70000 });
+  await A.call("POST", `/api/pay/${lp.json?.link?.token}`);
+  const sesP = (await mock("_state")).sessions.at(-1);
+  await mock(`_session/${sesP.id}/complete_paid`, "POST");
+  const ref = await O.call("POST", "/api/payments/refresh", {});
+  ok("el botón «Actualizar» de Pagos trae el pago ya hecho", ref.status === 200 && ref.json?.checkouts?.find((c) => c.concept === `Actualizar Pagos ${RUN}`)?.status === "paid", String(ref.status));
+  ok("la Asesora no puede usar «Actualizar» de Pagos (403)", (await S.call("POST", "/api/payments/refresh", {})).status === 403);
+  const panel = await S.pagina(`/inbox?contact=${chat?.contact}`);
+  await abrirDetalles(panel.p);
+  await panel.p.getByTestId("panel-cobro-links").waitFor({ timeout: 90000 });
+  ok("el panel Cobro del chat muestra los links con su estado", (await panel.p.getByTestId("panel-cobro-links").innerText()).includes("Pagado"));
+  await shot(panel.p, "pagos-4c-panel-cobro");
+  await panel.p.close();
+  const pagosAct = await O.pagina("/pagos");
+  await pagosAct.p.getByTestId("pagos-actualizar").click();
+  ok("«Actualizar» en Pagos marca la hora", await hasta(async () => (await pagosAct.p.getByTestId("pagos-actualizado").count()) > 0, 30000));
+  await shot(pagosAct.p, "pagos-4d-actualizar");
+  await pagosAct.p.close();
+
   console.log("\n== 5 · Avisos de Stripe ==");
   const hook = (event, secret = WH, t) => {
     const body = JSON.stringify(event);

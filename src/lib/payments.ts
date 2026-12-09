@@ -186,3 +186,16 @@ export type PaymentsOverviewDto = {
   checkouts: PaymentCheckoutDto[];
   subscriptions: PaymentSubscriptionDto[];
 };
+
+/** Un link mandado en un chat, con su estado en vivo (panel Detalles → Cobro). */
+export type PaymentChatLinkDto = {
+  id: string;
+  concept: string;
+  amountCents: number;
+  kind: PaymentKind;
+  /** paid = pagado/suscrito · awaiting = ficha emitida, falta pagar · pending = aún sin pagar · inactive = desactivado */
+  status: "paid" | "awaiting" | "pending" | "inactive";
+  opened: boolean;
+  paidAt: string | null;
+  createdAt: string;
+};

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Copy, CreditCard, Link2, Loader2, Plus, Unplug } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Copy, CreditCard, Link2, Loader2, Plus, RefreshCw, Unplug } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -51,7 +51,26 @@ export function PaymentsClient({ canManage }: { canManage: boolean }) {
   }, []);
   useEffect(() => {
     void load();
+    // «Tiempo real»: se relee la lista (de la base) cada 10 s mientras la pestaña está a la vista.
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, 10_000);
+    return () => clearInterval(t);
   }, [load]);
+
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshedAt, setRefreshedAt] = useState<Date | null>(null);
+  // «Actualizar»: pregunta a Stripe cómo van los cobros pendientes, sin esperar su aviso.
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    const r = await fetchJson<PaymentsOverviewDto>("/api/payments/refresh", jsonInit("POST", {}));
+    if (r.ok) {
+      setData(r.data);
+      setError(null);
+      setRefreshedAt(new Date());
+    } else setError(r.error);
+    setRefreshing(false);
+  }, []);
 
   const pending = useMemo(() => data?.checkouts.filter((c) => isPendingStatus(c.status)) ?? [], [data]);
   const paid = useMemo(() => data?.checkouts.filter((c) => c.status === "paid") ?? [], [data]);
@@ -70,9 +89,19 @@ export function PaymentsClient({ canManage }: { canManage: boolean }) {
       variant="fluid"
       actions={
         connected ? (
-          <Button size="sm" onClick={() => setCreating(true)} data-testid="pagos-nuevo">
-            <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden /> Nuevo link
-          </Button>
+          <div className="flex items-center gap-2">
+            {refreshedAt && (
+              <span className="hidden text-xs text-text-3 sm:inline" data-testid="pagos-actualizado">
+                Actualizado {refreshedAt.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+              </span>
+            )}
+            <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={refreshing} data-testid="pagos-actualizar" title="Consultar a Stripe ahora">
+              <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} strokeWidth={1.8} aria-hidden /> Actualizar
+            </Button>
+            <Button size="sm" onClick={() => setCreating(true)} data-testid="pagos-nuevo">
+              <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden /> Nuevo link
+            </Button>
+          </div>
         ) : null
       }
     >
