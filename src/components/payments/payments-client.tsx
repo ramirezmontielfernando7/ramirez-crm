@@ -85,10 +85,28 @@ export function PaymentsClient({ canManage }: { canManage: boolean }) {
 
   return (
     <PageShell
-      pillar="pagos"
+      pillar="pipeline"
       variant="fluid"
-      tabsLabel="Secciones de Pagos"
-      tabsSlot={
+      actions={
+        connected ? (
+          <div className="flex items-center gap-2">
+            {refreshedAt && (
+              <span className="hidden text-xs text-text-3 sm:inline" data-testid="pagos-actualizado">
+                Actualizado {refreshedAt.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+              </span>
+            )}
+            <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={refreshing} data-testid="pagos-actualizar" title="Consultar a Stripe ahora">
+              <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} strokeWidth={1.8} aria-hidden /> Actualizar
+            </Button>
+            <Button size="sm" onClick={() => setCreating(true)} data-testid="pagos-nuevo">
+              <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden /> Nuevo link
+            </Button>
+          </div>
+        ) : null
+      }
+    >
+      {/* Pestañas de estado (Links, Pendientes…): dentro del contenido; el encabezado muestra Embudo · Pagos. */}
+      <div className="px-4 pt-3 sm:px-6">
         <div role="tablist" aria-label="Secciones de Pagos" className="flex items-center gap-0.5 overflow-x-auto">
           {TABS.map((t) => (
             <button
@@ -108,25 +126,7 @@ export function PaymentsClient({ canManage }: { canManage: boolean }) {
             </button>
           ))}
         </div>
-      }
-      actions={
-        connected ? (
-          <div className="flex items-center gap-2">
-            {refreshedAt && (
-              <span className="hidden text-xs text-text-3 sm:inline" data-testid="pagos-actualizado">
-                Actualizado {refreshedAt.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-              </span>
-            )}
-            <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={refreshing} data-testid="pagos-actualizar" title="Consultar a Stripe ahora">
-              <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} strokeWidth={1.8} aria-hidden /> Actualizar
-            </Button>
-            <Button size="sm" onClick={() => setCreating(true)} data-testid="pagos-nuevo">
-              <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden /> Nuevo link
-            </Button>
-          </div>
-        ) : null
-      }
-    >
+      </div>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-6">
         {error && (
           <p role="alert" className="rounded-md border border-danger-soft bg-danger-tint p-3 text-sm text-danger-text">

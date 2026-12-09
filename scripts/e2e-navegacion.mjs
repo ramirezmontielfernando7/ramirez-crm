@@ -221,10 +221,10 @@ async function main() {
   }
   await ed.p.keyboard.press("Space");
   ok("con el teclado, Ventas sube al primer lugar", await hasta(async () => (await orden())[0] === "pipeline"), (await orden()).join());
-  // Botones ↑ ↓: Campañas sube uno.
+  // Botones ↑ ↓: Marketing sube uno.
   const antesPipe = (await orden()).indexOf("campaigns");
-  await ed.p.getByRole("button", { name: "Subir Campañas" }).click();
-  ok("con el botón ↑, Campañas sube un lugar", (await orden()).indexOf("campaigns") === antesPipe - 1, (await orden()).join());
+  await ed.p.getByRole("button", { name: "Subir Marketing" }).click();
+  ok("con el botón ↑, Marketing sube un lugar", (await orden()).indexOf("campaigns") === antesPipe - 1, (await orden()).join());
   await ed.p.getByRole("switch", { name: "Bandeja visible" }).click();
   const preview = ed.p.getByRole("region", { name: /Vista previa/ });
   const previa = async () => await preview.locator("[data-preview-key]").evaluateAll((es) => es.map((e) => e.getAttribute("data-preview-key")));
@@ -301,7 +301,7 @@ async function main() {
   ok("sin permiso sigue en 403 (Resultados)", (await S.call("GET", "/api/analytics/sales?from=2026-01-01&to=2026-01-31")).status === 403);
   const coordMenu = await C.pagina("/inbox");
   const mc = await menu(coordMenu.p);
-  ok("la Coordinadora no cambia (Bandeja, Ventas, Contactos, Agenda, Biblioteca, Campañas, Resultados)", mc.join() === "Bandeja,Ventas,Contactos,Agenda,Biblioteca,Campañas,Resultados", mc.join());
+  ok("la Coordinadora no cambia (Bandeja, Ventas, Contactos, Agenda, Biblioteca, Marketing, Resultados)", mc.join() === "Bandeja,Ventas,Contactos,Agenda,Biblioteca,Marketing,Resultados", mc.join());
   await coordMenu.p.close();
 
   console.log("\n== 5 · Módulo apagado por la plataforma ==");
@@ -316,8 +316,8 @@ async function main() {
   await A.call("POST", `/api/platform/organizations/${N.orgId}/modules`, { teamChat: false });
   await sleep(CACHE_MS);
   const sinChat = await S.pagina("/inbox");
-  await sinChat.p.getByRole("heading", { name: "Clientes" }).waitFor({ timeout: 30000 });
-  ok("sin `team_chat`: solo «Clientes», sin pestañas", (await sinChat.p.getByTestId("inbox-tabs").count()) === 0);
+  await sinChat.p.getByRole("heading", { name: "Chats" }).waitFor({ timeout: 30000 });
+  ok("sin `team_chat`: solo «Chats», sin pestañas", (await sinChat.p.getByTestId("inbox-tabs").count()) === 0);
   await sinChat.p.close();
   await A.call("POST", `/api/platform/organizations/${N.orgId}/modules`, { teamChat: true });
   await sleep(CACHE_MS);
@@ -359,7 +359,7 @@ async function main() {
   console.log("\n== 8 · Plantillas: en Campañas si está encendido; si no, en Ajustes ==");
   const tpl = await O.pagina("/settings/templates");
   ok("con Campañas, /settings/templates redirige a /campaigns/templates", new URL(tpl.p.url()).pathname === "/campaigns/templates", tpl.p.url());
-  const tabs = tpl.p.getByRole("navigation", { name: "Secciones de Campañas" });
+  const tabs = tpl.p.getByRole("navigation", { name: "Secciones de Marketing" });
   ok("la pestaña «Plantillas» está junto a Campañas, Audiencias y Métricas", (await tabs.getByRole("link", { name: "Plantillas", exact: true }).count()) === 1);
   ok("con el flujo de plantillas (lista)", await hasta(async () => (await tpl.p.getByTestId("template-list").count()) > 0));
   await tpl.p.goto(`${BASE}/settings/team`);

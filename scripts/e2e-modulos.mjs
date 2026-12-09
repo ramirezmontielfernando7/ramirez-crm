@@ -245,13 +245,13 @@ async function main() {
   };
   const navB = await B.pagina("/pipeline");
   const menuB = await menuDe(navB.p);
-  ok("el menú de B solo tiene Bandeja, Ventas y Contactos (sin Agenda, Biblioteca, Campañas, Agentes IA ni Resultados)", menuB.join() === "Bandeja,Ventas,Contactos", menuB.join());
+  ok("el menú de B solo tiene Bandeja, Ventas, Contactos y Automatización (sin Agenda, Biblioteca, Marketing, Agentes IA ni Resultados)", menuB.join() === "Bandeja,Ventas,Contactos,Automatización", menuB.join());
   await navB.p.close();
   const navA = await A.pagina("/pipeline");
   const menuA = await menuDe(navA.p);
   ok(
-    "el menú de A sí (Agenda, Biblioteca, Campañas, Resultados y Agentes IA)",
-    ["Bandeja", "Ventas", "Contactos", "Agenda", "Biblioteca", "Campañas", "Resultados", "Agentes IA"].every((n) => menuA.includes(n)),
+    "el menú de A sí (Agenda, Biblioteca, Marketing, Resultados y Agentes IA)",
+    ["Bandeja", "Ventas", "Contactos", "Agenda", "Biblioteca", "Marketing", "Resultados", "Agentes IA"].every((n) => menuA.includes(n)),
     menuA.join()
   );
   await navA.p.close();

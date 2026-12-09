@@ -31,7 +31,7 @@ describe("InboxListHeader", () => {
     modulos = [];
     const html = tabs("inbox");
     expect(html).not.toContain("inbox-tabs");
-    expect(html).toContain(">Clientes</h2>");
+    expect(html).toContain(">Chats</h2>");
   });
 
   it("con `team_chat`: Clientes y Equipo a la vista, la actual marcada", () => {
@@ -39,7 +39,7 @@ describe("InboxListHeader", () => {
     inbox = 0;
     team = 0;
     const html = tabs("inbox");
-    expect(html).toContain("Clientes");
+    expect(html).toContain("Chats");
     expect(html).toContain("Equipo");
     expect(html).toContain('href="/chat"');
     expect(html).toMatch(/aria-current="page"[^>]*data-testid="inbox-tab-inbox"|data-testid="inbox-tab-inbox"[^>]*aria-current="page"/);

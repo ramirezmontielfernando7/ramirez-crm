@@ -141,7 +141,7 @@ export function FormsClient({ canManage }: { canManage: boolean }) {
 
   return (
     <PageShell
-      pillar={false}
+      pillar="campaigns"
       title="Formularios"
       icon={ClipboardList}
       actions={
