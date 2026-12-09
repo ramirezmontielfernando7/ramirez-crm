@@ -4,7 +4,7 @@ import { formatMoneyCents } from "@/lib/money";
 import { splitLinkToken, methodsLabel } from "@/lib/payments";
 import { runWithOrganization } from "@/lib/request-context";
 import { orgHasPagos } from "@/server/modules";
-import { publicLinkOf } from "@/server/payments/store";
+import { confirmReturn, publicLinkOf } from "@/server/payments/store";
 import { isOrgActive } from "@/server/platform-admin/org-status";
 
 export const dynamic = "force-dynamic";
@@ -20,10 +20,10 @@ export default async function PayPage({
   searchParams,
 }: {
   params: Promise<{ token: string }>;
-  searchParams: Promise<{ ok?: string }>;
+  searchParams: Promise<{ ok?: string; sid?: string }>;
 }) {
   const { token } = await params;
-  const { ok } = await searchParams;
+  const { ok, sid } = await searchParams;
   const parts = splitLinkToken(token);
   const link =
     parts && (await isOrgActive(parts.organizationId)) && (await orgHasPagos(parts.organizationId))
@@ -38,6 +38,11 @@ export default async function PayPage({
       </PayShell>
     );
   }
+  // Al volver de Stripe se confirma el pago en ese momento, sin depender del aviso automático.
+  const returned =
+    ok === "1" && parts && sid
+      ? await runWithOrganization(parts.organizationId, () => confirmReturn(parts.organizationId, token, sid)).catch(() => null)
+      : null;
   const amount = formatMoneyCents(link.amountCents, "MXN") ?? "";
   return (
     <PayShell>
@@ -49,7 +54,19 @@ export default async function PayPage({
       </p>
       <PayClient
         token={token}
-        state={ok === "1" ? "returned" : !link.active ? "inactive" : link.paid ? "paid" : "ready"}
+        state={
+          returned === "paid"
+            ? "confirmed"
+            : returned === "awaiting"
+              ? "awaiting"
+              : ok === "1"
+                ? "returned"
+                : !link.active
+                  ? "inactive"
+                  : link.paid
+                    ? "paid"
+                    : "ready"
+        }
         methods={methodsLabel(link.kind, link.amountCents)}
         monthly={link.kind === "monthly"}
       />
