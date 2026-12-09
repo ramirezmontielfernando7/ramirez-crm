@@ -199,7 +199,7 @@ describe("menú por rol", () => {
     const nada = effectiveModules(new Set());
     const nav = resolveNav({ role: "asesor", modules: nada, can: canRole("asesor"), layout: null });
     expect(rutas(nav)).toEqual(["/inbox", "/pipeline", "/contacts"]);
-    expect(availableSections(moduleDef("inbox"), nada, canRole("asesor")).map((s) => s.label)).toEqual(["Clientes"]);
+    expect(availableSections(moduleDef("inbox"), nada, canRole("asesor")).map((s) => s.label)).toEqual(["Chats"]);
     const todo = availableSections(moduleDef("agenda"), TODOS, canRole("asesor")).map((s) => s.label);
     expect(todo).toEqual(["Tareas", "Citas", "Notas"]);
   });

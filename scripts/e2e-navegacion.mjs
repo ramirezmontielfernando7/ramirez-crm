@@ -316,8 +316,8 @@ async function main() {
   await A.call("POST", `/api/platform/organizations/${N.orgId}/modules`, { teamChat: false });
   await sleep(CACHE_MS);
   const sinChat = await S.pagina("/inbox");
-  await sinChat.p.getByRole("heading", { name: "Clientes" }).waitFor({ timeout: 30000 });
-  ok("sin `team_chat`: solo «Clientes», sin pestañas", (await sinChat.p.getByTestId("inbox-tabs").count()) === 0);
+  await sinChat.p.getByRole("heading", { name: "Chats" }).waitFor({ timeout: 30000 });
+  ok("sin `team_chat`: solo «Chats», sin pestañas", (await sinChat.p.getByTestId("inbox-tabs").count()) === 0);
   await sinChat.p.close();
   await A.call("POST", `/api/platform/organizations/${N.orgId}/modules`, { teamChat: true });
   await sleep(CACHE_MS);

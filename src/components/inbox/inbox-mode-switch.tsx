@@ -28,7 +28,7 @@ const TABS: readonly {
   {
     mode: "inbox",
     href: "/inbox",
-    label: "Clientes",
+    label: "Chats",
     aria: "Bandeja de clientes",
   },
   {

@@ -163,7 +163,7 @@ export const MODULES: readonly ModuleDef[] = [
     badges: ["inbox", "team"],
     group: "dia",
     sections: [
-      { label: "Clientes", route: "/inbox", module: "inbox" },
+      { label: "Chats", route: "/inbox", module: "inbox" },
       // 025 — Comunicación interna: junto a la Bandeja, porque se usa atendiendo.
       { label: "Equipo", route: "/chat", module: "team_chat" },
     ],
