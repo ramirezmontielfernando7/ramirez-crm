@@ -65,7 +65,7 @@ const P = "/settings/personalization";
 
 const GROUPS: readonly Group[] = [
   {
-    label: "Negocio",
+    label: "Negocio y cuenta",
     items: [
       {
         id: "canales",
@@ -86,21 +86,21 @@ const GROUPS: readonly Group[] = [
     ],
   },
   {
-    label: "Atención y ventas",
+    label: "Catálogos y atención",
     items: [
       { id: "tags", label: "Etiquetas", icon: Tag, pages: [{ slug: "tags", label: "Etiquetas" }] },
       { id: "quick", label: "Respuestas rápidas", icon: Zap, keywords: "atajos", pages: [{ slug: "quick-replies", label: "Respuestas rápidas" }] },
       { id: "loss", label: "Motivos de pérdida", icon: X, keywords: "perdidos pipeline", pages: [{ slug: "loss-reasons", label: "Motivos de pérdida" }] },
       { id: "calendar", label: "Agenda y conectores", icon: CalendarDays, keywords: "zoom meet citas", pages: [{ slug: "calendar", label: "Conectores de agenda" }] },
       { id: "team-chat", label: "Chat de equipo", icon: MessageSquare, keywords: "grupos supervisión", pages: [{ slug: "team-chat", label: "Chat de equipo" }] },
-      { id: "auto", label: "Mensajes automáticos", icon: Clock3, keywords: "bienvenida fuera de horario ausencia horario olvidados sin respuesta aviso", pages: [{ slug: "auto-mensajes", label: "Mensajes automáticos" }] },
-      { id: "opt-out", label: "Bajas automáticas", icon: Shield, keywords: "stop baja darse de baja palabras respuesta", pages: [{ slug: "opt-out", label: "Bajas automáticas" }] },
     ],
   },
   {
-    label: "IA conectada",
+    label: "IA y automatización",
     items: [
       { id: "quien", label: "Quién contesta", icon: Bot, keywords: "ia agente encender apagar cerebro externo bot api", pages: [{ slug: "quien-contesta", label: "Quién contesta" }] },
+      { id: "auto", label: "Mensajes automáticos", icon: Clock3, keywords: "bienvenida fuera de horario ausencia horario olvidados sin respuesta aviso", pages: [{ slug: "auto-mensajes", label: "Mensajes automáticos" }] },
+      { id: "opt-out", label: "Bajas automáticas", icon: Shield, keywords: "stop baja darse de baja palabras respuesta", pages: [{ slug: "opt-out", label: "Bajas automáticas" }] },
       { id: "mi-ia", label: "Mi IA", icon: Plug, keywords: "conector mcp claude chatgpt", pages: [{ slug: "mi-ia", label: "Mi IA" }] },
       { id: "conector", label: "Conector del equipo", icon: SlidersHorizontal, keywords: "propietario roles tope", pages: [{ slug: "conector-ia", label: "Ajustes del conector" }] },
     ],

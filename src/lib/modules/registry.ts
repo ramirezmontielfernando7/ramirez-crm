@@ -90,7 +90,7 @@ export type NavGroup = "dia" | "crecer" | "ia";
 export const NAV_GROUP_LABEL: Record<NavGroup, string> = {
   dia: "Día a día",
   crecer: "Crecer",
-  ia: "Inteligencia artificial",
+  ia: "Automatizar",
 };
 
 export type ModuleDef = {
@@ -171,14 +171,18 @@ export const MODULES: readonly ModuleDef[] = [
   {
     key: "pipeline",
     label: "Ventas",
-    aka: "CRM Comercial Pipeline Embudo",
+    aka: "CRM Comercial Pipeline Embudo Cobros Stripe Links de pago Oportunidades",
     route: "/pipeline",
     icon: "Kanban",
     core: true,
     defaultRoles: ALL,
     requires: [],
     group: "dia",
-    sections: [{ label: "Pipeline", route: "/pipeline", module: "pipeline" }],
+    sections: [
+      { label: "Embudo", route: "/pipeline", module: "pipeline" },
+      // Reorden de menú: los cobros son parte de vender (antes un renglón en «Crecer»).
+      { label: "Pagos", route: "/pagos", module: "pagos", permissions: ["payments.read"] },
+    ],
   },
   {
     key: "contacts",
@@ -232,8 +236,8 @@ export const MODULES: readonly ModuleDef[] = [
   // ── Crecer.
   {
     key: "campaigns",
-    label: "Campañas",
-    aka: "Marketing Difusión",
+    label: "Marketing",
+    aka: "Campañas Difusión Formularios Captura de leads",
     route: "/campaigns",
     icon: "Megaphone",
     core: false,
@@ -247,6 +251,8 @@ export const MODULES: readonly ModuleDef[] = [
       // 030 (PR 4): antes en Ajustes → Plantillas (que ahora redirige aquí).
       { label: "Plantillas", route: "/campaigns/templates", module: "campaigns", permissions: ["templates.manage"] },
       { label: "Métricas", route: "/campaigns/metrics", module: "campaigns", permissions: ["campaigns.manage"] },
+      // Reorden de menú: los formularios traen clientes (antes un renglón en «Crecer»).
+      { label: "Formularios", route: "/formularios", module: "formularios", permissions: ["forms.read"] },
     ],
   },
   // 019 — Primero se atiende y se organiza, luego se mide.
@@ -271,14 +277,12 @@ export const MODULES: readonly ModuleDef[] = [
     key: "pagos",
     label: "Pagos",
     aka: "Cobros Stripe Links de pago Suscripciones",
-    route: "/pagos",
+    route: null,
     icon: "CreditCard",
     core: false,
     permissions: ["payments.read"],
     defaultRoles: ["owner", "coordinador"],
     requires: [],
-    group: "crecer",
-    sections: [{ label: "Pagos", route: "/pagos", module: "pagos", permissions: ["payments.read"] }],
   },
   // 053 — Formularios web: páginas públicas cuyos envíos entran como leads.
   // Complemento OCULTO: sin `formularios` encendido por /platform, no existe.
@@ -286,14 +290,12 @@ export const MODULES: readonly ModuleDef[] = [
     key: "formularios",
     label: "Formularios",
     aka: "Formulario web Captura de leads Registro Contacto",
-    route: "/formularios",
+    route: null,
     icon: "ClipboardList",
     core: false,
     permissions: ["forms.read"],
     defaultRoles: ["owner", "coordinador"],
     requires: [],
-    group: "crecer",
-    sections: [{ label: "Formularios", route: "/formularios", module: "formularios", permissions: ["forms.read"] }],
   },
   // ── Inteligencia artificial.
   {

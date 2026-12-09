@@ -66,7 +66,7 @@ export function PaymentsClient({ canManage }: { canManage: boolean }) {
 
   return (
     <PageShell
-      pillar="pagos"
+      pillar="pipeline"
       variant="fluid"
       tabsLabel="Secciones de Pagos"
       tabsSlot={
