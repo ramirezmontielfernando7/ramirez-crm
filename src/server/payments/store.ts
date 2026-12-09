@@ -8,12 +8,14 @@ import { logger } from "@/lib/log";
 import {
   CONCEPT_MAX,
   cleanConcept,
+  isActiveSubscription,
   looksLikeStripeSecretKey,
   methodsFor,
   PAYMENT_CURRENCY,
   validAmountCents,
   type CheckoutStatus,
   type PaymentCheckoutDto,
+  type PaymentChatLinkDto,
   type PaymentConnectionDto,
   type PaymentKind,
   type PaymentLinkDto,
@@ -288,7 +290,7 @@ export async function startCheckout(organizationId: string, token: string): Prom
   const params: Record<string, unknown> = {
     mode: monthly ? "subscription" : "payment",
     locale: "es-419",
-    success_url: `${returnUrl}?ok=1`,
+    success_url: `${returnUrl}?ok=1&sid={CHECKOUT_SESSION_ID}`,
     cancel_url: returnUrl,
     "line_items": [
       {
@@ -534,6 +536,127 @@ export async function applyStripeEvent(organizationId: string, event: StripeEven
     default:
       return;
   }
+}
+
+/* ------------------- consultar a Stripe (sin esperar el aviso) ------------------- */
+
+const SYNC_MAX = 15;
+
+/** Pregunta a Stripe cómo va UNA sesión de cobro y lo aplica igual que el aviso. */
+async function syncSession(organizationId: string, key: string, sessionId: string): Promise<void> {
+  const s = await stripeCall<Record<string, unknown>>(key, "GET", `/v1/checkout/sessions/${encodeURIComponent(sessionId)}`);
+  const status = asString(s.status);
+  const type =
+    status === "expired" ? "checkout.session.expired" : status === "complete" ? "checkout.session.completed" : null;
+  if (type) await applyStripeEvent(organizationId, { id: `sync_${sessionId}`, type, data: { object: s } });
+}
+
+/**
+ * Revisa en Stripe los cobros que siguen «abiertos» o «esperando el pago» (los
+ * más recientes, hasta 15; opcionalmente solo los de ciertos links). Sirve
+ * cuando el aviso automático (webhook) no llegó o tarda: el botón «Actualizar»
+ * de Pagos y el panel del chat lo usan. Un fallo de Stripe no tumba nada.
+ */
+export async function syncPendingCheckouts(organizationId: string, linkIds?: string[]): Promise<number> {
+  if (linkIds && linkIds.length === 0) return 0;
+  const creds = await getOrgCredentials(organizationId, "stripe", { requireUsable: true });
+  if (!creds.ok) return 0;
+  const rows = await getDb()
+    .select({ sessionId: schema.paymentCheckout.stripeSessionId })
+    .from(schema.paymentCheckout)
+    .where(
+      scoped(
+        schema.paymentCheckout.organizationId,
+        organizationId,
+        inArray(schema.paymentCheckout.status, ["open", "awaiting"]),
+        linkIds ? inArray(schema.paymentCheckout.linkId, linkIds) : undefined
+      )
+    )
+    .orderBy(desc(schema.paymentCheckout.createdAt))
+    .limit(SYNC_MAX);
+  let ok = 0;
+  await Promise.all(
+    rows.map(async (r) => {
+      try {
+        await syncSession(organizationId, creds.value.secretKey, r.sessionId);
+        ok += 1;
+      } catch (err) {
+        log.warn("no pude consultar un cobro en Stripe", { org: organizationId, code: err instanceof StripeApiError ? err.code : "error" });
+      }
+    })
+  );
+  return ok;
+}
+
+/**
+ * Al volver de Stripe (`?ok=1&sid=…`): confirma EN ESE MOMENTO el cobro de esa
+ * sesión, sin depender del webhook. Solo vale si la sesión es de este link.
+ */
+export async function confirmReturn(organizationId: string, token: string, sessionId: string): Promise<CheckoutStatus | null> {
+  if (!/^cs_[A-Za-z0-9_]{8,200}$/.test(sessionId)) return null;
+  const find = () =>
+    getDb()
+      .select({ status: schema.paymentCheckout.status })
+      .from(schema.paymentCheckout)
+      .innerJoin(schema.paymentLink, eq(schema.paymentLink.id, schema.paymentCheckout.linkId))
+      .where(
+        scoped(
+          schema.paymentCheckout.organizationId,
+          organizationId,
+          eq(schema.paymentCheckout.stripeSessionId, sessionId),
+          eq(schema.paymentLink.token, token)
+        )
+      )
+      .limit(1);
+  const [before] = await find();
+  if (!before) return null;
+  if (before.status === "paid") return "paid";
+  const creds = await getOrgCredentials(organizationId, "stripe", { requireUsable: true });
+  if (creds.ok) {
+    await syncSession(organizationId, creds.value.secretKey, sessionId).catch((err) =>
+      log.warn("no pude confirmar el pago al volver de Stripe", { org: organizationId, code: err instanceof StripeApiError ? err.code : "error" })
+    );
+  }
+  return (await find())[0]?.status ?? null;
+}
+
+/** Los links que se mandaron en un chat, con su estado actual (pagado / esperando / pendiente). */
+export async function linksOfConversation(organizationId: string, conversationId: string): Promise<PaymentChatLinkDto[]> {
+  const db = getDb();
+  const links = await db
+    .select()
+    .from(schema.paymentLink)
+    .where(scoped(schema.paymentLink.organizationId, organizationId, eq(schema.paymentLink.conversationId, conversationId)))
+    .orderBy(desc(schema.paymentLink.createdAt))
+    .limit(10);
+  if (links.length === 0) return [];
+  const ids = links.map((l) => l.id);
+  const checkouts = await db
+    .select({ linkId: schema.paymentCheckout.linkId, status: schema.paymentCheckout.status, paidAt: schema.paymentCheckout.paidAt })
+    .from(schema.paymentCheckout)
+    .where(scoped(schema.paymentCheckout.organizationId, organizationId, inArray(schema.paymentCheckout.linkId, ids)));
+  const subs = await db
+    .select({ linkId: schema.paymentSubscription.linkId, status: schema.paymentSubscription.status })
+    .from(schema.paymentSubscription)
+    .where(scoped(schema.paymentSubscription.organizationId, organizationId, inArray(schema.paymentSubscription.linkId, ids)));
+  return links.map((l): PaymentChatLinkDto => {
+    const mine = checkouts.filter((c) => c.linkId === l.id);
+    const paidRow = mine.find((c) => c.status === "paid");
+    let status: PaymentChatLinkDto["status"] = "pending";
+    if (paidRow || subs.some((s) => s.linkId === l.id && isActiveSubscription(s.status))) status = "paid";
+    else if (mine.some((c) => c.status === "awaiting")) status = "awaiting";
+    else if (!l.active) status = "inactive";
+    return {
+      id: l.id,
+      concept: l.concept,
+      amountCents: l.amountCents,
+      kind: l.kind,
+      status,
+      opened: l.opens > 0,
+      paidAt: paidRow?.paidAt?.toISOString() ?? null,
+      createdAt: l.createdAt.toISOString(),
+    };
+  });
 }
 
 /* ------------------------------- listados ------------------------------ */

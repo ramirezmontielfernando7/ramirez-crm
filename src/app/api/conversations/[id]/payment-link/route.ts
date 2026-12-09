@@ -6,20 +6,34 @@ import { getConversation } from "@/server/inbox/queries";
 import { SEND_ERROR_STATUS } from "@/server/inbox/send-http";
 import { SendError, sendText } from "@/server/inbox/send";
 import { moduleOff } from "@/server/modules";
-import { connectionOf, createLink, PaymentsError } from "@/server/payments/store";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { connectionOf, createLink, linksOfConversation, PaymentsError, syncPendingCheckouts } from "@/server/payments/store";
 
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ id: string }> };
 
-/** 051 — ¿Este negocio ya puede mandar links de pago desde el chat? */
-export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
+/**
+ * 051 — ¿Este negocio ya puede mandar links de pago desde el chat? Y los links
+ * que ya se mandaron aquí con su estado. Con `?sync=1` primero consulta a Stripe
+ * los que siguen pendientes (no espera el aviso automático).
+ */
+export const GET = withAuth(async (session, req: Request, ctx: Params) => {
   const off = await moduleOff(session.organizationId, "pagos");
   if (off) return off;
   const { id } = await ctx.params;
   if (!(await getConversation(session.access, id))) return apiError(404, "not_found", "Conversación no encontrada");
   const connection = await connectionOf(session.organizationId);
-  return Response.json({ ready: connection.connected && connection.status === "connected" });
+  let links = await linksOfConversation(session.organizationId, id);
+  const pending = links.filter((l) => l.status === "pending" || l.status === "awaiting");
+  if (new URL(req.url).searchParams.get("sync") === "1" && pending.length > 0) {
+    const limit = checkRateLimit(`paysync:${session.organizationId}`, { windowMs: 60 * 1000, max: 20 });
+    if (limit.allowed) {
+      await syncPendingCheckouts(session.organizationId, pending.map((l) => l.id));
+      links = await linksOfConversation(session.organizationId, id);
+    }
+  }
+  return Response.json({ ready: connection.connected && connection.status === "connected", links });
 });
 
 /**

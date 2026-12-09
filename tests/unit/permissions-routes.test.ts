@@ -55,6 +55,7 @@ const PROTEGIDAS: [string, Method, Permission][] = [
   // Coordinador); conectar o desconectar la cuenta de Stripe: solo el Propietario.
   ["payments", "GET", "payments.read"],
   ["payments/links", "POST", "payments.read"],
+  ["payments/refresh", "POST", "payments.read"],
   ["payments/links/[id]", "PATCH", "payments.read"],
   ["payments/connection", "PUT", "payments.manage"],
   ["payments/connection", "DELETE", "payments.manage"],
