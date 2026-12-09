@@ -333,6 +333,8 @@ const FILTRADAS: [string, Method][] = [
   ["contacts/[id]/tags", "PUT"],
   ["pipeline/board", "GET"],
   ["pipeline/leads/[id]", "PATCH"],
+  // 0089: abrir oportunidad = poder ver la ficha (openOpportunity con scopedContacts).
+  ["pipeline/leads/[id]/opportunity", "POST"],
   ["bookings", "GET"],
   ["bookings", "POST"],
   ["bookings/[id]", "PATCH"],

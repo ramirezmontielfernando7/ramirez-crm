@@ -1,5 +1,6 @@
 "use client";
 
+import { OpportunityBadge } from "@/components/inbox/opportunity-badge";
 import { quotePreview } from "@/lib/customer-message-annotations";
 import { fetchJson } from "@/lib/fetch-json";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -971,6 +972,12 @@ export function InboxClient({
                   canConnect={viewer.can("settings.manage")}
                   message="Aún no conectas tu WhatsApp. Lo que escribas aquí no le llegará al cliente."
                 />
+              )}
+              {selected.opportunityTitle && (
+                <div data-testid="opportunity-strip" className="flex min-w-0 items-center gap-2 border-b border-brand-soft bg-brand-tint px-4 py-1.5 text-[12.5px]">
+                  <OpportunityBadge title={selected.opportunityTitle} className="bg-surface" />
+                  <span className="truncate text-text-2">{selected.opportunityTitle}</span>
+                </div>
               )}
               <MessageThread messages={thread} incomingName={selected.contact.name}
                 onReply={setReplying} onReact={selected.channel === "whatsapp" ? reactToMessage : undefined} />
