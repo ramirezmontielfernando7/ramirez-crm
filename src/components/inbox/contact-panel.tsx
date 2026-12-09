@@ -34,6 +34,7 @@ import { ParticipantsCard } from "@/components/assignment/participants-card";
 import { ContactTagsCard } from "@/components/tags/contact-tags-card";
 import { LossReasonDialog } from "@/components/pipeline/loss-reason-dialog";
 import { AmountDialog } from "@/components/pipeline/amount-dialog";
+import { OpportunityDialog } from "@/components/inbox/opportunity-dialog";
 import { PRIORITY_LABELS } from "@/server/leads/priority";
 import { formatMoneyCents } from "@/lib/money";
 import { stageDot, tagColorClass } from "@/lib/tags";
@@ -106,6 +107,9 @@ export function ContactPanel({
     priority: null,
   });
   const [editingSale, setEditingSale] = useState(false);
+  // 0089: la oportunidad abierta de la ficha (null = no hay) y su diálogo.
+  const [opportunity, setOpportunity] = useState<OpportunityInfo | null>(null);
+  const [creatingOpp, setCreatingOpp] = useState(false);
   // 018: de qué anuncio llegó; null si escribió por su cuenta.
   const [anuncio, setAnuncio] = useState<AnuncioDto | null>(null);
   // Quién responde (agente incluido, cerebro externo o los dos): sin esto, el
@@ -170,6 +174,7 @@ export function ContactPanel({
       setCurrentStageId(detail.stage?.id ?? null);
       setLeadId(detail.lead?.id ?? null);
       setSale(saleOf(detail.lead));
+      setOpportunity(detail.lead?.opportunity ?? null);
       setAnuncio(detail.anuncio ?? null);
       setLoaded(true);
     } else {
@@ -199,6 +204,7 @@ export function ContactPanel({
     setCurrentStageId(detail.stage?.id ?? null);
     setLeadId(detail.lead?.id ?? null);
     setSale(saleOf(detail.lead));
+    setOpportunity(detail.lead?.opportunity ?? null);
     // La imagen del creativo se copia después de que entra el mensaje: este
     // refetch en vivo es lo que la hace aparecer sin recargar.
     setAnuncio(detail.anuncio ?? null);
@@ -209,6 +215,7 @@ export function ContactPanel({
     setError(null);
     // Al cambiar de contacto no puede asomarse el anuncio del anterior.
     setAnuncio(null);
+    setOpportunity(null);
     void refetch();
   }, [refetch]);
 
@@ -420,7 +427,35 @@ export function ContactPanel({
                     {sale.priority ? <PriorityText value={sale.priority} /> : <span className="text-text-3">Sin prioridad</span>}
                   </button>
                 </dd>
+                {opportunity && (
+                  <>
+                    <dt className="text-text-3">Oportunidad</dt>
+                    <dd className="min-w-0" data-testid="panel-opportunity">
+                      <span className="block truncate font-medium">{opportunity.title}</span>
+                      {(opportunity.nextStep || opportunity.nextStepAt) && (
+                        <span className="block truncate text-[12px] text-text-3">
+                          Siguiente: {opportunity.nextStep ?? "dar seguimiento"}
+                          {opportunity.nextStepAt
+                            ? ` · ${new Date(opportunity.nextStepAt).toLocaleDateString("es-MX", { day: "numeric", month: "short" })}`
+                            : ""}
+                        </span>
+                      )}
+                    </dd>
+                  </>
+                )}
               </>
+            )}
+            {stages.length > 0 && leadId && !opportunity && !numberChat && (
+              <dd className="col-span-2">
+                <button
+                  type="button"
+                  data-testid="create-opportunity"
+                  onClick={() => setCreatingOpp(true)}
+                  className="btn-r3 soft w-full justify-center"
+                >
+                  Crear oportunidad
+                </button>
+              </dd>
             )}
             <dt className="text-text-3">Asignado</dt>
             <dd className="min-w-0">
@@ -661,6 +696,22 @@ export function ContactPanel({
           }}
         />
       )}
+      {creatingOpp && leadId && (
+        <OpportunityDialog
+          leadId={leadId}
+          leadName={contactLabel(conversation.contact)}
+          currency={sale.currency ?? "MXN"}
+          stages={stages}
+          currentStageId={currentStageId}
+          onCancel={() => setCreatingOpp(false)}
+          onCreated={() => {
+            setCreatingOpp(false);
+            void refetch();
+            void refreshLive();
+            bumpTimeline();
+          }}
+        />
+      )}
       {pendingLoss && (
         <LossReasonDialog
           leadName={contactLabel(conversation.contact)}
@@ -692,10 +743,12 @@ function saleOf(lead: ContactDetail["lead"]) {
   return { amountCents: lead?.amountCents ?? null, currency: lead?.currency ?? null, priority: lead?.priority ?? null };
 }
 
+type OpportunityInfo = { title: string; nextStep: string | null; nextStepAt: string | null };
+
 type ContactDetail = {
   contact: ContactDto | null;
   stage: { id: string } | null;
-  lead: { id: string; amountCents?: number | null; currency?: string | null; priority?: PriorityValue | null } | null;
+  lead: { id: string; amountCents?: number | null; currency?: string | null; priority?: PriorityValue | null; opportunity?: OpportunityInfo | null } | null;
   anuncio: AnuncioDto | null;
 };
 

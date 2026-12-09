@@ -61,6 +61,15 @@ export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
           amountCents: stageRow.lead.amountCents ?? null,
           currency: stageRow.lead.currency ?? null,
           priority: stageRow.lead.priority ?? null,
+          // 0089: la oportunidad de la ficha (abierta solo si la etapa sigue abierta).
+          opportunity:
+            stageRow.lead.opportunityOpenedAt && stageRow.stage.kind === "open"
+              ? {
+                  title: stageRow.lead.opportunityTitle ?? "",
+                  nextStep: stageRow.lead.nextStep ?? null,
+                  nextStepAt: stageRow.lead.nextStepAt?.toISOString() ?? null,
+                }
+              : null,
         }
       : null,
   });

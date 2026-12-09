@@ -23,6 +23,8 @@ export type ConversationDto = {
   /** 034: lead y etapa actuales, para cambiarla desde la fila. null = sin lead. */
   leadId: string | null;
   stageId: string | null;
+  /** 0089: concepto de la oportunidad ABIERTA de este contacto; null = no hay. */
+  opportunityTitle: string | null;
   /** 034: etiquetas del contacto (por nombre). */
   tags: TagDto[];
   /** 034: archivada = fuera de la Bandeja principal. */

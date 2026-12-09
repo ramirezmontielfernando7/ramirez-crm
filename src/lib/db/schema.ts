@@ -497,6 +497,17 @@ export const lead = pgTable(
      * Nunca se rellena por coincidencia con fichas viejas.
      */
     conversationId: text("conversation_id"),
+    /**
+     * 0089 — Oportunidad: esta ficha marcada como venta en serio. «Abierta» =
+     * `opportunityOpenedAt` lleno y la etapa sigue abierta (al ganar o perder
+     * deja de serlo sin borrar nada). El importe, la etapa y el responsable ya
+     * viven en la ficha y el contacto.
+     */
+    opportunityTitle: text("opportunity_title"),
+    opportunityOpenedAt: timestamp("opportunity_opened_at"),
+    opportunityOpenedBy: text("opportunity_opened_by"),
+    nextStep: text("next_step"),
+    nextStepAt: timestamp("next_step_at"),
     /** Moneda del monto; la del negocio al capturarlo (Ajustes → Marca). */
     currency: text("currency"),
     /**
