@@ -126,7 +126,7 @@ describe("menú por rol", () => {
 
   it("2026-11: el menú en tres grupos + Ajustes, y cada rol ve los suyos", () => {
     const esperado: Record<Role, string[]> = {
-      owner: ["Bandeja", "Ventas", "Contactos", "Agenda", "Biblioteca", "Marketing", "Resultados", "Agentes IA", "Asistente"],
+      owner: ["Bandeja", "Ventas", "Contactos", "Agenda", "Biblioteca", "Marketing", "Resultados", "Agentes IA", "Automatización", "Asistente"],
       coordinador: ["Bandeja", "Ventas", "Contactos", "Agenda", "Biblioteca", "Marketing", "Resultados"],
       asesor: ["Bandeja", "Ventas", "Contactos", "Agenda", "Biblioteca"],
     };
@@ -136,7 +136,7 @@ describe("menú por rol", () => {
       expect(nav.settings, role).toBe(role !== "asesor");
     }
     expect(NAV_MODULES.map((m) => m.key)).toEqual([
-      "inbox", "pipeline", "contacts", "agenda", "knowledge", "campaigns", "results", "lab", "asistente", "settings",
+      "inbox", "pipeline", "contacts", "agenda", "knowledge", "campaigns", "results", "lab", "automatizacion", "asistente", "settings",
     ]);
   });
 
@@ -233,7 +233,7 @@ describe("menú por rol", () => {
       { key: "pipeline", hidden: false },
     ];
     expect(normalizeLayout(viejo, "owner").map((i) => i.key)).toEqual([
-      "results", "lab", "asistente", "inbox", "pipeline", "contacts", "agenda", "knowledge", "campaigns", "settings",
+      "results", "lab", "automatizacion", "asistente", "inbox", "pipeline", "contacts", "agenda", "knowledge", "campaigns", "settings",
     ]);
   });
 
@@ -267,7 +267,7 @@ describe("menú por rol", () => {
       "coordinador"
     );
     expect(items.map((i) => i.key)).toEqual([
-      "inbox", "pipeline", "contacts", "agenda", "knowledge", "campaigns", "results", "lab", "asistente", "settings",
+      "inbox", "pipeline", "contacts", "agenda", "knowledge", "campaigns", "results", "lab", "automatizacion", "asistente", "settings",
     ]);
     expect(items[0]).toEqual({ key: "inbox", hidden: true });
   });

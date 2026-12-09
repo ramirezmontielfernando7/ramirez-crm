@@ -18,6 +18,7 @@ import {
   Sparkles,
   Target,
   Users,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 import type { ModuleIcon } from "@/lib/modules/registry";
@@ -47,4 +48,5 @@ export const NAV_ICONS: Record<ModuleIcon, LucideIcon> = {
   BriefcaseBusiness,
   ListChecks,
   BotMessageSquare,
+  Workflow,
 };

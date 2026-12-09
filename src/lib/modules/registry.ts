@@ -42,6 +42,10 @@ export const MODULE_KEYS = [
   "pagos",
   // 053 — Formularios web (complemento oculto; solo /platform lo enciende).
   "formularios",
+  // Renglón «Automatización» del menú: reúne lo que corre solo, sin IA. Es un
+  // pilar sin interruptor propio (no hay columna en `organization_module`): existe
+  // si alguna de sus pestañas se puede abrir.
+  "automatizacion",
 ] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 
@@ -64,6 +68,7 @@ export type ModuleIcon =
   | "BriefcaseBusiness"
   | "ListChecks"
   | "BotMessageSquare"
+  | "Workflow"
   | "CreditCard"
   | "ClipboardList";
 
@@ -318,6 +323,25 @@ export const MODULES: readonly ModuleDef[] = [
       { label: "Asignación por etapa", route: "/lab/asignacion", module: "lab", permissions: ["agent.manage"] },
       // 050 — «Aprender de mis chats» (como el agente nativo de Meta).
       { label: "Pruebas", route: "/lab/evaluaciones", module: "lab", permissions: ["agent.manage"] },
+    ],
+  },
+  // Mensajes y reglas que corren solos (sin IA). Las pantallas siguen en
+  // Ajustes (sus rutas no cambian); aquí tienen su renglón para encontrarlas.
+  // Aquí también irán los mensajes programados y los avisos automáticos.
+  {
+    key: "automatizacion",
+    label: "Automatización",
+    aka: "Mensajes automáticos Saludos Bienvenida Fuera de horario Chats olvidados Bajas STOP Programar mensajes Avisos Recordatorios",
+    route: "/settings/auto-mensajes",
+    icon: "Workflow",
+    core: false,
+    permissions: ["settings.manage"],
+    defaultRoles: ["owner"],
+    requires: [],
+    group: "ia",
+    sections: [
+      { label: "Saludos y horarios", route: "/settings/auto-mensajes", module: "inbox", permissions: ["settings.manage"] },
+      { label: "Bajas automáticas", route: "/settings/opt-out", module: "inbox", permissions: ["settings.manage"] },
     ],
   },
   // 038 — Asistente interno (premium, solo el Propietario).
