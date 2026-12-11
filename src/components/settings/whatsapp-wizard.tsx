@@ -172,17 +172,11 @@ export function WhatsappWizard({
         </p>
       )}
 
-      {needsReconnect && (
-        <div className="flex items-start gap-2 rounded-lg border border-danger-soft bg-danger-tint p-4 text-sm">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-          <div>
-            <p className="font-medium text-danger-text">Tu WhatsApp se desconectó.</p>
-            <p className="text-danger-text opacity-80">
-              El acceso a tu número venció o se revocó, así que los envíos están pausados. Vuelve a conectarlo aquí abajo.
-            </p>
-          </div>
-        </div>
-      )}
+      <StatusBar
+        state={needsReconnect ? "reconnect" : connected ? "connected" : "none"}
+        count={numbers.filter((n) => n.status === "connected").length || (connected ? 1 : 0)}
+        phone={(needsReconnect ? (numbers.find((n) => n.status === "reconnect_required") ?? connection) : (numbers.find((n) => n.status === "connected") ?? connection))?.displayPhoneNumber ?? null}
+      />
 
       {((connection && connected) || direct) && (
         <div className="grid items-stretch gap-4 lg:grid-cols-2">
@@ -252,6 +246,40 @@ export function WhatsappWizard({
           {advanced}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Estado de la conexión de un vistazo: conectado, sin conectar o por reconectar. */
+function StatusBar({ state, count, phone }: { state: "connected" | "none" | "reconnect"; count: number; phone: string | null }) {
+  const view = {
+    connected: {
+      box: "border-border bg-surface",
+      badge: <Badge variant="success">Conectado</Badge>,
+      title: count > 1 ? `${count} números conectados` : (phone ? `${phone} está conectado` : "Tu WhatsApp está conectado"),
+      text: "Los mensajes de tus clientes llegan a Dashfort y puedes contestarlos desde aquí.",
+    },
+    none: {
+      box: "border-border bg-surface",
+      badge: <Badge variant="secondary">Sin conectar</Badge>,
+      title: "Todavía no conectas tu WhatsApp",
+      text: "Conéctalo con el botón de abajo: toma unos minutos y Meta te guía paso a paso.",
+    },
+    reconnect: {
+      box: "border-danger-soft bg-danger-tint",
+      badge: <Badge variant="destructive">Requiere reconexión</Badge>,
+      title: "Tu WhatsApp se desconectó.",
+      text: "El acceso a tu número venció o se revocó, así que los envíos están pausados. Vuelve a conectarlo aquí abajo.",
+    },
+  }[state];
+  return (
+    <div role={state === "reconnect" ? "alert" : "status"} data-testid={`estado-conexion-${state}`} className={`flex items-start gap-3 rounded-lg border p-4 text-sm ${view.box}`}>
+      {state === "reconnect" ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" /> : <ShieldCheck className={`mt-0.5 h-4 w-4 shrink-0 ${state === "connected" ? "text-success" : "text-text-3"}`} />}
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <p className={`font-medium ${state === "reconnect" ? "text-danger-text" : ""}`}>{view.title}</p>
+        <p className={state === "reconnect" ? "text-danger-text opacity-80" : "text-text-2"}>{view.text}</p>
+      </div>
+      {view.badge}
     </div>
   );
 }

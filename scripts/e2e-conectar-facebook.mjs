@@ -251,6 +251,15 @@ ok("la conexión queda «por reconectar» (los envíos se detienen)", estado?.st
 r = await post(a, { code: `cod-vuelta-${RUN}`, wabaId: WABA_CEL, phoneNumberId: PN_CEL, flow: "business_app" });
 ok("volver a conectar con Facebook la deja conectada otra vez", r.res.status === 200 && (await conexionDe(PN_CEL))?.status === "connected", JSON.stringify(r.json));
 
+// Número que sale de la coexistencia (ACCOUNT_OFFBOARDED): corta SOLO su cuenta.
+st = await webhookWa("account_update", { event: "ACCOUNT_OFFBOARDED", waba_info: { waba_id: WABA_CEL } });
+ok("ACCOUNT_OFFBOARDED → 200", st === 200, String(st));
+const fuera = await hasta(async () => ((await conexionDe(PN_CEL))?.status === "reconnect_required" ? true : null));
+ok("el número desvinculado queda «por reconectar»", fuera === true);
+ok("el número de OTRA cuenta sigue conectado", (await conexionDe(PN_NUEVO))?.status === "connected", JSON.stringify(await conexionDe(PN_NUEVO)));
+r = await post(a, { code: `cod-vuelta2-${RUN}`, wabaId: WABA_CEL, phoneNumberId: PN_CEL, flow: "business_app" });
+ok("y se vuelve a conectar sin problema", r.res.status === 200 && (await conexionDe(PN_CEL))?.status === "connected");
+
 console.log("\n== «Solicitar conexión» (mientras Meta no abre el botón a clientes) ==");
 const antesSol = (await a("/api/settings/whatsapp")).json;
 ok("la pantalla sabe si «Conectar con Facebook» está abierto para esta organización", typeof antesSol?.facebookOpen === "boolean", JSON.stringify(antesSol?.facebookOpen));

@@ -22,4 +22,13 @@ describe("DF-17: mensajes de Embedded Signup", () => {
     expect(readSignupMessage(message("https://www.facebook.com", {} as Window), undefined)?.kind).toBe("finish");
     expect(readSignupMessage(message("https://evilfacebook.com", {} as Window), undefined)).toBeNull();
   });
+  it("un error de Facebook trae su código; FINISH_ONLY_WABA es «incompleto»", () => {
+    const fb = "https://www.facebook.com";
+    const err = { origin: fb, source: popup, data: { type: "WA_EMBEDDED_SIGNUP", event: "ERROR", data: { error_id: "3441128", error_message: "bloqueado", current_step: "PHONE" } } } as MessageEvent;
+    expect(readSignupMessage(err, popup)).toEqual({ kind: "cancel", step: "PHONE", error: "3441128 · bloqueado" });
+    const only = { origin: fb, source: popup, data: { type: "WA_EMBEDDED_SIGNUP", event: "FINISH_ONLY_WABA", data: { waba_id: "w" } } } as MessageEvent;
+    expect(readSignupMessage(only, popup)).toEqual({ kind: "incomplete" });
+    const cancel = { origin: fb, source: popup, data: { type: "WA_EMBEDDED_SIGNUP", event: "CANCEL", data: { current_step: "X" } } } as MessageEvent;
+    expect(readSignupMessage(cancel, popup)).toEqual({ kind: "cancel", step: "X", error: null });
+  });
 });
