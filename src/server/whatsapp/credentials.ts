@@ -137,7 +137,9 @@ export async function saveCredentials(input: {
  */
 export async function markReconnectRequired(
   organizationId: string,
-  phoneNumberId?: string | null
+  phoneNumberId?: string | null,
+  /** Solo los números de esa WABA (evento de Meta que nombra la cuenta); sin ella, todos los de la organización. */
+  wabaId?: string | null
 ): Promise<void> {
   const db = getDb();
   await db
@@ -147,7 +149,11 @@ export async function markReconnectRequired(
       scoped(
         schema.metaCredentials.organizationId,
         organizationId,
-        phoneNumberId ? eq(schema.metaCredentials.phoneNumberId, phoneNumberId) : undefined
+        phoneNumberId
+          ? eq(schema.metaCredentials.phoneNumberId, phoneNumberId)
+          : wabaId
+            ? eq(schema.metaCredentials.wabaId, wabaId)
+            : undefined
       )
     );
 }

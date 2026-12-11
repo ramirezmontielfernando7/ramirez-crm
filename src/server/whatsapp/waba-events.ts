@@ -52,11 +52,12 @@ export async function processWabaEvent(
     if (field === "template_category_update") {
       await applyTemplateCategoryEvent(org, value);
     } else {
-      if (field === "account_update" && isPartnerRemoved(value)) {
-        // Tech Provider, PR 4: el negocio quitó a Dashfort desde Meta. El token
-        // ya no sirve: la conexión queda «por reconectar» y los envíos se
-        // detienen con el aviso de siempre en Ajustes → WhatsApp.
-        await markReconnectRequired(org);
+      if (field === "account_update" && endsConnection(value)) {
+        // Tech Provider, PR 4: el negocio quitó a Dashfort desde Meta (o
+        // desvinculó el número de la app, ACCOUNT_OFFBOARDED). El token ya no
+        // sirve: la conexión de ESA cuenta queda «por reconectar» y los envíos
+        // se detienen con el aviso de siempre en Ajustes → WhatsApp.
+        await markReconnectRequired(org, null, wabaId);
         log.warn("el negocio quitó la app desde Meta: conexión por reconectar", { org, waba: wabaId });
       }
       await recordHealthEvent(org, field, value);
@@ -65,7 +66,11 @@ export async function processWabaEvent(
   log.info("evento de la WABA aplicado", { org, campo: field });
 }
 
-/** `account_update` con `event: PARTNER_REMOVED` (el negocio desconectó la app). */
-function isPartnerRemoved(value: Record<string, unknown>): boolean {
-  return typeof value.event === "string" && value.event.trim().toUpperCase() === "PARTNER_REMOVED";
+/**
+ * `account_update` con `event: PARTNER_REMOVED` (el negocio desconectó la app)
+ * o `ACCOUNT_OFFBOARDED` (el número salió de la coexistencia: ya no hay Cloud API).
+ */
+export function endsConnection(value: Record<string, unknown>): boolean {
+  const event = typeof value.event === "string" ? value.event.trim().toUpperCase() : "";
+  return event === "PARTNER_REMOVED" || event === "ACCOUNT_OFFBOARDED";
 }
