@@ -237,15 +237,21 @@ async function main() {
 
   console.log("\n== 4 · El cliente abre el link y paga ==");
   const cliente = await persona({ width: 390, height: 780 });
+  // Vista previa de WhatsApp (rastreador): ve la pantalla con el resumen y NO abre cobros.
+  const antesBot = (await mock("_state")).sessions.length;
+  const bot = await fetch(`${BASE}/pagar/${link?.token}`, { headers: { "user-agent": "WhatsApp/2.24 facebookexternalhit" }, redirect: "manual" });
+  ok("la vista previa de WhatsApp recibe la página (200), no un redirect", bot.status === 200, String(bot.status));
+  ok("…y no abre ningún cobro en Stripe", (await mock("_state")).sessions.length === antesBot);
+  // Persona real: el link la manda DIRECTO a Stripe, sin pantalla intermedia ni segundo clic.
+  const cancelada = await cliente.pagina(`/pagar/${link?.token}?c=1`);
+  await cancelada.p.getByTestId("pay-button").waitFor({ timeout: 90000 });
+  ok("al cancelar en Stripe vuelve a la pantalla con el concepto, el monto y «Pagar»", (await cancelada.p.getByTestId("pay-concept").innerText()) === concepto && (await cancelada.p.getByTestId("pay-amount").innerText()).includes("1,500.50"));
+  ok("dice las formas de pago (tarjeta, OXXO, SPEI)", (await cancelada.p.getByText(/Formas de pago: Tarjeta, OXXO, Transferencia SPEI/).count()) === 1);
+  ok("no enseña nada de Stripe ni del negocio más que su nombre", !(await cancelada.p.content()).includes(GOOD_KEY));
+  await shot(cancelada.p, "pagos-6-link-publico");
+  await cancelada.p.close();
   const pub = await cliente.pagina(`/pagar/${link?.token}`);
-  ok("sin sesión, el link abre (200)", pub.status === 200, String(pub.status));
-  await pub.p.getByTestId("pay-button").waitFor({ timeout: 90000 });
-  ok("enseña el concepto y el monto", (await pub.p.getByTestId("pay-concept").innerText()) === concepto && (await pub.p.getByTestId("pay-amount").innerText()).includes("1,500.50"));
-  ok("dice las formas de pago (tarjeta, OXXO, SPEI)", (await pub.p.getByText(/Formas de pago: Tarjeta, OXXO, Transferencia SPEI/).count()) === 1);
-  ok("no enseña nada de Stripe ni del negocio más que su nombre", !(await pub.p.content()).includes(GOOD_KEY));
-  await shot(pub.p, "pagos-6-link-publico");
-  await Promise.all([pub.p.waitForURL(/stripe-mock\/checkout\//, { timeout: 60000 }), pub.p.getByTestId("pay-button").click()]);
-  ok("«Pagar» lleva a la página de Stripe", pub.p.url().includes("/api/dev/stripe-mock/checkout/"));
+  ok("sin sesión, abrir el link lleva directo a Stripe (sin segundo clic)", pub.p.url().includes("/api/dev/stripe-mock/checkout/"), pub.p.url());
   const st2 = await mock("_state");
   const ses = st2.sessions.at(-1);
   ok("la sesión de Stripe es un pago de $1,500.50 MXN", ses?.form?.mode === "payment" && ses.form["line_items[0][price_data][unit_amount]"] === "150050" && ses.form["line_items[0][price_data][currency]"] === "mxn", JSON.stringify(ses?.form));

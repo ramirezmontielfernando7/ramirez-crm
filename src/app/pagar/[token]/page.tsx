@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { PayClient } from "@/components/payments/pay-client";
 import { formatMoneyCents } from "@/lib/money";
 import { splitLinkToken, methodsLabel } from "@/lib/payments";
 import { runWithOrganization } from "@/lib/request-context";
 import { orgHasPagos } from "@/server/modules";
-import { confirmReturn, publicLinkOf } from "@/server/payments/store";
+import { checkRateLimit, clientIp } from "@/lib/rate-limit";
+import { confirmReturn, publicLinkOf, startCheckout } from "@/server/payments/store";
 import { isOrgActive } from "@/server/platform-admin/org-status";
 
 export const dynamic = "force-dynamic";
@@ -20,10 +23,10 @@ export default async function PayPage({
   searchParams,
 }: {
   params: Promise<{ token: string }>;
-  searchParams: Promise<{ ok?: string; sid?: string }>;
+  searchParams: Promise<{ ok?: string; sid?: string; c?: string }>;
 }) {
   const { token } = await params;
-  const { ok, sid } = await searchParams;
+  const { ok, sid, c } = await searchParams;
   const parts = splitLinkToken(token);
   const link =
     parts && (await isOrgActive(parts.organizationId)) && (await orgHasPagos(parts.organizationId))
@@ -37,6 +40,23 @@ export default async function PayPage({
         <p className="mt-2 text-sm text-text-3">Pídele a quien te lo mandó uno nuevo.</p>
       </PayShell>
     );
+  }
+  // Pago directo: quien abre el link va derecho a Stripe, sin pantalla intermedia.
+  // No aplica al volver de Stripe (?ok / ?c), ni a las vistas previas de WhatsApp
+  // y otros rastreadores (no deben abrir cobros), ni si el cobro ya no está listo.
+  if (link.active && !link.paid && ok !== "1" && c !== "1" && parts) {
+    const h = await headers();
+    const ua = h.get("user-agent") ?? "";
+    const isBot = !ua || /bot|crawl|spider|preview|whatsapp|facebookexternalhit|telegram|slack|curl|wget|embed/i.test(ua);
+    const limit = checkRateLimit(`pay:${clientIp(h)}`, { windowMs: 10 * 60 * 1000, max: 20 });
+    if (!isBot && limit.allowed) {
+      const orgId = parts.organizationId;
+      const url = await runWithOrganization(orgId, () => startCheckout(orgId, token))
+        .then((r) => r.url)
+        .catch(() => null);
+      // Si Stripe falla, se cae a la pantalla con el botón «Pagar» (reintento).
+      if (url) redirect(url);
+    }
   }
   // Al volver de Stripe se confirma el pago en ese momento, sin depender del aviso automático.
   const returned =

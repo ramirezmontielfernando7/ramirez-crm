@@ -291,7 +291,8 @@ export async function startCheckout(organizationId: string, token: string): Prom
     mode: monthly ? "subscription" : "payment",
     locale: "es-419",
     success_url: `${returnUrl}?ok=1&sid={CHECKOUT_SESSION_ID}`,
-    cancel_url: returnUrl,
+    // ?c=1: si la persona se arrepiente, vuelve a la pantalla con el botón (no se reabre Stripe sola).
+    cancel_url: `${returnUrl}?c=1`,
     "line_items": [
       {
         quantity: 1,
