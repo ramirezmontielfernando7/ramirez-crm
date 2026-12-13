@@ -291,7 +291,7 @@ export async function startCheckout(organizationId: string, token: string): Prom
     mode: monthly ? "subscription" : "payment",
     locale: "es-419",
     success_url: `${returnUrl}?ok=1&sid={CHECKOUT_SESSION_ID}`,
-    cancel_url: returnUrl,
+    cancel_url: `${returnUrl}?cancelado=1`,
     "line_items": [
       {
         quantity: 1,

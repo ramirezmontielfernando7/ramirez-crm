@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { PayClient } from "@/components/payments/pay-client";
 import { formatMoneyCents } from "@/lib/money";
 import { splitLinkToken, methodsLabel } from "@/lib/payments";
 import { runWithOrganization } from "@/lib/request-context";
 import { orgHasPagos } from "@/server/modules";
-import { confirmReturn, publicLinkOf } from "@/server/payments/store";
+import { confirmReturn, publicLinkOf, startCheckout } from "@/server/payments/store";
 import { isOrgActive } from "@/server/platform-admin/org-status";
 
 export const dynamic = "force-dynamic";
@@ -20,10 +22,10 @@ export default async function PayPage({
   searchParams,
 }: {
   params: Promise<{ token: string }>;
-  searchParams: Promise<{ ok?: string; sid?: string }>;
+  searchParams: Promise<{ ok?: string; sid?: string; cancelado?: string }>;
 }) {
   const { token } = await params;
-  const { ok, sid } = await searchParams;
+  const { ok, sid, cancelado } = await searchParams;
   const parts = splitLinkToken(token);
   const link =
     parts && (await isOrgActive(parts.organizationId)) && (await orgHasPagos(parts.organizationId))
@@ -43,6 +45,16 @@ export default async function PayPage({
     ok === "1" && parts && sid
       ? await runWithOrganization(parts.organizationId, () => confirmReturn(parts.organizationId, token, sid)).catch(() => null)
       : null;
+  // Directo: quien abre el link llega al cobro de Stripe sin pasar por una pantalla intermedia.
+  // Se queda aquí (con el botón) si volvió de Stripe, si canceló, si el link no está listo, si es el
+  // vistazo previo de WhatsApp/redes (un robot) o si Stripe no pudo abrir el cobro.
+  if (ok !== "1" && !cancelado && link.active && !link.paid && parts && !isLinkPreviewBot((await headers()).get("user-agent"))) {
+    const orgId = parts.organizationId;
+    const url = await runWithOrganization(orgId, () => startCheckout(orgId, token))
+      .then((r) => r.url)
+      .catch(() => null);
+    if (url) redirect(url);
+  }
   const amount = formatMoneyCents(link.amountCents, "MXN") ?? "";
   return (
     <PayShell>
@@ -80,4 +92,10 @@ function PayShell({ children }: { children: React.ReactNode }) {
       <div className="w-full max-w-sm rounded-xl border bg-surface p-6 shadow-pop">{children}</div>
     </main>
   );
+}
+
+/** Los robots que arman la vista previa de un link (WhatsApp, redes, buscadores) no deben abrir cobros. */
+function isLinkPreviewBot(ua: string | null): boolean {
+  if (!ua) return true;
+  return /bot|crawl|spider|preview|whatsapp|facebookexternalhit|facebot|slack|telegram|twitter|linkedin|discord|skype|embedly|curl|wget/i.test(ua);
 }

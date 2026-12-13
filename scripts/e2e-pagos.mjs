@@ -237,7 +237,7 @@ async function main() {
 
   console.log("\n== 4 · El cliente abre el link y paga ==");
   const cliente = await persona({ width: 390, height: 780 });
-  const pub = await cliente.pagina(`/pagar/${link?.token}`);
+  const pub = await cliente.pagina(`/pagar/${link?.token}?cancelado=1`);
   ok("sin sesión, el link abre (200)", pub.status === 200, String(pub.status));
   await pub.p.getByTestId("pay-button").waitFor({ timeout: 90000 });
   ok("enseña el concepto y el monto", (await pub.p.getByTestId("pay-concept").innerText()) === concepto && (await pub.p.getByTestId("pay-amount").innerText()).includes("1,500.50"));
@@ -245,7 +245,7 @@ async function main() {
   ok("no enseña nada de Stripe ni del negocio más que su nombre", !(await pub.p.content()).includes(GOOD_KEY));
   await shot(pub.p, "pagos-6-link-publico");
   await Promise.all([pub.p.waitForURL(/stripe-mock\/checkout\//, { timeout: 60000 }), pub.p.getByTestId("pay-button").click()]);
-  ok("«Pagar» lleva a la página de Stripe", pub.p.url().includes("/api/dev/stripe-mock/checkout/"));
+  ok("«Pagar» (tras cancelar) lleva a la página de Stripe", pub.p.url().includes("/api/dev/stripe-mock/checkout/"));
   const st2 = await mock("_state");
   const ses = st2.sessions.at(-1);
   ok("la sesión de Stripe es un pago de $1,500.50 MXN", ses?.form?.mode === "payment" && ses.form["line_items[0][price_data][unit_amount]"] === "150050" && ses.form["line_items[0][price_data][currency]"] === "mxn", JSON.stringify(ses?.form));
@@ -254,6 +254,12 @@ async function main() {
   const [co] = await sql`select status, stripe_session_id from payment_checkout where organization_id = ${orgId} and link_id = ${link?.id}`;
   ok("el cobro quedó «abierto» y el link cuenta 1 apertura", co?.status === "open" && co.stripe_session_id === ses?.id && (await sql`select opens from payment_link where id = ${link?.id}`)[0].opens === 1, JSON.stringify(co));
   await pub.p.close();
+  // Directo: abrir el link lleva al cobro de Stripe sin pantalla intermedia ni segundo toque.
+  const ld = await O.call("POST", "/api/payments/links", { concept: `Directo ${RUN}`, amountCents: 90000 });
+  const clienteD = await persona({ width: 390, height: 780 });
+  await clienteD.pagina(`/pagar/${ld.json?.link?.token}`).catch(() => null);
+  await hasta(async () => clienteD.ctx.pages().some((x) => x.url().includes("/api/dev/stripe-mock/checkout/")), 60000);
+  ok("abrir el link lleva directo a Stripe, sin segundo paso", clienteD.ctx.pages().some((x) => x.url().includes("/api/dev/stripe-mock/checkout/")));
 
   console.log("\n== 4b · Confirmar sin esperar el aviso (webhook) ==");
   const lc = await O.call("POST", "/api/payments/links", { concept: `Volver de Stripe ${RUN}`, amountCents: 80000 });
