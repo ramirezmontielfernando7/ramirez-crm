@@ -1,6 +1,6 @@
-# Vocero CRM
+# Vocero CRM (Dashfort)
 
-[![CI](https://github.com/kevinrivm/vocero-crm/actions/workflows/ci.yml/badge.svg)](https://github.com/kevinrivm/vocero-crm/actions/workflows/ci.yml)
+[![CI](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/workflows/ci.yml/badge.svg)](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **El CRM de WhatsApp open source con un agente de IA que se pone a prueba solo.**
@@ -10,6 +10,15 @@ bandeja en tiempo real, pipeline de ventas, un agente de IA con el conocimiento
 de tu negocio y un **Laboratorio** donde clientes simulados lo evalúan antes de
 que hable con clientes reales. Una instancia = un negocio, en tu propio
 servidor, con tus datos.
+
+> **Sobre este repositorio.** Es un fork mantenido de
+> [Vocero CRM](https://github.com/kevinrivm/vocero-crm) (MIT, creado por Kevin
+> Rivera), adaptado en producción como **Dashfort** por Demfort: roles,
+> etiquetas, campañas, multi-organización, Embedded Signup de Meta y un
+> conector MCP para que otras IAs operen el CRM. Mantiene la licencia MIT y el
+> crédito al proyecto original. Para colaborar, mira
+> [CONTRIBUTING.md](CONTRIBUTING.md); para reportar una vulnerabilidad,
+> [SECURITY.md](SECURITY.md).
 
 ¿Ya tienes tu propio agente? Puedes apagar el de Vocero y conectar el tuyo por
 la [API de servicio `/api/bot/*`](#-trae-tu-propio-agente): el token de WhatsApp
