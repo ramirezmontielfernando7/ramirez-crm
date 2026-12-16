@@ -48,9 +48,9 @@ it("DF-17: captura el popup del SDK, restaura window.open y deja de aceptar mens
   const fetch = vi.fn(async () => Response.json({ displayPhoneNumber: "local mock" }));
   vi.stubGlobal("fetch", fetch);
   const card = EmbeddedSignupCard({ config: { appId: "test", configId: "test", graphApiVersion: "v25.0" }, connected: false, onConnected: vi.fn() });
-  const send = (source: MessageEventSource | null) => listeners.forEach((listener) => listener({
+  const send = (source: MessageEventSource | null, event = "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING") => listeners.forEach((listener) => listener({
     source, origin: "https://www.facebook.com",
-    data: { type: "WA_EMBEDDED_SIGNUP", event: "FINISH", data: { waba_id: "waba", phone_number_id: "phone" } },
+    data: { type: "WA_EMBEDDED_SIGNUP", event, data: { waba_id: "waba", phone_number_id: "phone" } },
   } as MessageEvent));
   send(popup);
   expect(fetch).not.toHaveBeenCalled();
@@ -58,12 +58,23 @@ it("DF-17: captura el popup del SDK, restaura window.open y deja de aceptar mens
   await Promise.resolve();
   expect(open).toHaveBeenCalledOnce();
   expect(fakeWindow.open).toBe(open);
+  expect(fakeWindow.FB.login).toHaveBeenCalledWith(expect.any(Function), expect.objectContaining({
+    extras: expect.objectContaining({ featureType: "whatsapp_business_app_onboarding" }),
+  }));
+  loginCallback({ authResponse: { code: "wrong-flow" } });
+  send(popup, "FINISH");
+  expect(fetch).not.toHaveBeenCalled();
+  connectButton(card)!.onClick();
+  await Promise.resolve();
   loginCallback({ authResponse: { code: "test-code" } });
   send({} as Window);
   send(null);
   expect(fetch).not.toHaveBeenCalled();
   send(popup);
   expect(fetch).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalledWith("/api/settings/whatsapp/embedded-signup", expect.objectContaining({
+    body: JSON.stringify({ code: "test-code", wabaId: "waba", phoneNumberId: "phone", flow: "business_app" }),
+  }));
   send(popup);
   expect(fetch).toHaveBeenCalledOnce();
 });

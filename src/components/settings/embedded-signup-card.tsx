@@ -148,6 +148,7 @@ export function EmbeddedSignupCard({
 
   // Lo que va llegando de Meta en esta vuelta; se envía cuando estén los dos.
   const pending = useRef<{ code: string | null; data: SignupData | null; label: string }>({ code: null, data: null, label: "" });
+  const requestedFlow = useRef<Flow>(flow);
   const sent = useRef(false);
   const signupWindow = useRef<Window | null | undefined>(null);
 
@@ -216,6 +217,13 @@ export function EmbeddedSignupCard({
         );
         return;
       }
+      // Meta también permite crear un número durante el flujo de coexistencia.
+      // Un FINISH genérico no autoriza a registrar el número con un PIN.
+      if (requestedFlow.current === "business_app" && msg.data.flow !== "business_app") {
+        cancelSignup();
+        setError("Meta no confirmó la coexistencia. Dashfort detuvo el registro. Vuelve a conectar el número que ya usas en WhatsApp Business.");
+        return;
+      }
       pending.current.data = msg.data;
       void finish();
     }
@@ -237,6 +245,7 @@ export function EmbeddedSignupCard({
     setPhase("waiting");
     pending.current = { code: null, data: null, label: label.trim() };
     const attempt = pending.current;
+    requestedFlow.current = flow;
     sent.current = false;
     signupWindow.current = null;
     let fb: FbSdk;
@@ -362,10 +371,10 @@ export function EmbeddedSignupCard({
             onSelect={() => setFlow("business_app")}
             icon={<Smartphone className="h-5 w-5" />}
             title="En la app WhatsApp Business de mi celular"
-            badge="Lo más común"
+            badge="Coexistencia"
           >
-            Sigues contestando desde tu celular y además desde Dashfort, con el mismo número. Se traen tus contactos y
-            los chats de los últimos 6 meses.
+            Usa el mismo número en tu celular y en Dashfort. Si compartes el historial, podrás importar hasta 6 meses
+            de chats individuales. Los grupos se quedan en el celular.
           </FlowOption>
           <FlowOption
             disabled={phase !== "idle"}
@@ -392,8 +401,9 @@ export function EmbeddedSignupCard({
 
         {flow === "business_app" ? (
           <p className="text-sm text-muted-foreground" data-testid="pasos-celular">
-            Confirma la conexión en WhatsApp Business con el QR o el mensaje de Meta. Al conectar, se cierran las
-            sesiones vinculadas y se desactivan las listas de difusión del celular.
+            Escribe tu número actual en Facebook. Cuando reconozcas tu perfil, confirma en WhatsApp Business y elige
+            compartir el historial. Si solo ves la opción de crear un número o usar uno virtual, detente.
+            Al conectar, se cierran las sesiones vinculadas y se desactivan las listas de difusión del celular.
           </p>
         ) : (
           <div className="space-y-3" data-testid="pasos-numero-nuevo">
