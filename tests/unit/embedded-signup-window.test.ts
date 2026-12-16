@@ -7,7 +7,10 @@ vi.mock("react", async (original) => ({
   ...await original<typeof import("react")>(),
   useState: (value: unknown) => [value, vi.fn()],
   useRef: (value: unknown) => ({ current: value }),
-  useEffect: (effect: () => () => void) => { hooks.cleanups.push(effect()); },
+  useEffect: (effect: () => void | (() => void)) => {
+    const cleanup = effect();
+    if (cleanup) hooks.cleanups.push(cleanup);
+  },
 }));
 afterEach(() => {
   hooks.cleanups.splice(0).forEach((cleanup) => cleanup());

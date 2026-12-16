@@ -45,20 +45,29 @@ let sdkPromise: Promise<FbSdk> | null = null;
 function loadSdk(config: EmbeddedSignupConfig): Promise<FbSdk> {
   if (sdkPromise) return sdkPromise;
   sdkPromise = new Promise<FbSdk>((resolve, reject) => {
-    window.fbAsyncInit = () => {
-      if (!window.FB) return reject(new Error("sdk"));
-      window.FB.init({ appId: config.appId, autoLogAppEvents: true, xfbml: false, version: config.graphApiVersion });
-      resolve(window.FB);
-    };
     const script = document.createElement("script");
+    const fail = () => {
+      clearTimeout(timer);
+      script.remove();
+      sdkPromise = null;
+      reject(new Error("sdk"));
+    };
+    const timer = setTimeout(fail, 15000);
+    window.fbAsyncInit = () => {
+      if (!window.FB) return fail();
+      try {
+        window.FB.init({ appId: config.appId, autoLogAppEvents: false, xfbml: false, version: config.graphApiVersion });
+        clearTimeout(timer);
+        resolve(window.FB);
+      } catch {
+        fail();
+      }
+    };
     script.src = SDK_URL;
     script.async = true;
     script.defer = true;
     script.crossOrigin = "anonymous";
-    script.onerror = () => {
-      sdkPromise = null;
-      reject(new Error("sdk"));
-    };
+    script.onerror = fail;
     document.body.appendChild(script);
   });
   return sdkPromise;
@@ -131,30 +140,40 @@ export function EmbeddedSignupCard({
   const [copiedPin, setCopiedPin] = useState(false);
   const [doneFlow, setDoneFlow] = useState<Flow | null>(null);
   const [label, setLabel] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<"idle" | "waiting" | "saving">("idle");
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   // DF-14: lo que falta aunque el número haya quedado guardado.
   const [warnings, setWarnings] = useState<string[]>([]);
 
   // Lo que va llegando de Meta en esta vuelta; se envía cuando estén los dos.
-  const pending = useRef<{ code: string | null; data: SignupData | null }>({ code: null, data: null });
+  const pending = useRef<{ code: string | null; data: SignupData | null; label: string }>({ code: null, data: null, label: "" });
   const sent = useRef(false);
   const signupWindow = useRef<Window | null | undefined>(null);
 
-  const canStart = !busy;
+  // Precargar para que la ventana se abra durante el clic, incluso en Safari.
+  useEffect(() => {
+    void loadSdk(config).catch(() => {});
+  }, [config]);
+
+  function cancelSignup() {
+    pending.current = { code: null, data: null, label: "" };
+    signupWindow.current = null;
+    setPhase("idle");
+  }
 
   async function finish() {
-    const { code, data } = pending.current;
+    const { code, data, label: numberLabel } = pending.current;
     if (!code || !data || sent.current) return;
     sent.current = true;
+    setPhase("saving");
     signupWindow.current = null;
     const res = await fetch("/api/settings/whatsapp/embedded-signup", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code, ...data, ...(data.flow === "new_number" ? { pin } : {}), ...(label.trim() ? { label: label.trim() } : {}) }),
+      body: JSON.stringify({ code, ...data, ...(data.flow === "new_number" ? { pin } : {}), ...(numberLabel ? { label: numberLabel } : {}) }),
     }).catch(() => null);
-    setBusy(false);
+    setPhase("idle");
     const json = (await res?.json().catch(() => null)) as {
       displayPhoneNumber?: string;
       webhook?: "subscribed" | "override_kept" | "failed";
@@ -183,17 +202,17 @@ export function EmbeddedSignupCard({
       if (!msg) return;
       if (msg.kind === "incomplete") {
         signupWindow.current = null;
-        setBusy(false);
+        setPhase("idle");
         setError("Facebook terminó sin elegir un número de WhatsApp, así que no hay nada que conectar. Vuelve a empezar y agrega tu número en la ventana de Facebook.");
         return;
       }
       if (msg.kind === "cancel") {
         signupWindow.current = null;
-        setBusy(false);
+        setPhase("idle");
         setError(
           msg.error
             ? `Facebook no pudo terminar la conexión (${msg.error}). Revisa la ayuda de abajo o pídenos ayuda y lo vemos contigo.`
-            : "Cerraste la ventana de Facebook antes de terminar. Cuando quieras, vuelve a dar clic en «Conectar mi WhatsApp»."
+            : "Cerraste la ventana de Facebook antes de terminar. Cuando quieras, vuelve a dar clic en «Continuar con Facebook»."
         );
         return;
       }
@@ -204,6 +223,7 @@ export function EmbeddedSignupCard({
     return () => {
       window.removeEventListener("message", onMessage);
       signupWindow.current = null;
+      pending.current = { code: null, data: null, label: "" };
     };
     // finish lee de refs y del PIN actual; se vuelve a registrar si cambia el PIN.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -214,15 +234,18 @@ export function EmbeddedSignupCard({
     setDone(null);
     setDoneFlow(null);
     setWarnings([]);
-    setBusy(true);
-    pending.current = { code: null, data: null };
+    setPhase("waiting");
+    pending.current = { code: null, data: null, label: label.trim() };
+    const attempt = pending.current;
     sent.current = false;
     signupWindow.current = null;
     let fb: FbSdk;
     try {
       fb = await loadSdk(config);
+      if (pending.current !== attempt) return;
     } catch {
-      setBusy(false);
+      if (pending.current !== attempt) return;
+      setPhase("idle");
       setError("No se pudo abrir Facebook. Revisa que tu navegador no bloquee ventanas emergentes y vuelve a intentar.");
       return;
     }
@@ -239,10 +262,11 @@ export function EmbeddedSignupCard({
     try {
       fb.login(
         (res) => {
+          if (pending.current !== attempt || signupWindow.current === null || sent.current) return;
           const code = res.authResponse?.code;
           if (!code) {
             signupWindow.current = null;
-            setBusy(false);
+            setPhase("idle");
             setError((prev) => prev ?? "No se completó el permiso en Facebook. Vuelve a intentar.");
             return;
           }
@@ -260,6 +284,14 @@ export function EmbeddedSignupCard({
           },
         }
       );
+      if (signupWindow.current === null && !sent.current) {
+        setPhase("idle");
+        setError((prev) => prev ?? "Permite las ventanas emergentes para Dashfort y vuelve a intentarlo.");
+      }
+    } catch {
+      signupWindow.current = null;
+      setPhase("idle");
+      setError("Facebook no pudo abrir el registro. Vuelve a intentarlo.");
     } finally {
       window.open = open;
     }
@@ -317,26 +349,15 @@ export function EmbeddedSignupCard({
     <Card data-testid="conectar-facebook">
       <CardHeader>
         <CardTitle>{connected ? "Conectar otro número" : "Conectar mi WhatsApp"}</CardTitle>
-        <CardDescription>
-          Es la forma oficial y la más fácil: entras con tu cuenta de Facebook y Meta te guía. No copias IDs ni tokens.
+        <CardDescription data-testid="antes-de-empezar">
+          Ten tu celular a mano e inicia sesión en Facebook como administrador del portafolio de tu negocio.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="rounded-md border bg-muted/40 p-3 text-xs" data-testid="antes-de-empezar">
-          <p className="mb-1 font-medium">Antes de empezar, ten a la mano:</p>
-          <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
-            <li>Tu cuenta de Facebook, con permiso de administrador en el portafolio comercial de tu negocio (si no tienes uno, Facebook te ayuda a crearlo).</li>
-            <li>El celular donde está o estará el número, con señal.</li>
-            <li>
-              Un número que todavía no esté dado de alta en otra plataforma de WhatsApp. Si lo usa otro proveedor, primero
-              hay que desvincularlo.
-            </li>
-          </ul>
-        </div>
-
         <p className="text-sm font-medium">¿Dónde está hoy el número que quieres conectar?</p>
         <div className="grid gap-3 md:grid-cols-2" role="radiogroup" aria-label="¿Dónde está hoy tu número?">
           <FlowOption
+            disabled={phase !== "idle"}
             selected={flow === "business_app"}
             onSelect={() => setFlow("business_app")}
             icon={<Smartphone className="h-5 w-5" />}
@@ -347,6 +368,7 @@ export function EmbeddedSignupCard({
             los chats de los últimos 6 meses.
           </FlowOption>
           <FlowOption
+            disabled={phase !== "idle"}
             selected={flow === "new_number"}
             onSelect={() => setFlow("new_number")}
             icon={<SquarePlus className="h-5 w-5" />}
@@ -360,6 +382,7 @@ export function EmbeddedSignupCard({
           <Label htmlFor="es-label">Nombre del número (opcional)</Label>
           <Input
             id="es-label"
+            disabled={phase !== "idle"}
             maxLength={40}
             placeholder="Ej. Ventas Mérida"
             value={label}
@@ -368,34 +391,13 @@ export function EmbeddedSignupCard({
         </div>
 
         {flow === "business_app" ? (
-          <div className="rounded-md border bg-muted/40 p-3 text-xs" data-testid="pasos-celular">
-            <p className="mb-1 font-medium">Ten tu celular a la mano. Así funciona:</p>
-            <ol className="list-decimal space-y-0.5 pl-4 text-muted-foreground">
-              <li>Da clic en «Conectar mi WhatsApp»: se abre una ventana de Facebook. Inicia sesión.</li>
-              <li>Elige o crea el portafolio de tu negocio y escribe tu número de WhatsApp Business (país México +52).</li>
-              <li>
-                Facebook te pide confirmar que el número es tuyo: escanea el código QR con WhatsApp Business en tu celular
-                (Ajustes → el escáner) o toca «Conectar» y «Confirmar» en el mensaje que te llega ahí. Necesitas la
-                versión 2.24.17 o más nueva. Si te pide un código, escríbelo en la ventana de Facebook, no aquí.
-              </li>
-              <li>Acepta los permisos. La ventana se cierra y Dashfort queda conectado solo.</li>
-            </ol>
-            <p className="mt-2 text-muted-foreground">
-              Al conectar se cierran las sesiones de WhatsApp Web y de otros dispositivos vinculados (después las puedes
-              volver a vincular) y las listas de difusión dejan de funcionar en el celular.
-            </p>
-          </div>
+          <p className="text-sm text-muted-foreground" data-testid="pasos-celular">
+            Confirma la conexión en WhatsApp Business con el QR o el mensaje de Meta. Al conectar, se cierran las
+            sesiones vinculadas y se desactivan las listas de difusión del celular.
+          </p>
         ) : (
-          <div className="space-y-3">
-            <div className="rounded-md border bg-muted/40 p-3 text-xs" data-testid="pasos-numero-nuevo">
-              <p className="mb-1 font-medium">Ten a la mano el teléfono con ese número. Así funciona:</p>
-              <ol className="list-decimal space-y-0.5 pl-4 text-muted-foreground">
-                <li>Da clic en «Conectar mi WhatsApp» e inicia sesión.</li>
-                <li>En la ventana de Facebook escribe tu número nuevo y elige cómo recibir el código: mensaje (SMS) o llamada. Si es un teléfono fijo, elige llamada.</li>
-                <li>Meta manda un código de 6 dígitos a ese número. Escríbelo ahí mismo, en la ventana de Facebook (Dashfort no te pide ningún código).</li>
-                <li>Al cerrar la ventana, Dashfort activa el número y queda listo.</li>
-              </ol>
-            </div>
+          <div className="space-y-3" data-testid="pasos-numero-nuevo">
+            <p className="text-sm text-muted-foreground">Verifica tu número por SMS o llamada en la ventana de Facebook.</p>
             <PinBox pin={pin} copied={copiedPin} onCopy={() => void copyPin()} compact />
           </div>
         )}
@@ -406,9 +408,12 @@ export function EmbeddedSignupCard({
           </p>
         )}
 
-        <Button disabled={!canStart} onClick={() => void start()} data-testid="boton-conectar-facebook">
-          {busy ? "Esperando a Facebook…" : "Conectar mi WhatsApp"}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={phase !== "idle"} onClick={() => void start()} data-testid="boton-conectar-facebook">
+            {phase === "waiting" ? "Esperando a Facebook…" : phase === "saving" ? "Conectando…" : "Continuar con Facebook"}
+          </Button>
+          {phase === "waiting" && <Button variant="outline" onClick={cancelSignup}>Cancelar</Button>}
+        </div>
 
         <details className="rounded-md border p-3 text-xs" data-testid="ayuda-errores-facebook">
           <summary className="cursor-pointer text-sm font-medium">¿Facebook te muestra un error?</summary>
@@ -456,6 +461,7 @@ function PinBox({ pin, copied, onCopy, compact }: { pin: string; copied: boolean
 }
 
 function FlowOption({
+  disabled,
   selected,
   onSelect,
   icon,
@@ -463,6 +469,7 @@ function FlowOption({
   badge,
   children,
 }: {
+  disabled: boolean;
   selected: boolean;
   onSelect: () => void;
   icon: React.ReactNode;
@@ -473,6 +480,7 @@ function FlowOption({
   return (
     <button
       type="button"
+      disabled={disabled}
       role="radio"
       aria-checked={selected}
       onClick={onSelect}
@@ -505,7 +513,7 @@ export function connectionWarnings(r: {
   const out: string[] = [];
   if (r.webhook === "failed") {
     out.push(
-      "Meta no confirmó que nos avise de los mensajes nuevos: puede que no te lleguen a Dashfort. Vuelve a dar clic en «Conectar mi WhatsApp» en unos minutos."
+      "Meta no confirmó que nos avise de los mensajes nuevos: puede que no te lleguen a Dashfort. Vuelve a dar clic en «Continuar con Facebook» en unos minutos."
     );
   }
   if (r.coexistence && (r.historyRequested === false || r.contactsRequested === false)) {

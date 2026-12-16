@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { isValidPhoneNumberId, isValidWabaId } from "@/server/whatsapp/credentials";
+import { facebookOpenFor } from "@/server/whatsapp/connection-request";
 import { exchangeCodeForToken, registerPhoneNumber } from "@/server/whatsapp/embedded-signup";
 import { storeConnection, validateConnection } from "@/server/whatsapp/save-connection";
 import { requestCoexistenceSync } from "@/server/whatsapp/coexistence";
@@ -30,6 +31,9 @@ const postSchema = z.object({
  * conectado por el MISMO camino que la conexión manual.
  */
 export const POST = withAuth(async (session, req: Request) => {
+  if (!facebookOpenFor(session.organizationId)) {
+    return apiError(403, "signup_closed", "El registro con Facebook todavía no está disponible para tu empresa.");
+  }
   const body = await parseBody(req, postSchema);
   if (!body.ok) return body.response;
   const { code, wabaId, phoneNumberId, flow, pin, label } = body.data;

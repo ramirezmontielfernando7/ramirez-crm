@@ -130,9 +130,9 @@ describe("registerPhoneNumber", () => {
   });
 });
 
-describe("Facebook oculto por defecto", () => {
-  it("sin FACEBOOK_UI_ENABLED no hay «Conectar con Facebook»", () => {
-    vi.stubEnv("FACEBOOK_UI_ENABLED", "");
-    expect(embeddedSignupConfig()).toBeNull();
+describe("Registro de WhatsApp independiente de Messenger", () => {
+  it.each(["", "false"])("con FACEBOOK_UI_ENABLED=%s conserva la configuración de WhatsApp", (flag) => {
+    vi.stubEnv("FACEBOOK_UI_ENABLED", flag);
+    expect(embeddedSignupConfig()?.configId).toBe("555444333");
   });
 });

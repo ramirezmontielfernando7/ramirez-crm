@@ -26,8 +26,8 @@ export async function orgHasAtribucion(organizationId: string): Promise<boolean>
 }
 
 /**
- * Messenger y «Conectar con Facebook» están ocultos hasta probarlos.
- * Para reactivarlos: FACEBOOK_UI_ENABLED=true (el código y los datos siguen).
+ * Messenger está oculto por defecto.
+ * Para reactivarlo: FACEBOOK_UI_ENABLED=true (el código y los datos siguen).
  */
 function facebookUiEnabled(): boolean {
   return process.env.FACEBOOK_UI_ENABLED === "true";

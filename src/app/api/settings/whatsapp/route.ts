@@ -18,10 +18,8 @@ export const GET = withAuth(async (session) => {
   const creds = await getCredentialsByOrg(session.organizationId);
   // Tech Provider: lo público que necesita el botón «Conectar con Facebook»
   // (null = la plataforma aún no lo configura; queda la conexión manual).
-  const embeddedSignup = embeddedSignupConfig();
-  // «Conectar con Facebook» solo funciona para clientes cuando Meta aprueba la app:
-  // mientras tanto, «Solicitar conexión» (y la fecha de la última solicitud).
   const facebookOpen = facebookOpenFor(session.organizationId);
+  const embeddedSignup = facebookOpen ? embeddedSignupConfig() : null;
   const connectionRequest = await lastConnectionRequest(session.organizationId).catch(() => null);
   const connectionRequestAt = connectionRequest?.at ?? null;
   const connectionRequestKind = connectionRequest?.kind ?? null;
