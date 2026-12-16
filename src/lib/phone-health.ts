@@ -14,7 +14,7 @@ export type PhoneHealthSnapshot = {
 
 export type HealthAlert = {
   level: "warning" | "danger";
-  code: "quality_low" | "quality_dropped" | "number_status" | "account_event" | "usage_near_limit";
+  code: "quality_low" | "quality_dropped" | "number_status" | "account_event" | "billing_change" | "usage_near_limit";
   message: string;
 };
 
@@ -103,7 +103,7 @@ export function computeHealthAlerts(input: {
     const creditChanged = kind === "LOC_CHANGED" && !("restriction_info" in ev);
     out.push({
       level: creditChanged ? "warning" : "danger",
-      code: "account_event",
+      code: creditChanged ? "billing_change" : "account_event",
       message: creditChanged
         ? "Meta informó de un cambio en la línea de crédito. Revisa la facturación de esta cuenta en el Administrador de WhatsApp."
         : `Meta envió un aviso sobre tu cuenta de WhatsApp Business (${kind}). Revísalo en el Administrador de WhatsApp.`,

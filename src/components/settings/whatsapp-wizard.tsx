@@ -436,6 +436,11 @@ function OfficialNumberCard({
 }) {
   const [summary, setSummary] = useState<HealthSummaryDto | null>(null);
   const [busy, setBusy] = useState(false);
+  const [dismissedBilling, setDismissedBilling] = useState<string | null>(null);
+  const billingDismissKey = `billing-alert-dismissed:${connection.phoneNumberId}`;
+  useEffect(() => {
+    try { setDismissedBilling(localStorage.getItem(billingDismissKey)); } catch { setDismissedBilling(null); }
+  }, [billingDismissKey]);
   const healthUrl = `/api/number-health?number=${encodeURIComponent(connection.phoneNumberId)}`;
   const load = useCallback(async () => {
     const res = await fetchJson<HealthSummaryDto>(healthUrl);
@@ -575,10 +580,13 @@ function OfficialNumberCard({
             Conéctalo de nuevo con «Conectar otro número» y quita esta tarjeta con «Quitar».
           </p>
         )}
-        {summary?.alerts.map((a) => (
-          <p key={a.code} className={a.level === "danger" ? "text-sm text-danger-text" : "text-sm text-warning-text"}>
-            {a.message}
-          </p>
+        {summary?.alerts.filter((a) => a.code !== "billing_change" || dismissedBilling !== today?.fetchedAt).map((a) => (
+          <div key={a.code} className="flex items-start gap-2">
+            <p className={a.level === "danger" ? "flex-1 text-sm text-danger-text" : "flex-1 text-sm text-warning-text"}>{a.message}</p>
+            {a.code === "billing_change" && (
+              <button type="button" aria-label="Cerrar aviso de facturación" className="rounded px-1 text-muted-foreground hover:bg-black/5" onClick={() => { const value = today?.fetchedAt ?? ""; try { localStorage.setItem(billingDismissKey, value); } catch {} setDismissedBilling(value); }}>×</button>
+            )}
+          </div>
         ))}
       </CardContent>
     </Card>

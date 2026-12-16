@@ -143,7 +143,7 @@ export function NumberHealthBanner({ campaigns }: { campaigns: boolean }) {
     const load = async () => {
       const res = await fetchJson<HealthSummaryDto>("/api/number-health");
       // Sin datos el aviso simplemente no aparece; la tarjeta muestra el error.
-      if (alive && res.ok) setAlerts(res.data.alerts);
+      if (alive && res.ok) setAlerts(res.data.alerts.filter((alert) => alert.code !== "billing_change"));
     };
     void load();
     const t = setInterval(() => void load(), BANNER_REFRESH_MS);
