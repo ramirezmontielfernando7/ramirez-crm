@@ -10,7 +10,7 @@ const log = logger("embedded-signup");
  * El navegador corre el flujo de Meta y nos entrega tres cosas: un CÓDIGO de
  * un solo uso (vence a los 30 s), el `waba_id` y el `phone_number_id`. Aquí
  * el servidor cambia el código por el token de negocio del cliente (un token
- * con alcance solo a SUS activos, sin vencimiento) y, si el número es nuevo,
+ * con alcance solo a SUS activos y vigencia según la configuración de Meta) y, si el número es nuevo,
  * lo registra en la Cloud API. Lo demás (validar, guardar cifrado, suscribir
  * la app) es el mismo camino que la conexión manual.
  */
