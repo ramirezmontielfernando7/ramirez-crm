@@ -25,6 +25,18 @@ describe("salud del número", () => {
     expect(alerts.map((a) => a.code)).toEqual(["number_status"]);
   });
 
+  it("un cambio de línea de crédito avisa sin alarma salvo que haya una restricción", () => {
+    const alerts = (extra: Record<string, unknown>) =>
+      computeHealthAlerts({
+        today: snap({ accountEvent: { event: "LOC_CHANGED", ...extra } }),
+        previous: null,
+        usage: 0,
+        usageAlertPercent: 80,
+      });
+    expect(alerts({})).toMatchObject([{ level: "warning", message: expect.stringContaining("facturación") }]);
+    expect(alerts({ restriction_info: {} })).toMatchObject([{ level: "danger" }]);
+  });
+
   it("el límite se lee de Meta, no se inventa", () => {
     expect(parseMessagingLimit("TIER_250")).toBe(250);
     expect(parseMessagingLimit("TIER_1K")).toBe(1000);

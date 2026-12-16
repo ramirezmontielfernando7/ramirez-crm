@@ -100,10 +100,13 @@ export function computeHealthAlerts(input: {
   if (today.accountEvent && today.accountEvent.event !== "WEBHOOK_CONFIG_UPDATED") {
     const ev = today.accountEvent;
     const kind = typeof ev.event === "string" ? ev.event : "evento de cuenta";
+    const creditChanged = kind === "LOC_CHANGED" && !("restriction_info" in ev);
     out.push({
-      level: "danger",
+      level: creditChanged ? "warning" : "danger",
       code: "account_event",
-      message: `Meta envió un aviso sobre tu cuenta de WhatsApp Business (${kind}). Revísalo en el Administrador de WhatsApp.`,
+      message: creditChanged
+        ? "Meta informó de un cambio en la línea de crédito. Revisa la facturación de esta cuenta en el Administrador de WhatsApp."
+        : `Meta envió un aviso sobre tu cuenta de WhatsApp Business (${kind}). Revísalo en el Administrador de WhatsApp.`,
     });
   }
   const limit = today.messagingLimitValue;
