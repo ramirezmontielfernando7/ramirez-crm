@@ -96,7 +96,8 @@ export function computeHealthAlerts(input: {
       message: `Meta reporta el número como «${today.status}». Revísalo en el Administrador de WhatsApp.`,
     });
   }
-  if (today.accountEvent) {
+  // Meta puede avisar del cambio de webhook al conectar el número.
+  if (today.accountEvent && today.accountEvent.event !== "WEBHOOK_CONFIG_UPDATED") {
     const ev = today.accountEvent;
     const kind = typeof ev.event === "string" ? ev.event : "evento de cuenta";
     out.push({

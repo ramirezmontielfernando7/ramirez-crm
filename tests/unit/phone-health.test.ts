@@ -17,6 +17,14 @@ const snap = (p: Partial<PhoneHealthSnapshot>): PhoneHealthSnapshot => ({
 });
 
 describe("salud del número", () => {
+  it("actualizar el webhook no dispara una alarma ni oculta una desconexión", () => {
+    const accountEvent = { event: "WEBHOOK_CONFIG_UPDATED" };
+    const input = { previous: null, usage: 0, usageAlertPercent: 80 };
+    expect(computeHealthAlerts({ ...input, today: snap({ accountEvent }) })).toEqual([]);
+    const alerts = computeHealthAlerts({ ...input, today: snap({ accountEvent, status: "DISCONNECTED" }) });
+    expect(alerts.map((a) => a.code)).toEqual(["number_status"]);
+  });
+
   it("el límite se lee de Meta, no se inventa", () => {
     expect(parseMessagingLimit("TIER_250")).toBe(250);
     expect(parseMessagingLimit("TIER_1K")).toBe(1000);
