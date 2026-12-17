@@ -127,6 +127,8 @@ describe("gestión masiva por carga, etiqueta y selección", () => {
     const first = await preview(request);
     expect(first).toMatchObject({ eligible: 2, matched: 3, existing: 1, shared: 0 });
     await upload(org, "name,phone\nCompartido,524620000012");
+    // Una ficha en varias cargas adicionales sigue contando como una compartida.
+    await upload(org, "name,phone\nCompartido,524620000012", false, "Otra carga");
     expect((await apply(request, first)).status).toBe(409);
     const second = await preview(request);
     expect(second).toMatchObject({ eligible: 1, matched: 3, existing: 1, shared: 1 });
@@ -134,6 +136,30 @@ describe("gestión masiva por carga, etiqueta y selección", () => {
     const contacts = await sys().select().from(schema.contact).where(eq(schema.contact.organizationId, org));
     expect(contacts.filter((r) => r.trashedByAction).map((r) => r.name)).toEqual(["Nuevo"]);
     expect(contacts).toHaveLength(3);
+  });
+
+  it("respeta privados, grupos y laboratorio al consultar los miembros de una carga", async () => {
+    const org = await tenant();
+    await upload(org, "name,phone\nPrivado,524620000050\nGrupo,524620000051\nLaboratorio,524620000052\nMixto,524620000053\nNormal,524620000054");
+    const db = sys();
+    const rows = await db.select().from(schema.contact).where(eq(schema.contact.organizationId, org));
+    const idOf = (name: string) => rows.find((row) => row.name === name)!.id;
+    const numberId = newId("directNumber");
+    await db.insert(schema.directNumber).values({ id: numberId, organizationId: org, userId: owner });
+    await db.update(schema.contact).set({ privateToNumberId: numberId }).where(eq(schema.contact.id, idOf("Privado")));
+    await db.update(schema.contact).set({ waGroupJid: "120363000000000001@g.us", phone: null }).where(eq(schema.contact.id, idOf("Grupo")));
+    await db.insert(schema.conversation).values([
+      { id: newId("conversation"), organizationId: org, contactId: idOf("Laboratorio"), isTest: true },
+      { id: newId("conversation"), organizationId: org, contactId: idOf("Mixto"), isTest: true },
+      { id: newId("conversation"), organizationId: org, contactId: idOf("Mixto"), isTest: false },
+    ]);
+    const scope = { kind: "batch", id: (await list()).batches[0]!.id } as const;
+    expect(await preview({ action: "trashContact", scope })).toMatchObject({ matched: 2, eligible: 2 });
+    const marker = await run({ action: "trashContact", scope }, 2);
+    const affected = await db.select({ name: schema.contact.name }).from(schema.contact).where(and(
+      eq(schema.contact.organizationId, org), eq(schema.contact.trashedByAction, marker)
+    ));
+    expect(affected.map((row) => row.name).sort()).toEqual(["Mixto", "Normal"]);
   });
 
   it("preserva opt_out, fichas y pausas previas; quita del embudo y campañas sin mover etapas", async () => {
