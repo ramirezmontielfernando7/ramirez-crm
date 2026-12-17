@@ -5178,6 +5178,7 @@ export const speiOrder = pgTable(
     fee: integer("fee"),
     net: integer("net"),
     availableAt: timestamp("available_at"),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => [

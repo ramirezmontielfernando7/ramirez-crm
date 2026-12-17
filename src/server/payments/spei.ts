@@ -7,6 +7,7 @@ import { contactLabel } from "@/lib/phone-search";
 import { getEnv } from "@/lib/env";
 import type { Bank, Ledger } from "@/lib/spei";
 import { stripeCall } from "./stripe-api";
+import { chargeEvidence, stripeDate, type ChargeBalance } from "./payment-evidence";
 import { mayPersistSpeiStatus } from "./checkout-policy";
 const { speiProfile: p, speiOrder: o, speiEntry: e, speiAudit: a } = schema;
 type Scope = { organizationId: string; accountId: string; livemode: boolean };
@@ -177,14 +178,7 @@ export type Intent = {
   metadata?: Record<string, string>;
   next_action?: { display_bank_transfer_instructions?: { amount_remaining?: number } };
   latest_charge?: {
-    balance_transaction?: {
-      id?: string;
-      fee: number;
-      net: number;
-      available_on: number;
-      currency: string;
-      status: string;
-    };
+    balance_transaction?: ChargeBalance;
     payment_method_details?: { type?: string };
   };
 };
@@ -213,7 +207,7 @@ export function verifiedStatus(pi: Intent, expected: { amount: number; customer:
   if (remaining != null) check(Number.isSafeInteger(remaining) && remaining >= 0 && remaining <= pi.amount);
   return remaining != null && remaining > 0 && remaining < pi.amount ? "partial" : "awaiting";
 }
-async function updateOrder(x: Account, profile: Profile, original: typeof o.$inferSelect, id: string) {
+async function updateOrder(x: Account, profile: Profile, original: typeof o.$inferSelect, id: string, confirmedAt?: Date) {
   const filter = scoped(o.organizationId, x.organizationId, where(o, x), eq(o.id, original.id));
   check(profile.customerId);
   const customerId = profile.customerId;
@@ -224,15 +218,16 @@ async function updateOrder(x: Account, profile: Profile, original: typeof o.$inf
     const pi = await intent(x, id);
     const status = verifiedStatus(pi, { amount: order.amount, customer: customerId, order: order.id });
     if (!mayPersistSpeiStatus(order.status, status)) return;
-    const bt = pi.latest_charge?.balance_transaction;
+    const evidence = status === "paid" ? chargeEvidence(order.amount, pi.latest_charge?.balance_transaction, confirmedAt) : null;
     const remaining = status === "paid" ? 0 : status === "partial"
       ? (pi.next_action?.display_bank_transfer_instructions?.amount_remaining ?? order.amount) : order.amount;
-    const fee = bt?.currency === "mxn" ? bt.fee : order.fee;
-    const net = bt?.currency === "mxn" ? bt.net : order.net;
-    const availableAt = bt?.currency === "mxn" ? new Date(bt.available_on * 1000) : order.availableAt;
     const changed = await withTenant(x.organizationId, async (db) => {
       const [result] = await db.update(o).set({
-        intentId: id, remaining, status, fee, net, availableAt, updatedAt: new Date(),
+        intentId: id, remaining, status, updatedAt: new Date(),
+        paidAt: order.paidAt ?? evidence?.paidAt ?? null,
+        fee: evidence?.fee ?? order.fee,
+        net: evidence?.net ?? order.net,
+        availableAt: evidence?.availableAt ?? order.availableAt,
         revision: sql`${o.revision} + 1`,
       }).where(scoped(o.organizationId, x.organizationId, filter, eq(o.revision, order.revision),
         or(isNull(o.intentId), eq(o.intentId, id))))
@@ -255,7 +250,7 @@ type Cash = {
   applied_to_payment?: { payment_intent: string };
   unapplied_from_payment?: { payment_intent: string };
 };
-export async function syncCash(x: Account, customerId: string, eventIntent?: string) {
+export async function syncCash(x: Account, customerId: string, eventIntent?: string, confirmedAt?: Date) {
   const db = getDb();
   const [row] = await db
     .select()
@@ -275,6 +270,8 @@ export async function syncCash(x: Account, customerId: string, eventIntent?: str
     for (const t of page.data) {
       check(t.customer === customerId && t.livemode === x.livemode && Number.isSafeInteger(t.net_amount) && t.id);
       if (t.currency !== "mxn") continue;
+      const transactionAt = stripeDate(t.created);
+      check(transactionAt && (t.type !== "funded" || t.net_amount > 0));
       await db
         .insert(e)
         .values({
@@ -284,7 +281,7 @@ export async function syncCash(x: Account, customerId: string, eventIntent?: str
           sourceId: t.id,
           kind: t.type,
           amount: t.net_amount,
-          transactionAt: new Date(t.created * 1000),
+          transactionAt,
           intentId: t.applied_to_payment?.payment_intent ?? t.unapplied_from_payment?.payment_intent ?? null,
         })
         .onConflictDoNothing();
@@ -322,15 +319,15 @@ export async function syncCash(x: Account, customerId: string, eventIntent?: str
   for (const order of orders) {
     if (eventIntent && !order.intentId && order.status === "creating") {
       const candidate = await intent(x, eventIntent);
-      if (candidate.metadata?.dashfort_order === order.id) await updateOrder(x, row, order, eventIntent);
+      if (candidate.metadata?.dashfort_order === order.id) await updateOrder(x, row, order, eventIntent, confirmedAt);
     }
     if (
       order.intentId &&
       (!eventIntent || eventIntent === order.intentId) &&
       order.status !== "canceled" &&
-      (order.status !== "paid" || order.net === null)
+      (order.status !== "paid" || order.net === null || !order.paidAt)
     )
-      await updateOrder(x, row, order, order.intentId);
+      await updateOrder(x, row, order, order.intentId, confirmedAt);
   }
   return true;
 }
@@ -521,7 +518,7 @@ export async function ledger(x: Account, access: Access, contactId?: string): Pr
         reference: t.reference,
         remaining: t.remaining,
         amount: t.amount,
-        at: t.createdAt.toISOString(),
+        at: (t.paidAt ?? t.createdAt).toISOString(),
         intent: t.intentId,
         contactId: t.contactId,
         name: names.get(t.contactId) ?? "Contacto",

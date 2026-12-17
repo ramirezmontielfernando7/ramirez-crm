@@ -1,0 +1,81 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { eq, sql } from "drizzle-orm";
+import { getDb, schema } from "@/lib/db";
+import { newId } from "@/lib/db/ids";
+import { runWithOrganization } from "@/lib/request-context";
+import { syncCash } from "@/server/payments/spei";
+import { borrarOrganizaciones, crearOrganizacion } from "./fixtures";
+
+vi.mock("@/lib/env", async (importOriginal) => {
+  const env = await importOriginal<typeof import("@/lib/env")>();
+  return { ...env, getEnv: () => ({ ...env.getEnv(), STRIPE_API_BASE_URL: "http://127.0.0.1:3458" }) };
+});
+
+const scope = { accountId: "acct_pruebas", livemode: false, organizationId: "" };
+const account = () => ({ ...scope, key: "solo-prueba" });
+const customer = "cus_pruebas";
+const contactId = newId("contact");
+const orderId = "pedido_" + contactId;
+const createdAt = new Date("2026-12-31T17:00:00Z");
+const paidAt = new Date("2027-01-02T05:00:00Z");
+const availableAt = new Date("2027-01-03T05:00:00Z");
+const seconds = (d: Date) => d.valueOf() / 1000;
+const within = <T>(fn: () => Promise<T>) => runWithOrganization(scope.organizationId, fn);
+
+describe("conciliación financiera sin llamadas de red", () => {
+  beforeAll(async () => {
+    scope.organizationId = (await crearOrganizacion("Pagos ficticios")).id;
+    await within(async () => {
+      await getDb().insert(schema.contact).values({
+        id: contactId, organizationId: scope.organizationId, waIdentity: contactId, name: "Contacto ficticio",
+      });
+      await getDb().insert(schema.speiProfile).values({
+        ...scope, id: "perfil_" + contactId, customerId: customer, contactId, creator: "local", enabled: false,
+      });
+      await getDb().insert(schema.speiOrder).values({
+        ...scope, id: orderId, amount: 2000, createdAt, contactId, reference: "VENTA", actor: "local",
+        status: "partial", intentId: "pi_local", remaining: 100,
+      });
+    });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+  afterAll(async () => { if (scope.organizationId) await borrarOrganizaciones([scope.organizationId]); });
+
+  it("ordena el 31 de diciembre, cobra el 2 de enero y conserva la fecha ante reintentos simultáneos", async () => {
+    const deposits = [100, 1000, 10000, 100000].map((net_amount) => ({
+      customer, id: "ccsbtxn_" + net_amount, currency: "mxn", livemode: false,
+      type: "funded", net_amount, created: seconds(paidAt),
+    }));
+    vi.stubGlobal("fetch", async (url: string) => {
+      const { pathname } = new URL(url);
+      if (pathname.endsWith("/cash_balance_transactions")) return Response.json({ data: deposits, has_more: false });
+      if (pathname.endsWith("/cash_balance")) return Response.json({ customer, livemode: false, available: { mxn: 109100 } });
+      if (pathname.endsWith("/pi_local")) return Response.json({
+        id: "pi_local", customer, currency: "mxn", amount: 2000, amount_received: 2000, status: "succeeded",
+        livemode: false, metadata: { dashfort_order: orderId },
+        latest_charge: { balance_transaction: {
+          currency: "mxn", fee: 54, net: 1946, created: seconds(paidAt), available_on: seconds(availableAt),
+        } },
+      });
+      throw new Error("Solo respuestas simuladas");
+    });
+    await within(async () => {
+      await Promise.all([syncCash(account(), customer), syncCash(account(), customer)]);
+      await syncCash(account(), customer, "pi_local", availableAt);
+      const order = schema.speiOrder;
+      const [row] = await getDb().select({
+        createdAt: order.createdAt, paidAt: order.paidAt, availableAt: order.availableAt, status: order.status,
+        local: sql<string>`to_char(${order.paidAt} at time zone 'America/Cancun', 'YYYY-MM-DD HH24:MI')`,
+      }).from(order).where(eq(order.id, orderId));
+      expect(row).toEqual({ createdAt, paidAt, availableAt, status: "paid", local: "2027-01-02 00:00" });
+      const entries = await getDb().select().from(schema.speiEntry);
+      expect(entries).toHaveLength(4);
+      expect(entries.reduce((sum, row) => sum + row.amount, 0)).toBe(111100);
+      const changes = await getDb().select().from(schema.speiAudit).where(eq(schema.speiAudit.action, "paid"));
+      expect(changes).toHaveLength(1);
+      expect(await syncCash({ ...account(), accountId: "otra" }, customer)).toBe(false);
+      expect(await syncCash({ ...account(), livemode: true }, customer)).toBe(false);
+    });
+  });
+});
