@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { companyChat, scoped } from "@/lib/db/tenant";
 import { newId } from "@/lib/db/ids";
@@ -121,6 +121,47 @@ export function mediaInputFrom(msg: WebhookMessage): MediaInput | null {
   return null;
 }
 
+function insertMedia(db: Pick<ReturnType<typeof getDb>, "insert">, organizationId: string, media: MediaInput) {
+  return db
+    .insert(schema.mediaAsset)
+    .values({
+      id: newId("mediaAsset"),
+      organizationId,
+      kind: media.kind,
+      waMediaId: media.waMediaId,
+      mimeType: media.mimeType,
+      fileName: media.fileName,
+      caption: media.caption,
+      payload: media.payload ?? null,
+      fetchStatus: media.fetchStatus,
+    })
+    .returning();
+}
+
+/** Un archivo diferido completa el mensaje original sin abrir ventana, crear leads ni activar IA. */
+export async function completeHistoryMedia(organizationId: string, waMessageId: string, media: MediaInput) {
+  if (!media.waMediaId) return;
+  const m = schema.message;
+  const result = await getDb().transaction(async (tx) => {
+    const [row] = await tx.update(m)
+      .set({ type: media.kind, ...(media.caption ? { text: media.caption } : {}) })
+      .where(scoped(m.organizationId, organizationId, eq(m.waMessageId, waMessageId),
+        eq(m.type, "media_placeholder"), isNull(m.mediaAssetId)))
+      .returning({ id: m.id, conversationId: m.conversationId });
+    if (!row) return;
+    const [asset] = await insertMedia(tx, organizationId, media);
+    if (!asset) throw new Error("No se pudo guardar el adjunto del historial");
+    await tx.update(m).set({ mediaAssetId: asset.id })
+      .where(scoped(m.organizationId, organizationId, eq(m.id, row.id)));
+    return { ...row, assetId: asset.id };
+  });
+  if (!result) return;
+  publish(organizationId, { type: "message.updated", data: { conversationId: result.conversationId, messageId: result.id } });
+  void ensureAssetAvailable(organizationId, result.assetId)
+    .then((ready) => { if (ready) transcribeInBackground(organizationId, ready); })
+    .catch(() => log.warn("adjunto histórico pendiente de descarga", { org: organizationId, adjunto: result.assetId }));
+}
+
 /**
  * Crea el media_asset de un mensaje recién insertado y dispara la descarga en
  * segundo plano si hay binario. Jamás lanza hacia el webhook (FR-013).
@@ -132,20 +173,7 @@ export async function attachMediaAsset(
 ): Promise<typeof schema.mediaAsset.$inferSelect | null> {
   try {
     const db = getDb();
-    const inserted = await db
-      .insert(schema.mediaAsset)
-      .values({
-        id: newId("mediaAsset"),
-        organizationId,
-        kind: media.kind,
-        waMediaId: media.waMediaId,
-        mimeType: media.mimeType,
-        fileName: media.fileName,
-        caption: media.caption,
-        payload: media.payload ?? null,
-        fetchStatus: media.fetchStatus,
-      })
-      .returning();
+    const inserted = await insertMedia(db, organizationId, media);
     const asset = inserted[0];
     if (!asset) return null;
     await db
@@ -425,9 +453,11 @@ async function ingestManualEcho(
     .onConflictDoNothing({ target: [schema.message.waMessageId] })
     .returning();
   const message = inserted[0];
-  if (!message) return; // duplicado
-
   const mediaInput = mediaInputFrom(echo);
+  if (!message) {
+    if (mediaInput && opts.waPhoneNumberId) await completeHistoryMedia(organizationId, echo.id, mediaInput);
+    return;
+  }
   const asset = mediaInput
     ? await attachMediaAsset(organizationId, message.id, mediaInput)
     : null;
@@ -611,7 +641,10 @@ async function ingestInboundMessageInOrg(input: {
       .where(eq(schema.conversation.id, conversation.id));
     return row;
   });
-  if (!message) return; // duplicado
+  if (!message) {
+    if (input.media && input.waPhoneNumberId) await completeHistoryMedia(organizationId, input.waMessageId, input.media);
+    return;
+  }
 
   // PR 6: el ID privado (`@lid`) del contacto, para reconocerlo si un día
   // llega sin teléfono. Nunca tumba la entrada (único por organización).

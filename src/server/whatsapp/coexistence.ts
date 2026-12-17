@@ -1,4 +1,4 @@
-import { eq, isNull, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
@@ -8,7 +8,7 @@ import { runWithOrganization } from "@/lib/request-context";
 import { resolveWhatsAppNumber } from "@/server/credentials/resolve";
 import { publish } from "@/server/events/bus";
 import { getOrCreateContactByIdentity } from "@/server/inbox/identity";
-import { attachMediaAsset, getOrCreateConversation, mediaInputFrom } from "@/server/inbox/ingest";
+import { attachMediaAsset, completeHistoryMedia, getOrCreateConversation, mediaInputFrom } from "@/server/inbox/ingest";
 import type { WebhookMessage } from "@/server/inbox/webhook";
 import { recordUnrouted, unroutedReasonFor } from "@/server/webhooks/unrouted";
 
@@ -51,7 +51,20 @@ export async function requestCoexistenceSync(phoneNumberId: string, token: strin
   return result;
 }
 
-type HistoryMessage = WebhookMessage & { history_context?: { status?: string } };
+type HistoryMessage = WebhookMessage & {
+  history_context?: { status?: string };
+  interactive?: { body?: { text?: string }; button_reply?: { title?: string }; list_reply?: { title?: string } };
+  template?: { body?: { text?: string } };
+};
+
+export function historyContent(msg: HistoryMessage) {
+  if (HISTORY_TYPES.has(msg.type)) return msg;
+  if (!["button", "interactive", "template", "unsupported", "system"].includes(msg.type)) return null;
+  const body = [msg.text?.body, msg.button?.text, msg.interactive?.body?.text,
+    msg.interactive?.button_reply?.title, msg.interactive?.list_reply?.title, msg.template?.body?.text]
+    .find((v) => typeof v === "string" && v.trim());
+  return body ? { ...msg, type: "text", text: { body } } : { ...msg, type: "unsupported", text: undefined };
+}
 
 type HistoryBatch = {
   metadata?: { phase?: number; chunk_order?: number; progress?: number };
@@ -62,6 +75,7 @@ type HistoryBatch = {
 export type HistoryValue = {
   metadata?: { phone_number_id?: string; display_phone_number?: string };
   history?: HistoryBatch[];
+  messages?: HistoryMessage[];
 };
 
 type StateSyncEntry = {
@@ -126,6 +140,11 @@ export async function processHistoryValue(value: HistoryValue): Promise<void> {
   const businessNumber = normalizeMx(value.metadata?.display_phone_number ?? "");
 
   await runWithOrganization(organizationId, async () => {
+    for (const msg of value.messages ?? []) {
+      const media = mediaInputFrom(msg);
+      if (msg.id && media) await completeHistoryMedia(organizationId, msg.id, media);
+    }
+    let failed = 0;
     for (const batch of value.history ?? []) {
       if (batch.errors?.length) {
         // 2593109: el negocio decidió no compartir su historial.
@@ -137,7 +156,7 @@ export async function processHistoryValue(value: HistoryValue): Promise<void> {
         try {
           imported += await importThread(organizationId, businessNumber, thread);
         } catch (err) {
-          // Un chat malformado jamás tumba el webhook.
+          failed++; // Procesar los demás antes del reintento de la bandeja durable.
           log.error("no se pudo importar un chat del historial", { org: organizationId, err });
         }
       }
@@ -149,6 +168,7 @@ export async function processHistoryValue(value: HistoryValue): Promise<void> {
         mensajes: imported,
       });
     }
+    if (failed) throw new Error("Hay chats del historial pendientes de reintento");
   });
 }
 
@@ -170,8 +190,9 @@ async function importThread(
 
   let imported = 0;
   let newest: Date | null = null;
-  for (const msg of thread.messages ?? []) {
-    if (!msg.id || !HISTORY_TYPES.has(msg.type)) continue;
+  for (const original of thread.messages ?? []) {
+    const msg = historyContent(original);
+    if (!msg?.id) continue;
     // Lo que mandó el negocio trae `to` (eco); si no, se compara el remitente.
     const fromBusiness = Boolean(msg.to) || (businessNumber !== "" && normalizeMx(msg.from ?? "") === businessNumber);
     const at = toDate(msg.timestamp);
@@ -195,22 +216,9 @@ async function importThread(
       .onConflictDoNothing({ target: [schema.message.waMessageId] })
       .returning({ id: schema.message.id });
 
-    let messageId = inserted[0]?.id ?? null;
+    const messageId = inserted[0]?.id;
     if (!messageId && media) {
-      // Meta manda después el archivo de un mensaje que llegó como
-      // `media_placeholder` (solo los de los últimos 14 días): se completa.
-      const upgraded = await db
-        .update(schema.message)
-        .set({ type: msg.type, text })
-        .where(
-          scoped(schema.message.organizationId, organizationId,
-            eq(schema.message.waMessageId, msg.id),
-            eq(schema.message.type, "media_placeholder"),
-            isNull(schema.message.mediaAssetId)
-          )
-        )
-        .returning({ id: schema.message.id });
-      messageId = upgraded[0]?.id ?? null;
+      await completeHistoryMedia(organizationId, msg.id, media);
     } else if (messageId) {
       imported++;
       if (!newest || at > newest) newest = at;
