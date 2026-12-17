@@ -2,7 +2,34 @@
 
 La única rama candidata es [codex/dashfort-integracion-347](https://github.com/ramirezmontielfernando7/ramirez-crm/pull/347). Esta carpeta conserva las pruebas y capturas fuera de la aplicación. La rama de evidencia no requiere fusión.
 
-## Paginación móvil y tiempos del panel
+## Validación de [eff9fee4](https://github.com/ramirezmontielfernando7/ramirez-crm/commit/eff9fee48d432f45e153fea38656173d19155e4a)
+
+**Producción pendiente de aprobación.** La candidata incorpora `main` en `0569f53d`. GitHub indica que no hay conflictos. El PR sigue en borrador. Los 12 trabajos de CI y los tres flujos adicionales de GitHub Actions pasaron en este commit. Ver [CI](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49998978945), [Seguridad](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49998979009), [Imagen](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49998978964), [Revisión extra](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49998978983).
+
+### Panel financiero con escrituras concurrentes
+
+La prueba local usó la compilación de Next.js, 1.001 perfiles, 100.000 depósitos iniciales y seis sesiones de Checkout en una restauración de PostgreSQL 18.7. Dos escritores concurrentes añadieron abonos sintéticos de un peso y actualizaron el saldo correspondiente en la misma transacción. Tres lectores consultaron los índices de página 0, 1 y 900 simultáneamente en ocho rondas. Los tiempos corresponden al endpoint del panel, sin renderizado.
+
+| Versión | Movimientos al iniciar | Escrituras confirmadas | Lecturas inconsistentes | Mediana | p95 | Máximo |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0b04180b | 100.006 | 755 | 24 de 24 | 861 ms | 1.485 ms | 1.527 ms |
+| eff9fee4 | 100.761 | 764 | 0 de 24 | 947,5 ms | 1.274 ms | 1.306 ms |
+
+Antes de la corrección, las consultas separadas mostraban diferencias transitorias de hasta 4 MXN en una misma respuesta. La regresión en `tests/db/stripe-finance.test.ts` reprodujo el caso. Ahora una sola sentencia de PostgreSQL obtiene los perfiles, las suscripciones, el resumen y la página. Las ocho pruebas de base de datos de finanzas, pagos Stripe y permisos pasaron. Sin cambios de esquema.
+
+Se verificaron 50 movimientos distintos por respuesta, ventas acreditadas por 3.499,50 MXN, tres cobros sin fecha y 101.525 movimientos al terminar. La igualdad entre el saldo agregado de los perfiles y los depósitos solo corresponde a estos datos sin aplicaciones de saldo. Cada respuesta refleja un instante. Las páginas solicitadas después pueden incluir abonos nuevos. Estas muestras locales no establecen la capacidad de producción.
+
+### Permisos y aislamiento
+
+En la instancia aislada sin conexión configurada a Stripe, dos organizaciones ficticias con Pagos habilitado rechazaron delegaciones cruzadas en ambos sentidos (404). Se rechazó conceder administración a un asesor (422) y guardar una revisión obsoleta (409). La lectura del panel pasó de 200 a 403 al revocar el permiso sin cerrar sesión. Los permisos de la segunda organización quedaron intactos. Falta la validación con eventos y datos de la cuenta de pruebas de Stripe.
+
+### Respaldo y reversión
+
+El respaldo sintético de 223,8 MB en disco generó un archivo de 8,9 MB en 2 s. Se verificaron los SHA-256 de la base y los medios. La restauración aislada tardó unos 7 s. Coincidieron recuentos y sumas de hashes de 132 tablas, políticas y estado de RLS y siete archivos. La clave de prueba conservada por separado permitió abrir los registros cifrados. Pasó también el verificador de restauración del proyecto con 95 migraciones. Este ensayo no certifica las copias de producción.
+
+**Riesgo confirmado al volver a main.** En otro clon, `0569f53d` conservó las 95 migraciones y los siete eventos de permisos. Con Pagos habilitado, la consulta de enlaces de pago del chat propio devolvió 200 a un asesor revocado en #347. Con el módulo desactivado y la caché renovada devolvió 404. El esquema es compatible, pero esa versión no respeta la revocación. Aplicar el procedimiento al final de este documento.
+
+## Paginación móvil y tiempos del panel en 0b04180b
 
 En la compilación anterior, a 390 px, la barra de navegación interceptaba el toque sobre «Siguiente». El cambio [0b04180b](https://github.com/ramirezmontielfernando7/ramirez-crm/commit/0b04180bbe6864855b24ffe44e8b1fc32e389bb1) reserva los 78 px de la barra y su separación, además del área segura del dispositivo. La vista de escritorio conserva sus dimensiones. El guion de pagos incluye 51 depósitos para comprobar el avance y el regreso a la primera página en móvil.
 
@@ -20,7 +47,7 @@ En los nueve recorridos se comprobaron 50 filas por página, 100 identificadores
 
 El resumen separó 100.000,00 MXN recibidos por depósito de 3.499,50 MXN en ventas con fecha acreditada. Los tres cobros sin fecha quedaron excluidos y señalados. El caso mixto complementa la prueba original con movimientos de un solo perfil.
 
-## Estado de validación
+## Validación anterior de 0b04180b
 
 Candidata [0b04180b](https://github.com/ramirezmontielfernando7/ramirez-crm/commit/0b04180bbe6864855b24ffe44e8b1fc32e389bb1). PR en borrador para revisión, sin fusión ni despliegue.
 
@@ -47,7 +74,7 @@ El trabajo partió de #346 en `20cae218`. Durante la integración, #342 entró e
 | Roles, `b7ab6e34` | `32c3df9c`, `4e28cfba`, `3e2a195e` y `c40a94ea`. Permisos por operación, historial, revocación y controles de equipo. |
 | Cobros y movimientos | `ec2485b1`, `1ee14c6d` y `d1efee43`. Fechas verificadas, resumen SQL, filtros y páginas de 50 movimientos. |
 
-## Resultados locales
+## Resultados locales anteriores
 
 El simulador de eventos omitía `created`. El PaymentIntent ficticio tampoco incluía una transacción de saldo fechada. El E2E ahora compara la fecha exacta de un aviso emitido dos minutos antes de la entrega. La prueba de PostgreSQL comprueba que sin evidencia la fecha queda vacía y que los eventos posteriores no sustituyen la fecha ya verificada. El caso del 31 de diciembre al 2 de enero cuenta la venta en enero. El resumen distingue depósitos, ventas y cargos sin fecha verificable.
 
@@ -57,7 +84,7 @@ Se importaron 100.000 contactos ficticios en seis archivos de 13.000, 20.000, 17
 
 En el embudo se leyeron 100.101 oportunidades estables mediante la implementación de `list_pipeline`. La prueba local recorrió 501 páginas de hasta 200 filas en 230,20 s. Verificó el total y el desplazamiento en cada paso y obtuvo 100.101 contactos distintos sin duplicados ni omisiones. La prueba midió la función de dominio y no incluye latencia de transporte.
 
-Con 100.000 movimientos SPEI sintéticos del mismo contacto y fecha se validaron primera, segunda y última página. Una consulta tardó 1,41 s y dos en paralelo 2,34 s en conjunto. El proceso de prueba registró 171 MiB de memoria residente, incluida la infraestructura de pruebas. Cada lectura del libro realiza tres consultas de dominio para perfiles, movimientos con totales y suscripciones. Los tiempos son muestras locales, sin percentiles ni medición independiente del renderizado. Se mantienen el recorrido SQL para agregar el historial, la lista de perfiles y la paginación por desplazamiento. La medición adicional con 1.001 perfiles se detalla arriba. Queda pendiente medir con escrituras concurrentes durante la paginación. No se añadió un índice sin evidencia de beneficio.
+Con 100.000 movimientos SPEI sintéticos del mismo contacto y fecha se validaron primera, segunda y última página. Una consulta tardó 1,41 s y dos en paralelo 2,34 s en conjunto. El proceso de prueba registró 171 MiB de memoria residente, incluida la infraestructura de pruebas. En esa versión, cada lectura del libro realizaba tres consultas de dominio para perfiles, movimientos con totales y suscripciones. Los tiempos son muestras locales, sin percentiles ni medición independiente del renderizado. Se mantienen el recorrido SQL para agregar el historial, la lista de perfiles y la paginación por desplazamiento. La medición adicional con 1.001 perfiles se detalla arriba. La prueba con escrituras concurrentes se detalla al inicio. No se añadió un índice sin evidencia de beneficio.
 
 ## Capturas con datos ficticios
 
@@ -80,8 +107,11 @@ Las capturas de Contactos se hicieron en la aplicación compilada durante la int
 
 ## Condiciones para aprobar y revertir
 
-Se consultó la [documentación de Stripe para transferencias bancarias en México](https://docs.stripe.com/payments/bank-transfers/accept-a-payment?payment-ui=direct-api&bank-transfer-type=mx_bank_transfer) sobre el saldo del cliente y los datos SPEI de la CLABE. Solo se usaron simulaciones locales. Falta verificar oficialmente en Stripe Sandbox México la CLABE, depósitos pequeños, parciales y excedentes, conciliación, tarjetas, OXXO, suscripciones y reembolsos. No se configuraron credenciales reales. Validar también la segregación de cuentas, los permisos y el rendimiento con datos representativos antes de producción.
+Se consultó la [documentación de Stripe para transferencias bancarias en México](https://docs.stripe.com/payments/bank-transfers/accept-a-payment?payment-ui=direct-api&bank-transfer-type=mx_bank_transfer) sobre el saldo del cliente y los datos SPEI de la CLABE. La instancia aislada no dispone de una credencial de pruebas vinculada. Sigue pendiente comprobar con la API oficial en la cuenta mexicana de pruebas la generación y reutilización de CLABE, transferencias sin importe fijo, depósitos de 1, 10, 100 y 1.000 MXN cuando sean compatibles, parciales, excedentes, conciliación automática y manual, webhooks firmados, tarjetas, OXXO, suscripciones, reembolsos y aislamiento. Los resultados con simulación local se documentan por separado.
 
 Revisar #347 contra main y autorizar únicamente esa integración si supera la validación. Sustituiría #337, #344 y #346. #342 ya se fusionó por separado. No se cerraron PR ni se desplegó.
 
-Antes de un futuro despliegue, probar la restauración de un respaldo y registrar la imagen y la versión de esquema previas. Ante incidentes, detener nuevas operaciones de pago e importación, conservar la cola y la evidencia de eventos, y volver a la imagen anterior si sigue siendo compatible. Mantener las tablas y columnas aditivas. Comprobar que la versión anterior no reabra permisos revocados antes de reactivar Pagos. Si hubiera incompatibilidad, ensayar la restauración aislada y conciliar los movimientos posteriores al respaldo antes de decidir el corte. No borrar la bitácora ni reproducir cargos.
+1. Antes del despliegue, registrar la imagen y el esquema previos y verificar la restauración aislada de una copia vigente con su clave de cifrado separada.
+2. Ante un incidente, detener operaciones de pago e importación, conservar la cola y las evidencias. Antes de volver a `0569f53d`, desactivar Pagos para las organizaciones afectadas, invalidar la caché en todas las réplicas y verificar el bloqueo de las rutas. Mantener el módulo desactivado durante la reversión.
+3. Conservar el esquema aditivo y la bitácora. Si se necesita recuperar datos, restaurar en una base separada y conciliar movimientos y eventos posteriores a la copia antes del corte. Evitar duplicar cargos.
+4. Reactivar Pagos únicamente con una imagen que respete las revocaciones, tras verificar permisos, aislamiento y conciliación.
