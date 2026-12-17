@@ -176,7 +176,7 @@ async function completeSyncedContact(
     .where(scoped(c.organizationId, organizationId, eq(c.id, contact.id),
       eq(c.channel, "whatsapp"), isNull(c.privateToNumberId),
       !contact.phone ? isNull(c.phone) : undefined,
-      // Validar de nuevo al escribir si alguien editó la ficha entre ambas consultas.
+      // Validar de nuevo al escribir si alguien editó el contacto entre ambas consultas.
       fillName ? eq(c.nameSource, "perfil") : undefined,
       fillName ? eq(c.name, phone) : undefined))
     .returning();
