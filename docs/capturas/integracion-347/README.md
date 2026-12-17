@@ -24,14 +24,18 @@ Se ejecutó PostgreSQL 18.7 aislado con roles de aplicación y sistema, RLS y mo
 
 Se importaron 100.000 contactos ficticios en seis archivos de 13.000, 20.000, 17.000, 20.000, 20.000 y 10.000 filas. Los seis trabajos terminaron al primer intento. La base conservó los dos contactos iniciales y terminó con 100.002 identidades distintas. En 5.000 filas sin nombre se usó el teléfono. La primera carga de 20.000 tardó 20,05 s desde el envío hasta la comprobación de finalización. Las otras dos tardaron 11,12 y 11,00 s. Se respetó el máximo de 20.000 por archivo.
 
+En el embudo se leyeron 100.101 oportunidades estables mediante la implementación de `list_pipeline`. La prueba local recorrió 501 páginas de hasta 200 filas en 230,20 s. Verificó el total y el desplazamiento en cada paso y obtuvo 100.101 contactos distintos sin duplicados ni omisiones. La prueba midió la función de dominio y no incluye latencia de transporte.
+
 Con 100.000 movimientos SPEI sintéticos del mismo contacto y fecha se validaron primera, segunda y última página. Una consulta tardó 1,41 s y dos en paralelo 2,34 s en conjunto. El proceso de prueba registró 171 MiB de memoria residente, incluida la infraestructura de pruebas. Cada lectura del libro realiza tres consultas de dominio para perfiles, movimientos con totales y suscripciones. Los tiempos son muestras locales, sin percentiles ni medición independiente del renderizado. Se mantienen el recorrido SQL para agregar el historial, la lista de perfiles y la paginación por desplazamiento. Queda pendiente medir con mayor diversidad de perfiles y escrituras concurrentes. No se añadió un índice sin evidencia de beneficio.
 
 ## Capturas con datos ficticios
 
-Las capturas de Contactos se hicieron en la aplicación compilada durante la integración. El texto de ayuda del CSV se ajustó después para indicar que el nombre es opcional. Las de SPEI usan los componentes reales ejecutados por `scripts/spei-ui.mjs` con respuestas locales. No se abrió WhatsApp ni se efectuaron cobros.
+Las capturas de Contactos se hicieron en la aplicación compilada durante la integración. El texto de ayuda del CSV se ajustó después para indicar que el nombre es opcional. Las del panel y los permisos se obtuvieron de la compilación de `d1efee43` con cuenta simulada. Las de SPEI usan los componentes reales ejecutados por `scripts/spei-ui.mjs` con respuestas locales. No se abrió WhatsApp ni se efectuaron cobros.
 
 | Vista | Escritorio | Móvil |
 | --- | --- | --- |
+| Panel de Pagos | [Ver](Pagos-panel-1440.png) | [Ver](Pagos-panel-390.png) |
+| Permisos financieros | [Ver](Pagos-permisos-1440.png) | [Ver](Pagos-permisos-390.png) |
 | Crear cobro | [Ver](Pagos-crear.png) | [Ver](Pagos-crear-movil.png) |
 | Transferencia libre | [Ver](Pagos-libre.png) | [Ver](Pagos-libre-movil.png) |
 | Tarjeta CLABE | [Ver](Pagos-CLABE.png) | [Ver](Pagos-movil.png) |
@@ -45,7 +49,7 @@ Las capturas de Contactos se hicieron en la aplicación compilada durante la int
 
 ## Condiciones para aprobar y revertir
 
-Solo se usaron simulaciones locales. Falta verificar oficialmente en Stripe Sandbox México la CLABE, depósitos pequeños, parciales y excedentes, conciliación, tarjetas, OXXO, suscripciones y reembolsos. No se configuraron credenciales reales. Validar también la segregación de cuentas, los permisos y el rendimiento con datos representativos antes de producción.
+Se consultó la [documentación de Stripe para transferencias bancarias en México](https://docs.stripe.com/payments/bank-transfers/accept-a-payment?payment-ui=direct-api&bank-transfer-type=mx_bank_transfer) sobre el saldo del cliente y los datos SPEI de la CLABE. Solo se usaron simulaciones locales. Falta verificar oficialmente en Stripe Sandbox México la CLABE, depósitos pequeños, parciales y excedentes, conciliación, tarjetas, OXXO, suscripciones y reembolsos. No se configuraron credenciales reales. Validar también la segregación de cuentas, los permisos y el rendimiento con datos representativos antes de producción.
 
 Revisar #347 contra main y autorizar únicamente esa integración si supera la validación. Sustituiría #337, #344 y #346. #342 ya se fusionó por separado. No se cerraron PR ni se desplegó.
 
