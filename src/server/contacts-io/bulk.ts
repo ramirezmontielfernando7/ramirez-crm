@@ -290,7 +290,14 @@ export async function distributeContacts(access: Access, input: {
             on ps.organization_id = l.organization_id and ps.id = l.stage_id
             where l.organization_id = ${org} and l.contact_id = ${c.id} and ps.name = ${stage})` : undefined))
         .orderBy(asc(c.id)).limit(MAX_ROWS + 1);
-      return lock ? query.for("update") : query;
+      // Una carga reciente puede tener estadísticas atrasadas. Evitar recorrer las
+      // etiquetas o la carga completa una vez por contacto antes del autoanálisis.
+      const [settings] = ids ? [] : await tx.execute<{ previous: string }>(
+        sql`select current_setting('enable_nestloop') as previous`);
+      if (settings?.previous === "on") await tx.execute(sql`set local enable_nestloop = off`);
+      const matches = await (lock ? query.for("update", { of: c }) : query);
+      if (settings?.previous === "on") await tx.execute(sql`set local enable_nestloop = on`);
+      return matches;
     };
     const rows = await read(!!approval);
     if (rows.length > MAX_ROWS) throw new BulkError(422, "Afina los filtros hasta 50,000 contactos por reparto.");

@@ -249,6 +249,7 @@ const PROTEGIDAS: [string, Method, Permission][] = [
   ["contacts/import/preview", "POST", "contacts.import"],
   ["contacts/bulk", "GET", "contacts.bulk"],
   ["contacts/bulk", "POST", "contacts.bulk"],
+  ["contacts/bulk/assign", "POST", "contacts.bulk"],
   ["contacts/export", "GET", "contacts.export"],
   // Campañas v2 (PR 1): salud del número (Propietario y Coordinador).
   ["number-health", "GET", "number_health.read"],
