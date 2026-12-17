@@ -1,6 +1,9 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { getSystemDb, schema } from "@/lib/db";
+import { parseCsv } from "@/lib/csv";
+import { runWithOrganization } from "@/lib/request-context";
+import { exportContactsCsv } from "@/server/contacts-io/export";
 import { newId } from "@/lib/db/ids";
 import { sessionContext, type SessionContext } from "@/lib/auth/session";
 import { GET } from "@/app/api/contacts/route";
@@ -89,6 +92,23 @@ describe("contactos por etapa", () => {
 
     const nada = await pedir("?stage=No%20existe");
     expect(nada).toMatchObject({ contacts: [], total: 0 });
+  });
+
+  it("CSV filtra por etapa antes del límite, conserva fichas sin lead y aísla empresas y asesores", async () => {
+    const exportar = (role: "owner" | "asesor", stage?: string, max = 4) =>
+      runWithOrganization(A.id, () => exportContactsCsv(
+        sessionContext(role === "owner" ? owner : asesor, A.id, role), { stage, filter: {} }, max
+      ));
+    const todos = await exportar("owner");
+    expect(todos).toMatchObject({ ok: true, count: 4 });
+    if (!todos.ok) throw new Error("Falló la exportación");
+    expect(parseCsv(todos.csv).slice(1).map(({ cells }) => [cells[0], cells[6]])).toEqual([
+      ["Cuatro sin lead", ""], ["Dos cero", "Etapa 0"], ["Tres uno", "Etapa 1"], ["Uno cero", "Etapa 0"],
+    ]);
+    expect(await exportar("owner", "Etapa 0", 1)).toMatchObject({ ok: false, reason: "too_many" });
+    const visibles = await exportar("asesor", "Etapa 0", 1);
+    expect(visibles).toMatchObject({ ok: true, count: 1, csv: expect.stringContaining("Dos cero") });
+    expect(await exportar("owner", "No existe")).toMatchObject({ ok: true, count: 0 });
   });
 
   it("la página corta después del filtro y el total es de toda la etapa", async () => {
