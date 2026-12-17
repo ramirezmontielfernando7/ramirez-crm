@@ -1,5 +1,5 @@
 import { randomUUID, randomBytes, createHash } from "node:crypto";
-import { eq, desc, inArray, isNull, or, lt, sql } from "drizzle-orm";
+import { eq, count, inArray, isNull, or, lt, sql } from "drizzle-orm";
 import { getDb, schema, withTenant } from "@/lib/db";
 import { scoped, scopedContacts, type Access } from "@/lib/db/tenant";
 import { getOrgCredentials, sealForStorage, openFromStorage } from "@/server/credentials";
@@ -394,7 +394,9 @@ export async function authorize(x: Account, contactId: string, actor: string, re
   await updateOrder(x, profile, order, id);
   await syncCash(x, customerId, id);
 }
-export async function ledger(x: Account, access: Access, contactId?: string): Promise<Ledger> {
+export async function ledger(x: Account, access: Access, contactId?: string,
+  filters: { page?: number; contact?: string; search?: string; from?: string; to?: string; method?: string; state?: string } = {},
+): Promise<Ledger> {
   const db = getDb();
   const profiles = await db
     .select({ row: p, name: schema.contact.name, phone: schema.contact.phone })
@@ -409,58 +411,84 @@ export async function ledger(x: Account, access: Access, contactId?: string): Pr
         contactId ? eq(p.contactId, contactId) : undefined,
       ),
     );
-  const entries = await db
-    .select()
-    .from(e)
-    .where(
-      scopedContacts(
-        e.organizationId,
-        access,
-        e.contactId,
-        where(e, x),
-        contactId ? eq(e.contactId, contactId) : undefined,
-      ),
+  const c = schema.paymentCheckout, l = schema.paymentLink, ct = schema.contact;
+  const target = contactId || filters.contact;
+  const scopeCheckout = scopedContacts(c.organizationId, access, l.contactId,
+    target ? eq(l.contactId, target) : undefined,
+    or(
+      scoped(c.organizationId, x.organizationId, eq(c.stripeAccount, x.accountId), eq(c.stripeLive, x.livemode),
+        eq(l.organizationId, x.organizationId), eq(l.stripeAccount, x.accountId), eq(l.stripeLive, x.livemode)),
+      scoped(c.organizationId, x.organizationId, isNull(c.stripeAccount), isNull(c.stripeLive),
+        eq(l.organizationId, x.organizationId), isNull(l.stripeAccount), isNull(l.stripeLive)),
+    ));
+  const scopeEntry = scopedContacts(e.organizationId, access, e.contactId, where(e, x),
+    target ? eq(e.contactId, target) : undefined);
+  const scopeOrder = scopedContacts(o.organizationId, access, o.contactId, where(o, x),
+    target ? eq(o.contactId, target) : undefined);
+  const label = sql`coalesce(nullif(trim(${ct.name}), ''), ${ct.phone}, 'Sin contacto')`;
+  const size = 50;
+  const offset = (filters.page ?? 0) * size;
+  // Un solo snapshot para los totales y la página. Las ventas fijas ya pagadas
+  // dejan de estar pendientes incluso cuando el filtro oculta su confirmación.
+  const [result] = await db.execute<{ report: Ledger["report"]; movements: Ledger["movements"] }>(sql`
+    with movements(id,kind,amount,at,intent,"contactId",name,reference,status,method,
+                   fee,net,remaining,"availableAt","fixedSaleId",legacy,dated) as (
+      select ${c.stripeSessionId}, 'checkout', ${c.amountCents},
+        coalesce(${c.paidAt}, ${c.createdAt}) at time zone 'UTC', ${c.intentId},
+        coalesce(${l.contactId}, ''), ${label}, ${l.concept}, ${c.status}, coalesce(${c.method},'unknown'),
+        ${c.fee}, ${c.net}, null::integer, null::timestamptz,
+        case when ${l.kind}='one_time' then ${l.id} end, ${c.stripeAccount} is null, ${c.paidAt} is not null
+      from ${c} join ${l} on ${l.id}=${c.linkId}
+      left join ${ct} on ${ct.id}=${l.contactId} and ${ct.organizationId}=${x.organizationId}
+      where ${scopeCheckout}
+      union all
+      select ${e.sourceId}, ${e.kind}, ${e.amount}, ${e.transactionAt} at time zone 'UTC',
+        ${e.intentId}, ${e.contactId}, ${label}, null,null,null,null,null,null,null,null,false,true
+      from ${e} join ${ct} on ${ct.id}=${e.contactId} and ${ct.organizationId}=${x.organizationId}
+      where ${scopeEntry}
+      union all
+      select ${o.id}, 'order', ${o.amount}, coalesce(${o.paidAt},${o.createdAt} at time zone 'UTC'),
+        ${o.intentId}, ${o.contactId}, ${label}, ${o.reference}, ${o.status}, null, ${o.fee}, ${o.net},
+        ${o.remaining}, ${o.availableAt} at time zone 'UTC', null,false,${o.paidAt} is not null
+      from ${o} join ${ct} on ${ct.id}=${o.contactId} and ${ct.organizationId}=${x.organizationId}
+      where ${scopeOrder}
+    ), cleared as (
+      select "fixedSaleId", count(*) n from movements
+      where not legacy and status='paid' and "fixedSaleId" is not null group by 1
+    ), filtered as (
+      select * from movements where true
+      ${filters.state ? sql`and coalesce(status,kind)=${filters.state}` : sql``}
+      ${filters.method ? sql`and coalesce(method,'customer_balance')=${filters.method}` : sql``}
+      ${filters.search ? sql`and strpos(lower(name),lower(${filters.search}))>0` : sql``}
+      ${filters.from ? sql`and at >= ${filters.from}::timestamptz` : sql``}
+      ${filters.to ? sql`and at < ${filters.to}::timestamptz` : sql``}
+      ${filters.from || filters.to ? sql`and (status is distinct from 'paid' or dated)` : sql``}
+    ), pending as (
+      select max(coalesce(remaining,amount)) amount from filtered f
+      where not legacy and status in ('awaiting','open','partial')
+        and not exists(select 1 from cleared s where s."fixedSaleId"=f."fixedSaleId")
+      group by "fixedSaleId", case when "fixedSaleId" is null then kind end,
+        case when "fixedSaleId" is null then id end
+    ), page as (
+      select * from filtered order by at desc, kind, id limit ${size} offset ${offset}
     )
-    .orderBy(desc(e.transactionAt));
-  const orders = await db
-    .select()
-    .from(o)
-    .where(
-      scopedContacts(
-        o.organizationId,
-        access,
-        o.contactId,
-        where(o, x),
-        contactId ? eq(o.contactId, contactId) : undefined,
-      ),
-    )
-    .orderBy(desc(o.createdAt));
-  const names = new Map(profiles.map((r) => [r.row.contactId, contactLabel(r)]));
-  const c = schema.paymentCheckout,
-    l = schema.paymentLink,
-    ct = schema.contact;
-  const checkouts = await db
-    .select({ c, concept: l.concept, kind: l.kind, contactId: l.contactId, name: ct.name, phone: ct.phone })
-    .from(c)
-    .innerJoin(l, eq(l.id, c.linkId))
-    .leftJoin(ct, eq(ct.id, l.contactId))
-    .where(
-      scopedContacts(
-        c.organizationId,
-        access,
-        l.contactId,
-        contactId ? eq(l.contactId, contactId) : undefined,
-        or(
-          scoped(c.organizationId, x.organizationId, eq(c.stripeAccount, x.accountId), eq(c.stripeLive, x.livemode),
-            eq(l.organizationId, x.organizationId), eq(l.stripeAccount, x.accountId), eq(l.stripeLive, x.livemode)),
-          scoped(c.organizationId, x.organizationId, isNull(c.stripeAccount), isNull(c.stripeLive),
-            eq(l.organizationId, x.organizationId), isNull(l.stripeAccount), isNull(l.stripeLive)),
-        ),
-      ),
-    );
+    select json_build_object(
+      'count', count(*), 'size', ${size}::int,
+      'paid', coalesce(sum(amount) filter(where not legacy and status='paid' and dated),0),
+      'undated', count(*) filter(where not legacy and status='paid' and not dated),
+      'received', coalesce(sum(amount) filter(where kind='funded'),0),
+      'pending', coalesce((select sum(amount) from pending),0),
+      'failed', count(*) filter(where not legacy and status='failed'),
+      'duplicates', (select count(*) from cleared where n>1),
+      'deposits', (select coalesce(sum(amount),0) from movements where kind='funded'),
+      'last', (select json_build_object('at',at,'amount',amount) from movements where kind='funded' order by at desc,id limit 1)
+    ) report, coalesce((select json_agg(page order by at desc, kind, id) from page),'[]') movements
+    from filtered
+  `);
+  if (!result) throw new Error("No se pudo calcular el resumen de pagos");
   const sub = schema.paymentSubscription;
   const active = await db
-    .select({ id: sub.id })
+    .select({ n: count() })
     .from(sub)
     .leftJoin(l, eq(l.id, sub.linkId))
     .where(
@@ -475,7 +503,7 @@ export async function ledger(x: Account, access: Access, contactId?: string): Pr
       ),
     );
   return {
-    activeSubs: active.length,
+    activeSubs: active[0]?.n ?? 0,
     profiles: profiles
       .filter(({ row }) => row.customerId)
       .map(({ row, name, phone }) => ({
@@ -486,48 +514,8 @@ export async function ledger(x: Account, access: Access, contactId?: string): Pr
         balance: row.balance,
         syncedAt: row.syncedAt?.toISOString() ?? null,
       })),
-    movements: [
-      ...checkouts.map(({ c, concept, kind, contactId, name, phone }) => ({
-        id: c.stripeSessionId,
-        kind: "checkout",
-        method: c.method ?? "unknown",
-        reference: concept,
-        amount: c.amountCents,
-        at: (c.paidAt ?? c.createdAt).toISOString(),
-        intent: c.intentId,
-        contactId: contactId ?? "",
-        name: name || phone || "Sin contacto",
-        status: c.status,
-        fee: c.fee,
-        net: c.net,
-        fixedSaleId: kind === "one_time" ? c.linkId : undefined,
-        legacy: c.stripeLive === null || c.stripeAccount === null,
-      })),
-      ...entries.map((t) => ({
-        id: t.sourceId,
-        kind: t.kind,
-        amount: t.amount,
-        at: t.transactionAt.toISOString(),
-        intent: t.intentId,
-        contactId: t.contactId,
-        name: names.get(t.contactId) ?? "Contacto",
-      })),
-      ...orders.map((t) => ({
-        id: t.id,
-        kind: "order",
-        reference: t.reference,
-        remaining: t.remaining,
-        amount: t.amount,
-        at: (t.paidAt ?? t.createdAt).toISOString(),
-        intent: t.intentId,
-        contactId: t.contactId,
-        name: names.get(t.contactId) ?? "Contacto",
-        status: t.status,
-        fee: t.fee,
-        net: t.net,
-        availableAt: t.availableAt?.toISOString(),
-      })),
-    ],
+    movements: result.movements,
+    report: result.report,
   };
 }
 

@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { fetchJson, jsonInit } from "@/lib/fetch-json";
 import { formatMoneyCents, parseMoneyToCents } from "@/lib/money";
 import { METHOD_LABEL } from "@/lib/payments";
-import { bankText, greeting, totals, type Bank, type Instructions, type Movement, type Ledger } from "@/lib/spei";
+import { bankText, greeting, type Bank, type Instructions, type Movement, type Ledger } from "@/lib/spei";
 const money = (n: number) => formatMoneyCents(n, "MXN");
 const date = (iso: string) => new Date(iso).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" });
 const states: Record<string, string> = {
@@ -220,7 +220,7 @@ function Movements({ rows, canManage }: { rows: Movement[]; canManage: boolean }
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{m.name}</span>
               <span className="text-xs text-text-3">
-                {date(m.at)} · {methods[m.method ?? "customer_balance"]}
+                {m.status === "paid" && !m.dated ? "Fecha sin verificar" : date(m.at)} · {methods[m.method ?? "customer_balance"]}
               </span>
             </span>
             <span className="text-right font-medium tabular-nums">
@@ -273,11 +273,21 @@ export function Transfers({
     [method, setMethod] = useState(""),
     [from, setFrom] = useState(""),
     [to, setTo] = useState(""),
+    [page, setPage] = useState(0),
     [search, setSearch] = useState("");
   const load = useCallback(
     async (signal: AbortSignal) => {
+      const params = new URLSearchParams({ page: String(page), search, state, method });
+      if (conversation) params.set("conversation", conversation);
+      else if (selected) params.set("contact", selected);
+      if (from) params.set("from", new Date(from + "T00:00").toISOString());
+      if (to) {
+        const end = new Date(to + "T00:00");
+        end.setDate(end.getDate() + 1);
+        params.set("to", end.toISOString());
+      }
       const r = await fetchJson<Ledger & { contactId?: string }>(
-        api + (conversation ? "?conversation=" + encodeURIComponent(conversation) : ""),
+        api + "?" + params,
         { signal },
       );
       if (signal.aborted) return;
@@ -301,18 +311,20 @@ export function Transfers({
         );
       }
     },
-    [conversation, onNotice],
+    [conversation, onNotice, selected, page, search, state, method, from, to],
   );
   const [version, refresh] = useState(0);
   useEffect(() => {
     const c = new AbortController();
-    void load(c.signal);
-    const t = setInterval(() => {
-      if (!document.hidden) void load(c.signal);
-    }, 20000);
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      if (!document.hidden) await load(c.signal);
+      if (!c.signal.aborted) timer = setTimeout(poll, 20000);
+    }
+    timer = setTimeout(poll, 150);
     return () => {
       c.abort();
-      clearInterval(t);
+      clearTimeout(timer);
     };
   }, [load, version]);
   useEffect(() => {
@@ -335,29 +347,12 @@ export function Transfers({
   }, [query, conversation, create]);
   const contactId = data?.contactId || selected;
   const profile = data?.profiles.find((p) => p.contactId === contactId);
-  const rows = (data?.movements ?? [])
-    .filter((m) => !contactId || m.contactId === contactId)
-    .sort((a, b) => b.at.localeCompare(a.at));
-  const visible = rows.filter((m) => {
-    const day = new Date(m.at).toLocaleDateString("sv-SE");
-    return (
-      (!state || state === (m.status ?? m.kind)) &&
-      (!method || method === (m.method ?? "customer_balance")) &&
-      (!from || day >= from) &&
-      (!to || day <= to) &&
-      m.name.toLowerCase().includes(search.toLowerCase())
-    );
-  });
-  const totalsNow = totals(visible, rows);
-  const paidSales = rows.reduce((counts, row) => {
-    if (!row.legacy && row.kind === "checkout" && row.fixedSaleId && row.status === "paid")
-      counts.set(row.fixedSaleId, (counts.get(row.fixedSaleId) ?? 0) + 1);
-    return counts;
-  }, new Map<string, number>());
-  const duplicateReceipts = [...paidSales.values()].filter((n) => n > 1).length;
-  const deposits = rows.filter((m) => m.kind === "funded");
+  const rows = data?.movements ?? [];
+  const duplicateReceipts = data?.report.duplicates ?? 0;
+  const lastDeposit = data?.report.last;
   const cents = /^\d+(?:[.,]\d{1,2})?$/.test(amount) ? parseMoneyToCents(amount) : null;
   function select(id: string) {
+    setPage(0);
     setSelected(id);
     setBank(undefined);
     setError("");
@@ -427,6 +422,7 @@ export function Transfers({
         {error || "Consultando movimientos…"}
       </p>
     );
+  const totalsNow = data.report;
   const balance = data.profiles
     .filter((p) => !contactId || p.contactId === contactId)
     .reduce((n, p) => n + (p.balance ?? 0), 0);
@@ -455,6 +451,7 @@ export function Transfers({
               </div>
             ))}
           </div>
+          {totalsNow.undated > 0 && <p role="status">{totalsNow.undated} cobro(s) sin fecha verificada, excluidos del total cobrado.</p>}
           {duplicateReceipts > 0 && (
             <p role="status" className="text-sm text-warning-text">
               {duplicateReceipts} liga(s) de pago único registran más de un cobro confirmado. Revisa esos movimientos en Stripe.
@@ -524,9 +521,9 @@ export function Transfers({
         </p>
       )}
       {notice && <p role="status">{notice}</p>}
-      {conversation && deposits[0] && (
+      {conversation && lastDeposit && (
         <p role="status" className="rounded-xl bg-brand-tint p-3 text-brand-ink">
-          Último depósito · {money(deposits[0].amount)} · {date(deposits[0].at)}
+          Último depósito · {money(lastDeposit.amount)} · {date(lastDeposit.at)}
         </p>
       )}
       {contactId && (
@@ -541,8 +538,8 @@ export function Transfers({
               key={bank.url}
               bank={bank}
               details={bank}
-              received={totals(rows).received}
-              last={deposits[0]?.at}
+              received={data.report.deposits}
+              last={lastDeposit?.at}
             />
           ) : can("payments.create") && (
             <Button variant="outline" size="sm" disabled={busy} onClick={() => void run("instructions")}>
@@ -623,20 +620,20 @@ export function Transfers({
       )}
       {(!create || contactId) && (
         <details open={!compact} className="rounded-xl border bg-card p-4">
-          <summary className="cursor-pointer font-semibold">Consultar movimientos · {rows.length}</summary>
+          <summary className="cursor-pointer font-semibold">Consultar movimientos · {data.report.count}</summary>
           {!compact && (
             <div className="my-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
               <Input
                 aria-label="Filtrar contacto"
                 placeholder="Contacto"
                 value={search}
-                onChange={(ev) => setSearch(ev.target.value)}
+                onChange={(ev) => { setPage(0); setSearch(ev.target.value); }}
               />
               <select
                 aria-label="Método"
                 className="min-w-0 rounded-lg border bg-card px-2"
                 value={method}
-                onChange={(ev) => setMethod(ev.target.value)}
+                onChange={(ev) => { setPage(0); setMethod(ev.target.value); }}
               >
                 <option value="">Todo método</option>
                 {["card", "oxxo", "customer_balance", "unknown"].map((k) => (
@@ -649,7 +646,7 @@ export function Transfers({
                 aria-label="Estado"
                 className="min-w-0 rounded-lg border bg-card px-2"
                 value={state}
-                onChange={(ev) => setState(ev.target.value)}
+                onChange={(ev) => { setPage(0); setState(ev.target.value); }}
               >
                 <option value="">Todo estado</option>
                 {Object.entries(states).map(([k, v]) => (
@@ -658,11 +655,19 @@ export function Transfers({
                   </option>
                 ))}
               </select>
-              <Input aria-label="Desde" type="date" value={from} onChange={(ev) => setFrom(ev.target.value)} />
-              <Input aria-label="Hasta" type="date" value={to} onChange={(ev) => setTo(ev.target.value)} />
+              <Input aria-label="Desde" type="date" value={from} onChange={(ev) => { setPage(0); setFrom(ev.target.value); }} />
+              <Input aria-label="Hasta" type="date" value={to} onChange={(ev) => { setPage(0); setTo(ev.target.value); }} />
             </div>
           )}
-          <Movements canManage={can("payments.reports")} rows={visible} />
+          <Movements canManage={can("payments.reports")} rows={rows} />
+          {(page > 0 || data.report.count > data.report.size) && (
+            <nav aria-label="Páginas de movimientos" className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <Button size="sm" variant="outline" disabled={!page} onClick={() => setPage(page - 1)}>Anterior</Button>
+              <span>Página {page + 1}</span>
+              <Button size="sm" variant="outline" disabled={(page + 1) * data.report.size >= data.report.count}
+                onClick={() => setPage(page + 1)}>Siguiente</Button>
+            </nav>
+          )}
         </details>
       )}
     </section>

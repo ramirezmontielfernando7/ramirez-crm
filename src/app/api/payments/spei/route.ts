@@ -51,13 +51,21 @@ export const GET = withAuth(
   async (session, req: Request) => {
     const off = await moduleOff(session.organizationId, "pagos");
     if (off) return off;
-    const id = new URL(req.url).searchParams.get("conversation");
+    const query = z.object({
+      conversation: z.string().max(128).optional(), contact: z.string().max(128).optional(),
+      page: z.coerce.number().int().min(0).max(40000000).optional(),
+      search: z.string().max(200).optional(), state: z.string().max(64).optional(),
+      method: z.string().max(64).optional(),
+      from: z.string().datetime().optional(), to: z.string().datetime().optional(),
+    }).safeParse(Object.fromEntries(new URL(req.url).searchParams));
+    if (!query.success) return apiError(400, "invalid", "Filtros de pagos inválidos.");
+    const id = query.data.conversation;
     const chat = id ? await getConversation(paymentAccess(session.access), id) : null;
     if (id && !chat) return apiError(404, "missing", "Chat no disponible");
     try {
       const x = await account(session.organizationId);
       return Response.json(
-        { ...(await ledger(x, paymentAccess(session.access), chat?.contact.id)), contactId: chat?.contact.id },
+        { ...(await ledger(x, paymentAccess(session.access), chat?.contact.id, query.data)), contactId: chat?.contact.id },
         { headers: { "Cache-Control": "private, no-store" } },
       );
     } catch (err) {

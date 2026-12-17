@@ -4,6 +4,7 @@ export type Movement = {
   kind: string;
   amount: number;
   at: string;
+  dated?: boolean;
   intent: string | null;
   contactId: string;
   name: string;
@@ -26,7 +27,12 @@ export type Profile = {
   balance: number | null;
   syncedAt: string | null;
 };
-export type Ledger = { profiles: Profile[]; movements: Movement[]; activeSubs: number };
+export type Ledger = {
+  report: ReturnType<typeof totals> & {
+    count: number; size: number; duplicates: number; undated: number; deposits: number;
+    last: { at: string; amount: number } | null;
+  };
+  profiles: Profile[]; movements: Movement[]; activeSubs: number };
 export type Instructions = Bank & { url: string; name: string; phone: string | null; contactId: string };
 export function bankText(b: Bank) {
   return [

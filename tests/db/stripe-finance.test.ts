@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { runWithOrganization } from "@/lib/request-context";
-import { syncCash } from "@/server/payments/spei";
+import { ledger, syncCash } from "@/server/payments/spei";
 import { borrarOrganizaciones, crearOrganizacion } from "./fixtures";
 
 vi.mock("@/lib/env", async (importOriginal) => {
@@ -72,10 +72,40 @@ describe("conciliación financiera sin llamadas de red", () => {
       const entries = await getDb().select().from(schema.speiEntry);
       expect(entries).toHaveLength(4);
       expect(entries.reduce((sum, row) => sum + row.amount, 0)).toBe(111100);
+      const access = { organizationId: scope.organizationId, userId: "owner", seesAll: true };
+      const january = await ledger(account(), access, contactId, { from: "2027-01-01T00:00:00Z" });
+      expect(january.report).toMatchObject({ paid: 2000, received: 111100, count: 5, pending: 0 });
+      const december = await ledger(account(), access, contactId, { to: "2027-01-01T00:00:00Z" });
+      expect(december.report.paid).toBe(0);
+      expect((await ledger(account(), { ...access, seesAll: false })).movements).toHaveLength(0);
       const changes = await getDb().select().from(schema.speiAudit).where(eq(schema.speiAudit.action, "paid"));
       expect(changes).toHaveLength(1);
       expect(await syncCash({ ...account(), accountId: "otra" }, customer)).toBe(false);
       expect(await syncCash({ ...account(), livemode: true }, customer)).toBe(false);
+    });
+  });
+
+  it("pagina movimientos con fechas iguales sin duplicar el saldo", async () => {
+    await within(async () => {
+      const size = process.env.LARGE_LEDGER === "1" ? 100000 : 101;
+      await getDb().execute(sql`
+        insert into spei_entry (id, organization_id, account_id, livemode, contact_id, source_id, kind, amount, transaction_at)
+        select ${contactId}::text || n, ${scope.organizationId}, ${scope.accountId}, false, ${contactId},
+          'src_' || n, 'funded', 100, timestamp '2028-01-02 12:00'
+        from generate_series(1, ${size}::int) n
+      `);
+      const access = { organizationId: scope.organizationId, userId: "owner", seesAll: true };
+      const read = (page: number) => ledger(account(), access, contactId, {
+        page, state: "funded", from: "2028-01-01T00:00:00Z", search: "ficticio",
+      });
+      const start = performance.now();
+      const first = await read(0);
+      const single = performance.now() - start;
+      const [next, last] = await Promise.all([read(1), read(Math.ceil(size / 50) - 1)]);
+      if (size > 101) process.stdout.write(JSON.stringify({ size, single, concurrent: performance.now() - start - single, rss: process.memoryUsage().rss }) + "\n");
+      expect(first.report).toMatchObject({ count: size, received: size * 100, paid: 0 });
+      expect(new Set([...first.movements, ...next.movements].map(m => m.id)).size).toBe(100);
+      expect(last.movements.length).toBe(size % 50 || 50);
     });
   });
 });
