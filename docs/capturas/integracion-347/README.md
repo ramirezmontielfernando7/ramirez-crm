@@ -2,6 +2,44 @@
 
 La única rama candidata es [codex/dashfort-integracion-347](https://github.com/ramirezmontielfernando7/ramirez-crm/pull/347). Esta carpeta conserva las pruebas y capturas fuera de la aplicación. La rama de evidencia no requiere fusión.
 
+## Resultado de la validación con Stripe México
+
+**PENDIENTE DE CORRECCIONES.** Se probó `eff9fee48d432f45e153fea38656173d19155e4a` en una instancia aislada con PostgreSQL y el adaptador real de Dashfort. La API de Stripe confirmó modo de pruebas, MXN y las tres capacidades activas. Las cifras siguientes son pesos mexicanos ficticios. Sin cambios en producción ni en la configuración global de conciliación.
+
+### Stripe oficial y Dashfort
+
+| Operación | Evidencia |
+| --- | --- |
+| CLABE sin monto | Se generaron instrucciones SPEI sin importe para dos contactos desde el servicio real y un tercero desde la interfaz. Las dos primeras CLABEs de 18 dígitos fueron distintas. Repetir la consulta del primer contacto devolvió la misma. |
+| $1 | El simulador oficial `fund_cash_balance` respondió HTTP 400, `amount_too_small`, mínimo $10. Stripe y el panel quedaron en cero, sin movimiento ni venta. No permite inferir el destino de una transferencia bancaria real de $1. |
+| Automática | Una venta de $110 pasó a parcial con $10 y dejó $100 pendientes. El segundo abono de $100 la liquidó. Saldo disponible $0. |
+| Manual | Se configuró solo el segundo cliente ficticio en modo manual. Los $1,000 quedaron disponibles hasta aplicar $900 a una venta autorizada. Quedaron $100 disponibles. |
+| Interfaz y retorno SPEI | En Crear cobro → Transferencia libre se eligió un tercer contacto. Se cotejó la CLABE con el enlace público. Un depósito de $10 llegó por webhook y se visualizó después de recargar el panel, sin ejecutar la sincronización manual. Sin venta, los $10 quedaron como saldo. |
+| Totales y fechas | Cuatro depósitos por $1,120, dos ventas pagadas por $1,010 y $110 disponibles. Coincidieron los importes y segundos de los cuatro movimientos de ingreso con Stripe. Las dos fechas de pago coincidieron con los eventos de éxito firmados. Los asientos de balance tenían una marca un segundo anterior en ambos casos. |
+| Webhooks | Stripe CLI oficial entregó 12 avisos firmados al receptor local con HTTP 200, siete de movimientos de saldo y cinco de pagos exitosos. El receptor usó la clave del listener en la base aislada y una configuración temporal local de disponibilidad. No se verificó el alta automática ni la entrega a un endpoint HTTPS público. |
+| Aislamiento | La sesión de la segunda organización recibió 404 al solicitar la sincronización del contacto de la primera. Se verificó una cuenta Stripe en una organización. No se ensayaron dos cuentas Stripe conectadas a la vez. |
+
+### Checkout y pruebas directas de la API oficial
+
+Se crearon desde la API de Dashfort dos enlaces de $25 y se abrieron las páginas públicas. Stripe creó una sesión de pago con tarjeta, OXXO y transferencia y otra de suscripción mensual con tarjeta. Se comprobó en el navegador la página alojada de ambas sesiones, el concepto, el modo de pruebas y el importe. Los campos de pago no aparecieron. No se pudo confirmar el pago, retorno y registro en Dashfort de esas sesiones. Se expiraron ambas al terminar.
+
+| Prueba independiente en Stripe | Resultado |
+| --- | --- |
+| Tarjeta | Pago de $25 confirmado con el método de prueba Visa. |
+| OXXO | Ficha de $25 en estado de acción requerida, seguida de éxito por el mecanismo de prueba inmediato de Stripe. |
+| Suscripción | Activa y primera factura de $25 pagada. Se canceló la suscripción y se archivó el producto de prueba. |
+| Reembolso | Devolución total de $25 completada. El cargo de tarjeta quedó marcado como reembolsado. |
+
+Estos pagos directos no estaban asociados a las sesiones de Checkout de Dashfort. No acreditan el registro de la devolución, la suscripción o los pagos de Checkout en el CRM. Se detuvo el listener y se retiró la credencial de la base aislada.
+
+### Pruebas locales complementarias y criterio de salida
+
+Se recuperaron cinco eventos oficiales y se volvieron a firmar localmente para simular entregas tardías, simultáneas y duplicadas. Diez solicitudes en orden inverso por fecha con seis trabajadores recibieron 200. Se conservaron tres depósitos por $1,110 y dos ventas por $1,010, antes del cuarto depósito de la prueba de interfaz. Una firma de una hora de antigüedad recibió 400. Las pruebas de CI de Checkout usan simulación.
+
+Para aprobar, completar en una instancia de pruebas con HTTPS la verificación del endpoint y el ciclo de Checkout de tarjeta, OXXO y suscripción hasta el registro en Dashfort. Comprobar el efecto del reembolso sobre un pago originado en el CRM. Para ofrecer depósitos de $1 se necesita confirmación de Stripe sobre SPEI México. El simulador no admite ese importe. No se identificó un defecto nuevo reproducible en el código de la candidata.
+
+Se volvió a ejecutar la ruta de enlaces sobre el clon de reversión con Pagos desactivado. Se obtuvo 404 al arrancar con caché vacía y después de invalidarla. El procedimiento de reversión al final sigue siendo obligatorio para evitar la reapertura de permisos.
+
 ## Validación de [eff9fee4](https://github.com/ramirezmontielfernando7/ramirez-crm/commit/eff9fee48d432f45e153fea38656173d19155e4a)
 
 **Producción pendiente de aprobación.** La candidata incorpora `main` en `0569f53d`. GitHub indica que no hay conflictos. El PR sigue en borrador. Los 12 trabajos de CI y los tres flujos adicionales de GitHub Actions pasaron en este commit. Ver [CI](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49998978945), [Seguridad](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49998979009), [Imagen](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49998978964), [Revisión extra](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49998978983).
@@ -21,7 +59,7 @@ Se verificaron 50 movimientos distintos por respuesta, ventas acreditadas por 3.
 
 ### Permisos y aislamiento
 
-En la instancia aislada sin conexión configurada a Stripe, dos organizaciones ficticias con Pagos habilitado rechazaron delegaciones cruzadas en ambos sentidos (404). Se rechazó conceder administración a un asesor (422) y guardar una revisión obsoleta (409). La lectura del panel pasó de 200 a 403 al revocar el permiso sin cerrar sesión. Los permisos de la segunda organización quedaron intactos. Falta la validación con eventos y datos de la cuenta de pruebas de Stripe.
+En la instancia aislada sin conexión configurada a Stripe, dos organizaciones ficticias con Pagos habilitado rechazaron delegaciones cruzadas en ambos sentidos (404). Se rechazó conceder administración a un asesor (422) y guardar una revisión obsoleta (409). La lectura del panel pasó de 200 a 403 al revocar el permiso sin cerrar sesión. Los permisos de la segunda organización quedaron intactos. La prueba posterior con Stripe se detalla al inicio.
 
 ### Respaldo y reversión
 
@@ -107,7 +145,7 @@ Las capturas de Contactos se hicieron en la aplicación compilada durante la int
 
 ## Condiciones para aprobar y revertir
 
-Se consultó la [documentación de Stripe para transferencias bancarias en México](https://docs.stripe.com/payments/bank-transfers/accept-a-payment?payment-ui=direct-api&bank-transfer-type=mx_bank_transfer) sobre el saldo del cliente y los datos SPEI de la CLABE. La instancia aislada no dispone de una credencial de pruebas vinculada. Sigue pendiente comprobar con la API oficial en la cuenta mexicana de pruebas la generación y reutilización de CLABE, transferencias sin importe fijo, depósitos de 1, 10, 100 y 1.000 MXN cuando sean compatibles, parciales, excedentes, conciliación automática y manual, webhooks firmados, tarjetas, OXXO, suscripciones, reembolsos y aislamiento. Los resultados con simulación local se documentan por separado.
+Se consultó la [documentación de Stripe para transferencias bancarias en México](https://docs.stripe.com/payments/bank-transfers/accept-a-payment?payment-ui=direct-api&bank-transfer-type=mx_bank_transfer) sobre el saldo del cliente y los datos SPEI de la CLABE. El resultado y los puntos pendientes de la prueba oficial se detallan al inicio.
 
 Revisar #347 contra main y autorizar únicamente esa integración si supera la validación. Sustituiría #337, #344 y #346. #342 ya se fusionó por separado. No se cerraron PR ni se desplegó.
 
