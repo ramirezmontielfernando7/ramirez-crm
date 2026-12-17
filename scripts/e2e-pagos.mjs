@@ -464,6 +464,9 @@ async function main() {
   ok("sin conexión, el chat avisa que falta conectar Stripe", (await S.call("GET", `/api/conversations/${chat?.conv}/payment-link`)).json?.ready === false);
   ok("…y crear un link se rechaza con mensaje", (await S.call("POST", `/api/conversations/${chat?.conv}/payment-link`, { concept: "x", amountCents: 50000 })).status === 422);
 
+  ok("la Propietaria revoca la delegación", (await delegate([], member.revision + 1)).status === 200);
+  ok("la sesión abierta pierde acceso de inmediato", (await S.call("GET", "/api/payments")).status === 403);
+  ok("el chat también queda protegido", (await S.call("GET", `/api/conversations/${chat?.conv}/payment-link`)).status === 403);
   await pagos.p.close();
   console.log(`\n${checks - failures}/${checks} comprobaciones OK`);
 }

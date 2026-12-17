@@ -1,9 +1,10 @@
 "use client";
 
+import { PaymentPermissions } from "./payment-permissions";
 import { useViewer } from "@/components/viewer-context";
 import { Transfers } from "./spei";
 import { Landmark, Repeat2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Copy, CreditCard, Link2, Loader2, Plus, RefreshCw, Unplug } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -41,40 +42,61 @@ const when = (iso: string | null) => (iso ? dateFmt.format(new Date(iso)) : "—
 const money = (cents: number) => formatMoneyCents(cents, "MXN") ?? "";
 
 export function PaymentsClient({ canManage, canCreate }: { canManage: boolean; canCreate: boolean }) {
+  const viewer = useViewer();
   const [data, setData] = useState<PaymentsOverviewDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("links");
   const [creating, setCreating] = useState(false);
 
+  const reading = useRef<AbortController | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshedAt, setRefreshedAt] = useState<Date | null>(null);
+
   const load = useCallback(async () => {
-    const r = await fetchJson<PaymentsOverviewDto>("/api/payments");
+    reading.current?.abort();
+    const controller = new AbortController();
+    reading.current = controller;
+    const r = await fetchJson<PaymentsOverviewDto>("/api/payments", { signal: controller.signal });
+    if (controller.signal.aborted) return;
+    reading.current = null;
     if (r.ok) {
       setData(r.data);
       setError(null);
-    } else setError(r.error);
+    } else {
+      if ([401, 403, 404].includes(r.status)) {
+        setData(null);
+        setCreating(false);
+      }
+      setError(r.error);
+    }
   }, []);
   useEffect(() => {
     void load();
-    // «Tiempo real»: se relee la lista (de la base) cada 10 s mientras la pestaña está a la vista.
+    return () => reading.current?.abort();
+  }, [load]);
+  useEffect(() => {
+    if (refreshing) return;
     const t = setInterval(() => {
-      if (document.visibilityState === "visible") void load();
+      if (!document.hidden && !reading.current) void load();
     }, 10_000);
     return () => clearInterval(t);
-  }, [load]);
+  }, [load, refreshing]);
 
-  const [refreshing, setRefreshing] = useState(false);
-  const [refreshedAt, setRefreshedAt] = useState<Date | null>(null);
-  // «Actualizar»: pregunta a Stripe cómo van los cobros pendientes, sin esperar su aviso.
   const refresh = useCallback(async () => {
+    reading.current?.abort();
+    reading.current = null;
     setRefreshing(true);
     const r = await fetchJson<PaymentsOverviewDto>("/api/payments/refresh", jsonInit("POST", {}));
     if (r.ok) {
       setData(r.data);
       setError(null);
       setRefreshedAt(new Date());
-    } else setError(r.error);
+    } else {
+      if ([401, 403, 404].includes(r.status)) await load();
+      setError(r.error);
+    }
     setRefreshing(false);
-  }, []);
+  }, [load]);
 
   const pending = useMemo(() => {
     const seen = new Set<string>();
@@ -164,6 +186,7 @@ export function PaymentsClient({ canManage, canCreate }: { canManage: boolean; c
         )}
         {!data && !error && <p className="text-sm text-text-3">Cargando…</p>}
         {data && <ConnectionCard connection={data.connection} canManage={canManage} onChanged={load} />}
+        {data && viewer.can("users.manage") && <PaymentPermissions />}
         {data &&
           tab === "ledger" &&
           (connected ? (
