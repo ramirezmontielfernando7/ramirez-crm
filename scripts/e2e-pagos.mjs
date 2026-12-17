@@ -329,7 +329,12 @@ async function main() {
     const body = JSON.stringify(event);
     return O.call("POST", `/api/webhooks/stripe/${orgId}`, body, { "content-type": "application/json", "stripe-signature": firma(body, secret, t) });
   };
-  const evento = (type, obj) => ({ livemode:false,id: `evt_${type}_${Math.random().toString(36).slice(2)}`, type, data: { object: obj } });
+  const evento = (type, obj) => ({
+    livemode: false,
+    id: `evt_${type.replaceAll(".", "_")}_${Math.random().toString(36).slice(2)}`,
+    type,
+    data: { object: obj },
+  });
   const sinFirmar = await O.call("POST", `/api/webhooks/stripe/${orgId}`, JSON.stringify(evento("checkout.session.completed", { id: ses.id, payment_status: "paid" })), { "content-type": "application/json" });
   ok("un aviso SIN firma se rechaza (400) y no cambia nada", sinFirmar.status === 400 && (await sql`select status from payment_checkout where stripe_session_id = ${ses.id}`)[0].status === "open", String(sinFirmar.status));
   const otraFirma = await hook(evento("checkout.session.completed", { id: ses.id, payment_status: "paid" }), "whsec_de_otro");

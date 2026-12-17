@@ -10,6 +10,13 @@ import { STRIPE_API_VERSION, WEBHOOK_EVENTS } from "@/server/payments/stripe-api
 import { enqueueWebhookEvent, processWebhookEvent } from "@/server/webhooks/inbox";
 import { borrarOrganizaciones, crearOrganizacion } from "./fixtures";
 
+// CI no configura Stripe para las pruebas de base de datos. El adaptador
+// apunta siempre a localhost en este archivo y fetch queda reemplazado abajo.
+vi.mock("@/lib/env", async (importOriginal) => {
+  const env = await importOriginal<typeof import("@/lib/env")>();
+  return { ...env, getEnv: () => ({ ...env.getEnv(), STRIPE_API_BASE_URL: "http://127.0.0.1:3458" }) };
+});
+
 // La llave ficticia vive solo en memoria. El proveedor simulado nunca sale de localhost.
 const key = "sk_test_" + randomBytes(16).toString("hex");
 const acct = "acct_stripe_local";
