@@ -12,13 +12,38 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ path: string[] }> };
 
-type Session = { id: string; form: Record<string, string>; url: string; version: string | null };
+type Session = {
+  id: string; form: Record<string, string>; url: string; version: string | null;
+  key: string | null; livemode: boolean; expiresAt: number;
+};
+type Endpoint = {
+  id: string; url: string; livemode: boolean; status: string;
+  enabled_events: string[]; api_version: string | null; secret: string;
+};
+
+function checkedFields(endpoint: Endpoint) {
+  const { secret, ...publicFields } = endpoint;
+  void secret;
+  return publicFields;
+}
+
+function eventsOf(form: Record<string, string>) {
+  return Object.entries(form).filter(([k]) => /^enabled_events\[\d+\]$/.test(k)).map(([, v]) => v);
+}
+
+function missingResource(message: string) {
+  return Response.json(
+    { error: { type: "invalid_request_error", code: "resource_missing", message } },
+    { status: 404 },
+  );
+}
 const g = globalThis as unknown as {
   __stripeMock?: {
     n: number;
     canceled?: boolean;
     secret: string | null;
-    endpoints: string[];
+    endpoints: Endpoint[];
+    customers: { id: string; key: string | null; livemode: boolean }[];
     sessions: Session[];
     failSessions: boolean;
     noExtraMethods: boolean;
@@ -32,6 +57,7 @@ function state() {
       secret: null,
       endpoints: [],
       sessions: [],
+      customers: [],
       failSessions: false,
       noExtraMethods: false,
       status: {},
@@ -66,7 +92,7 @@ async function handle(req: Request, ctx: Ctx): Promise<Response> {
   const method = req.method;
 
   if (route === "_state") {
-    return Response.json({ secret: s.secret, endpoints: s.endpoints, sessions: s.sessions });
+    return Response.json({ secret: s.secret, endpoints: s.endpoints.map(checkedFields), sessions: s.sessions });
   }
   if (route === "_reset") {
     g.__stripeMock = undefined;
@@ -100,29 +126,64 @@ async function handle(req: Request, ctx: Ctx): Promise<Response> {
   }
   const bad = unauthorized(req);
   if (bad) return bad;
+  const livemode = /_live_/.test(req.headers.get("authorization") ?? "");
 
   if (route === "v1/account" && method === "GET") {
     return Response.json({ id: "acct_mock", business_profile: { name: "Negocio de prueba" } });
   }
   if (route === "v1/webhook_endpoints" && method === "POST") {
-    s.secret = `whsec_mock_${randomBytes(12).toString("hex")}`;
-    const id = `we_mock_${++s.n}`;
-    s.endpoints.push(id);
-    return Response.json({ id, secret: s.secret });
+    const form = await formOf(req);
+    const enabled_events = eventsOf(form);
+    if (!form.url || !enabled_events.length) return new Response(null, { status: 400 });
+    const endpoint: Endpoint = {
+      id: `we_mock_${++s.n}`, secret: `whsec_mock_${randomBytes(12).toString("hex")}`,
+      url: form.url, status: "enabled", livemode, enabled_events,
+      api_version: form.api_version ?? req.headers.get("stripe-version"),
+    };
+    s.secret = endpoint.secret;
+    s.endpoints.push(endpoint);
+    return Response.json(endpoint);
   }
-  if (route.startsWith("v1/webhook_endpoints/") && method === "DELETE") {
+  if (route.startsWith("v1/webhook_endpoints/")) {
     const id = route.split("/")[2] ?? "";
-    s.endpoints = s.endpoints.filter((e) => e !== id);
-    return Response.json({ id, deleted: true });
+    const endpoint = s.endpoints.find((e) => e.id === id && e.livemode === livemode);
+    if (!endpoint) return missingResource("No such webhook endpoint");
+    if (method === "GET") return Response.json(checkedFields(endpoint));
+    if (method === "POST") {
+      const form = await formOf(req);
+      const events = eventsOf(form);
+      if (events.length) endpoint.enabled_events = events;
+      if (form.url) endpoint.url = form.url;
+      if (form.disabled === "true") endpoint.status = "disabled";
+      if (form.disabled === "false") endpoint.status = "enabled";
+      return Response.json(checkedFields(endpoint));
+    }
+    if (method === "DELETE") {
+      s.endpoints = s.endpoints.filter((e) => e !== endpoint);
+      return Response.json({ id, deleted: true });
+    }
   }
   if (route === "v1/customers" && method === "POST") {
-    return Response.json({ livemode: false, id: `cus_mock_${++s.n}` });
+    const key = req.headers.get("idempotency-key");
+    const known = key ? s.customers.find((x) => x.key === key && x.livemode === livemode) : undefined;
+    if (known) return Response.json({ id: known.id, livemode });
+    const id = `cus_mock_${++s.n}`;
+    s.customers.push({ id, key, livemode });
+    return Response.json({ livemode, id });
   }
   if (route === "v1/checkout/sessions" && method === "POST") {
+    const form = await formOf(req);
+    const key = req.headers.get("idempotency-key");
+    const prior = key ? s.sessions.find((x) => x.key === key && x.livemode === livemode) : undefined;
+    if (prior) {
+      if (JSON.stringify(Object.entries(prior.form).sort()) !== JSON.stringify(Object.entries(form).sort())) {
+        return Response.json({ error: { type: "idempotency_error", message: "Parámetros cambiaron para el mismo intento." } }, { status: 400 });
+      }
+      return Response.json({ id: prior.id, url: prior.url, expires_at: prior.expiresAt });
+    }
     if (s.failSessions) {
       return Response.json({ error: { type: "api_error", message: "Stripe de mentira caído" } }, { status: 500 });
     }
-    const form = await formOf(req);
     // Cuenta nueva sin OXXO/SPEI activados: Stripe rechaza todo lo que no sea tarjeta.
     if (
       s.noExtraMethods &&
@@ -136,13 +197,14 @@ async function handle(req: Request, ctx: Ctx): Promise<Response> {
     const id = `cs_test_mock${++s.n}_${randomBytes(4).toString("hex")}`;
     const base = new URL(req.url).origin;
     const url = `${base}/api/dev/stripe-mock/checkout/${id}`;
-    s.sessions.push({ id, form, url, version: req.headers.get("stripe-version") });
-    return Response.json({ id, url, expires_at: Math.floor(Date.now() / 1000) + 86_400 });
+    const expiresAt = Number(form.expires_at) || Math.floor(Date.now() / 1000) + 86_400;
+    s.sessions.push({ id, form, url, version: req.headers.get("stripe-version"), key, livemode, expiresAt });
+    return Response.json({ id, url, expires_at: expiresAt });
   }
   if (route.startsWith("v1/checkout/sessions/") && method === "GET") {
     const id = route.split("/")[3] ?? "";
     const how = s.status[id];
-    const known = s.sessions.find((x) => x.id === id);
+    const known = s.sessions.find((x) => x.id === id && x.livemode === livemode);
     if (!known)
       return Response.json(
         { error: { type: "invalid_request_error", code: "resource_missing", message: "No such session" } },
@@ -150,14 +212,20 @@ async function handle(req: Request, ctx: Ctx): Promise<Response> {
       );
     return Response.json({
       id,
-      livemode: false,
+      livemode,
       currency: "mxn",
+      url: how ? null : known.url,
+      expires_at: known.expiresAt,
+      metadata: {
+        organization_id: known.form["metadata[organization_id]"],
+        link_id: known.form["metadata[link_id]"],
+      },
       amount_total: Number(known.form["line_items[0][price_data][unit_amount]"]),
       subscription: known.form.mode === "subscription" ? "sub_mock_1" : null,
       mode: known.form.mode ?? "payment",
       status: how === "expired" ? "expired" : how ? "complete" : "open",
       payment_status: how === "complete_paid" ? "paid" : "unpaid",
-      payment_intent: how && known.form.mode !== "subscription" ? "pi_" + id : null,
+      payment_intent: how && how !== "expired" && known.form.mode !== "subscription" ? "pi_" + id : null,
       customer_details: how
         ? {
             email:
@@ -172,13 +240,13 @@ async function handle(req: Request, ctx: Ctx): Promise<Response> {
   }
   if (route.startsWith("v1/payment_intents/") && method === "GET") {
     const id = route.split("/")[2] ?? "";
-    const session = s.sessions.find((r) => "pi_" + r.id === id);
+    const session = s.sessions.find((r) => "pi_" + r.id === id && r.livemode === livemode);
     if (!session) return new Response(null, { status: 404 });
     const paid = s.status[session.id] === "complete_paid";
     const amount = Number(session.form["line_items[0][price_data][unit_amount]"]);
     return Response.json({
       id,
-      livemode: false,
+      livemode,
       currency: "mxn",
       amount,
       amount_received: paid ? amount : 0,
@@ -188,11 +256,11 @@ async function handle(req: Request, ctx: Ctx): Promise<Response> {
     });
   }
   if (route === "v1/subscriptions/sub_mock_1" && method === "GET") {
-    const session = s.sessions.findLast((r) => r.form.mode === "subscription");
+    const session = s.sessions.findLast((r) => r.form.mode === "subscription" && r.livemode === livemode);
     if (session)
       return Response.json({
         id: "sub_mock_1",
-        livemode: false,
+        livemode,
         status: s.canceled ? "canceled" : "active",
         metadata: {
           organization_id: session.form["metadata[organization_id]"],

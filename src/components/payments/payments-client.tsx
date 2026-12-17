@@ -75,7 +75,16 @@ export function PaymentsClient({ canManage }: { canManage: boolean }) {
     setRefreshing(false);
   }, []);
 
-  const pending = useMemo(() => data?.checkouts.filter((c) => isPendingStatus(c.status)) ?? [], [data]);
+  const pending = useMemo(() => {
+    const seen = new Set<string>();
+    return data?.checkouts.filter((c) => {
+      if (!isPendingStatus(c.status) || c.fixedSalePaid) return false;
+      if (!c.fixedSaleId) return true;
+      if (seen.has(c.fixedSaleId)) return false;
+      seen.add(c.fixedSaleId);
+      return true;
+    }) ?? [];
+  }, [data]);
   const paid = useMemo(() => data?.checkouts.filter((c) => c.status === "paid") ?? [], [data]);
   const activeSubs = useMemo(
     () => data?.subscriptions.filter((s) => isActiveSubscription(s.status)).length ?? 0,
@@ -89,6 +98,7 @@ export function PaymentsClient({ canManage }: { canManage: boolean }) {
     subs: activeSubs,
   };
   const connected = data?.connection.connected && data.connection.status === "connected";
+  const ready = connected && data.connection.connected && data.connection.webhook;
 
   return (
     <PageShell
@@ -114,9 +124,11 @@ export function PaymentsClient({ canManage }: { canManage: boolean }) {
               <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} strokeWidth={1.8} aria-hidden />{" "}
               Actualizar
             </Button>
-            <Button size="sm" onClick={() => setCreating(true)} data-testid="pagos-nuevo">
-              <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden /> Crear cobro
-            </Button>
+            {ready && (
+              <Button size="sm" onClick={() => setCreating(true)} data-testid="pagos-nuevo">
+                <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden /> Crear cobro
+              </Button>
+            )}
           </div>
         ) : null
       }
@@ -159,7 +171,26 @@ export function PaymentsClient({ canManage }: { canManage: boolean }) {
             <p>Conecta Stripe para consultar movimientos.</p>
           ))}
         {data && tab === "links" && (
-          <LinksTab data={data} onChanged={load} connected={!!connected} onNew={() => setCreating(true)} />
+          <>
+            <LinksTab data={data} onChanged={load} connected={!!ready} onNew={() => setCreating(true)} />
+            {(data.legacyLinks?.length ?? 0) > 0 && (
+              <details className="rounded-lg border p-4 text-sm">
+                <summary className="cursor-pointer font-medium">Ligas históricas · Solo consulta</summary>
+                <p className="my-2 text-xs text-text-3">
+                  No tienen cuenta o modo comprobables. No se pueden reactivar ni cobrar.
+                  Si necesitas cobrar una venta anterior, verifica que siga pendiente antes de generar una liga nueva.
+                </p>
+                <ul className="divide-y">
+                  {data.legacyLinks.map((row) => (
+                    <li key={row.id} className="flex flex-wrap justify-between gap-2 py-2">
+                      <span>{row.concept}</span>
+                      <span>{formatMoneyCents(row.amountCents, row.currency)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </>
         )}
         {data && tab === "pending" && (
           <CheckoutsTable
@@ -219,7 +250,7 @@ function ConnectionCard({
   if (connection.connected && !editing) {
     return (
       <section
-        className="flex flex-wrap items-center gap-3 rounded-lg border bg-surface p-4"
+        className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 rounded-lg border bg-surface p-4 sm:grid-cols-[auto_minmax(0,1fr)_auto]"
         data-testid="pagos-conexion"
       >
         <span
@@ -232,7 +263,9 @@ function ConnectionCard({
           <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
             Stripe {connection.accountName ? `· ${connection.accountName}` : ""}
             {connection.status === "connected" ? (
-              <Badge variant="success">Conectado</Badge>
+              <Badge variant={connection.webhook ? "success" : "warning"}>
+                {connection.webhook ? "Conectado" : "Llave vinculada · Avisos pendientes"}
+              </Badge>
             ) : (
               <Badge variant="destructive">Hay que reconectar</Badge>
             )}
@@ -244,13 +277,20 @@ function ConnectionCard({
           {!connection.webhook && (
             <p className="mt-1 flex items-start gap-1.5 text-xs text-warning-text">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.8} aria-hidden />
-              Stripe no pudo avisarnos de los pagos automáticamente. Los links funcionan, pero el estado de los cobros
-              no se actualizará solo. Vuelve a conectar cuando la dirección de la app sea pública.
+              No se puede emitir un cobro hasta comprobar los avisos. Usa «Actualizar» para verificar la conexión;
+              si sigue pendiente, vuelve a vincular la llave. Puedes consultar los cobros existentes.
+            </p>
+          )}
+          {connection.webhook && (
+            <p className="mt-1 text-xs text-text-3">
+              {connection.webhookState === "receiving"
+                ? "Avisos configurados · Se recibió una firma válida"
+                : "Avisos configurados · Aún no hay una entrega firmada registrada"}
             </p>
           )}
         </div>
         {canManage && (
-          <div className="flex gap-2">
+          <div className="col-span-2 flex flex-wrap justify-end gap-2 sm:col-span-1">
             <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
               Cambiar llave
             </Button>
@@ -340,7 +380,7 @@ function LinksTab({
     return (
       <EmptyState
         icon={Link2}
-        title="Aún no has creado links de pago"
+        title={data.legacyLinks?.length ? "No hay ligas de la conexión actual" : "Aún no has creado links de pago"}
         description="Crea uno aquí o, mejor, desde un chat: en «Detalles» toca «Enviar link de pago»."
         action={
           connected ? (

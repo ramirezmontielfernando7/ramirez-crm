@@ -93,3 +93,22 @@ La prueba opcional usa PostgreSQL embebido con tablas previas mínimas y la migr
 - Se comprobó localmente la creación sin importe, reutilización y revocación, separación por organización, cuenta y modo, rechazo de importes erróneos, depósito sintético de 100 centavos, parciales, excedente, aviso duplicado y tardío, caída del transporte, estado automático confirmado por relectura, aplicación manual y comprobación de pertenencia a payout. El transporte simulado también cubrió tarjeta, OXXO, SPEI de Checkout y suscripción. La prueba no confirma que Stripe acepte estas operaciones en una cuenta mexicana.
 - Chromium a 1152, 390 y 320 píxeles verificó selector, CLABE, contenido exacto del portapapeles, edición sin envío, filtro de estado y bloqueo de autorización por $1 frente a $200. TypeScript y ESLint pasaron. ESLint se ejecutó sobre la copia limpia del proyecto, sin archivos auxiliares de la caché del entorno.
 - Next.js 15.5.28 completó la compilación optimizada y generó las cinco páginas estáticas en una copia aislada. El primer intento en el directorio con servidor de desarrollo activo falló al prerenderizar las páginas de error por falta de `/_document`.
+
+## Revisión previa a integrar: ligas, avisos y conciliación
+
+Los cinco cambios están aislados en la rama de SPEI. Las migraciones son aditivas: no asignan una cuenta ni un modo a registros anteriores sin evidencia.
+
+| Cambio | Qué verá el equipo |
+| --- | --- |
+| Ligas históricas de procedencia incompleta | Quedan en **Links creados → Ligas históricas · Solo consulta**. No se reactivan ni se cobran. Antes de emitir otra liga, verifica que el pago anterior no se haya liquidado. |
+| Pago único | La misma liga usa una sesión vigente. Mientras exista un pago por liquidarse, no se abre otro. Solo se reserva una nueva sesión cuando Stripe confirma que la anterior no puede liquidarse. Una compra distinta usa una liga nueva. Los cobros históricos se conservan aunque exista un duplicado, y se señalan en Movimientos. |
+| Avisos de Stripe | La recepción guarda una referencia cifrada antes de responder. Los avisos de una sesión que todavía no aparece localmente se vuelven a intentar. Una cuenta distinta no concilia avisos de la anterior. Si queda agotada la cola, revisar la bitácora y confirmar con Stripe antes de reemitir el cobro. |
+| Conciliación de SPEI | Si dos actualizaciones se cruzan, se vuelve a consultar Stripe antes de persistir. Un pago confirmado no vuelve a parcial y la revisión deja una única auditoría del cambio. |
+| Estado de conexión | **Llave vinculada**, **Avisos configurados** y **Aviso firmado recibido** son datos distintos. Usa **Actualizar** para verificar el endpoint; si no está completo, no se emiten cobros, pero se puede consultar y conciliar el historial. |
+
+### Antes de habilitarlo en una cuenta real
+
+- Probar la rama (no producción) con una cuenta de Stripe en **modo prueba**, negocios aislados y clientes ficticios. Revisar la URL del endpoint, versión, eventos, una entrega firmada y el alcance de la llave.
+- Verificar tarjeta, OXXO y transferencia por separado. Si Stripe rechaza los métodos de una venta de importe fijo, no se abre automáticamente una segunda sesión alternativa. Primero corregir la configuración y revisar la operación en Stripe.
+- Si no puede recuperarse una reserva iniciada hace más de 23 horas, no generar otro intento a ciegas. Revisar si Stripe creó una sesión, si sigue activa o pendiente, y si procede cancelar o emitir una liga nueva. La CLABE libre no es una segunda liga para la misma venta.
+- El abono del cliente, el cobro confirmado y el depósito bancario siguen siendo movimientos distintos. Los retiros manuales no garantizan una conciliación automática por cargo.

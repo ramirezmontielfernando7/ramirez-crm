@@ -71,10 +71,17 @@ it.skipIf(!process.env.SPEI_PGLITE)(
     const pg = new PGlite();
     try {
       await pg.exec(`create table organization(id text primary key);create table contact(id text primary key,organization_id text,unique(organization_id,id));
- create table payment_link(id text);create table payment_checkout(id text,organization_id text,link_id text,stripe_session_id text,stripe_url text,status text,method text,amount_cents integer,currency text,customer_email text,expires_at timestamp,paid_at timestamp,created_at timestamp,updated_at timestamp);
+ create table stripe_credentials(id text primary key);
+ create table payment_link(id text primary key,organization_id text,token text,kind text,concept text,amount_cents integer,currency text,contact_id text,conversation_id text,created_by text,active boolean,opens integer,created_at timestamp,updated_at timestamp);
+ create table payment_checkout(id text,organization_id text,link_id text,stripe_session_id text,stripe_url text,status text,method text,amount_cents integer,currency text,customer_email text,expires_at timestamp,paid_at timestamp,created_at timestamp,updated_at timestamp);
  create table payment_subscription(id text,organization_id text,link_id text,stripe_subscription_id text,status text,amount_cents integer,currency text,customer_email text,current_period_end timestamp,canceled_at timestamp,created_at timestamp,updated_at timestamp);
  insert into organization values('org_1234567890'),('b');insert into contact values('ct','org_1234567890'),('ct2','b');`);
       await pg.exec(readFileSync("drizzle/0090_spei.sql", "utf8"));
+      await pg.exec(readFileSync("drizzle/0091_pagos_stripe_verificados.sql", "utf8"));
+      await pg.query(
+        "insert into payment_link(id,organization_id,kind,stripe_account,stripe_live,amount_cents) values ('l',$1,'one_time',$2,false,2000),('m',$1,'monthly',$2,false,2000)",
+        [x.organizationId, x.accountId],
+      );
       const orm = drizzle(pg);
       vi.spyOn(db, "getDb").mockReturnValue(orm as never);
       vi.spyOn(db, "withTenant").mockImplementation(async (_org, fn) => fn(orm as never));
@@ -92,6 +99,7 @@ it.skipIf(!process.env.SPEI_PGLITE)(
         autoOrder = "",
         autoPaid = false,
         applications = 0;
+      let deferFirstAutoRead: (() => Promise<void>) | undefined;
       const deposit = (amount: number) => ({
         id: "ccsbtxn_" + amount,
         customer: pi.customer,
@@ -120,13 +128,14 @@ it.skipIf(!process.env.SPEI_PGLITE)(
             payment_status: "paid",
             payment_intent: id === "cs_sub" ? null : id.replace("cs_", "pi_"),
             subscription: id === "cs_sub" ? "sub_test" : null,
+            metadata: { organization_id: x.organizationId, link_id: id === "cs_sub" ? "m" : "l" },
           });
         }
         if (path === "/v1/subscriptions/sub_test")
           return reply({
             id: "sub_test",
             livemode: false,
-            metadata: { link_id: "l", organization_id: x.organizationId },
+            metadata: { link_id: "m", organization_id: x.organizationId },
             status: "active",
             items: { data: [{ price: { unit_amount: 2000 } }] },
           });
@@ -172,14 +181,20 @@ it.skipIf(!process.env.SPEI_PGLITE)(
             status: "paid",
             arrival_date: 1770000100,
           });
-        if (path === "/v1/payment_intents/pi_auto")
+        if (path === "/v1/payment_intents/pi_auto") {
+          const snapshot = autoPaid;
+          const pause = deferFirstAutoRead;
+          deferFirstAutoRead = undefined;
+          if (pause) await pause();
           return reply({
             ...pi,
             id: "pi_auto",
             metadata: { dashfort_order: autoOrder },
-            status: autoPaid ? "succeeded" : "requires_action",
-            amount_received: autoPaid ? 2000 : 0,
+            status: snapshot ? "succeeded" : "requires_action",
+            amount_received: snapshot ? 2000 : 0,
+            next_action: !snapshot && pause ? { display_bank_transfer_instructions: { amount_remaining: 500 } } : undefined,
           });
+        }
         if (path === "/v1/payment_intents") {
           if (created) {
             autoOrder = body.get("metadata[dashfort_order]")!;
@@ -265,17 +280,29 @@ it.skipIf(!process.env.SPEI_PGLITE)(
       expect((await pg.query("select status from spei_order where reference='AUTO'")).rows).toEqual([
         { status: "awaiting" },
       ]);
-      autoPaid = true;
-      await applyStripeEvent(x.organizationId, { ...event, data: { object: { ...pi, id: "pi_auto" } } });
-      expect((await pg.query("select status from spei_order where reference='AUTO'")).rows).toEqual([
-        { status: "paid" },
+      // Una lectura de saldo parcial queda en tránsito mientras llega un pago completo.
+      const triggered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      deferFirstAutoRead = () => { triggered.resolve(); return release.promise; };
+      const stale = syncCash(x, pi.customer, "pi_auto");
+      await triggered.promise;
+      try {
+        autoPaid = true;
+        await applyStripeEvent(x.organizationId, { ...event, data: { object: { ...pi, id: "pi_auto" } } });
+      } finally {
+        release.resolve();
+        await stale;
+      }
+      expect((await pg.query("select status,remaining from spei_order where reference='AUTO'")).rows).toEqual([
+        { status: "paid", remaining: 0 },
       ]);
+      expect((await pg.query("select action from spei_audit where resource='pi_auto' and action='paid'")).rows).toHaveLength(1);
       expect(applications).toBe(1);
       for (const method of ["card", "oxxo", "customer_balance", "sub"]) {
         const id = "cs_" + method;
         await pg.query(
-          "insert into payment_checkout(id,organization_id,link_id,stripe_session_id,status,amount_cents,stripe_live,stripe_account) values($1,$2,'l',$1,'open',2000,false,$3)",
-          [id, x.organizationId, x.accountId],
+          "insert into payment_checkout(id,organization_id,link_id,stripe_session_id,status,amount_cents,stripe_live,stripe_account) values($1,$2,$4,$1,'open',2000,false,$3)",
+          [id, x.organizationId, x.accountId, method === "sub" ? "m" : "l"],
         );
         const notice = {
           id: "evt_" + method,

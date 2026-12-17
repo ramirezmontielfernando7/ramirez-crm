@@ -15,6 +15,8 @@ export type Movement = {
   status?: string;
   method?: string;
   legacy?: boolean;
+  /** ID of a fixed one-time Checkout sale, not a subscription or a free deposit. */
+  fixedSaleId?: string;
 };
 export type Profile = {
   contactId: string;
@@ -44,16 +46,36 @@ export function greeting(b: Bank) {
     "\n\nPuedes realizar tu transferencia por el importe acordado. Una vez confirmado el pago, te notificaremos."
   );
 }
-export function totals(rows: Movement[]) {
-  rows = rows.filter((m) => !m.legacy);
-  const sum = (predicate: (m: Movement) => boolean) => rows.reduce((n, m) => (predicate(m) ? n + m.amount : n), 0);
+/** `all` must contain the same account-scoped ledger before UI filters. */
+export function totals(rows: readonly Movement[], all: readonly Movement[] = rows) {
+  const entries = rows.filter((m) => !m.legacy);
+  const sale = (m: Movement) => (m.kind === "checkout" ? m.fixedSaleId : undefined);
+  const paidSales = new Set(
+    all
+      .filter((m) => !m.legacy && m.status === "paid")
+      .map(sale)
+      .filter((id): id is string => Boolean(id)),
+  );
+  const sum = (predicate: (m: Movement) => boolean) =>
+    entries.reduce((n, m) => n + (predicate(m) ? m.amount : 0), 0);
+  const pendingBySale = new Map<string, number>();
+  let pending = 0;
+  for (const m of entries) {
+    if (!["awaiting", "open", "partial"].includes(m.status ?? "")) continue;
+    const id = sale(m);
+    const amount = m.remaining ?? m.amount;
+    if (id) {
+      if (!paidSales.has(id)) pendingBySale.set(id, Math.max(pendingBySale.get(id) ?? 0, amount));
+    } else {
+      pending += amount;
+    }
+  }
+  for (const amount of pendingBySale.values()) pending += amount;
   return {
     received: sum((m) => m.kind === "funded"),
+    // Preserve actual receipts, even if more than one cleared against a fixed link.
     paid: sum((m) => m.status === "paid"),
-    pending: rows.reduce(
-      (n, m) => n + (["awaiting", "open", "partial"].includes(m.status ?? "") ? (m.remaining ?? m.amount) : 0),
-      0,
-    ),
-    failed: rows.filter((m) => m.status === "failed").length,
+    pending,
+    failed: entries.filter((m) => m.status === "failed").length,
   };
 }

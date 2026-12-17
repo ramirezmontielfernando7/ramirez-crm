@@ -17,6 +17,7 @@ import {
   SpeiError,
 } from "@/server/payments/spei";
 import { StripeApiError } from "@/server/payments/stripe-api";
+import { readyConnection, PaymentsError } from "@/server/payments/store";
 export const dynamic = "force-dynamic";
 const shape = z
   .object({
@@ -36,7 +37,7 @@ const shape = z
   })
   .strict();
 function failure(err: unknown) {
-  if (err instanceof SpeiError) return apiError(409, "spei", err.message);
+  if (err instanceof SpeiError || err instanceof PaymentsError) return apiError(409, "spei", err.message);
   return apiError(
     502,
     "stripe",
@@ -82,6 +83,11 @@ export const POST = withAuth(
     if (!ct) return apiError(404, "missing", "Contacto no disponible");
     try {
       const x = await account(session.organizationId);
+      if (action === "instructions" || action === "authorize") {
+        const ready = await readyConnection(session.organizationId);
+        if (ready.accountId !== x.accountId || ready.livemode !== x.livemode)
+          return apiError(409, "stripe", "Cambió la cuenta de Stripe. Inténtalo de nuevo.");
+      }
       if (action === "settlement") {
         if (!reference) return apiError(422, "missing", "Indica la venta.");
         return Response.json(await settlement(x, contactId, reference, body.data.payout), {

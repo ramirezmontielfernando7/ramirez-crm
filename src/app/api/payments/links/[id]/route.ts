@@ -15,7 +15,7 @@ export const PATCH = withAuth(
     const { id } = await ctx.params;
     const body = await parseBody(req, z.object({ active: z.boolean() }).strict());
     if (!body.ok) return body.response;
-    const ok = await setLinkActive(session.organizationId, id, body.data.active);
+    const ok = await setLinkActive(session.access, id, body.data.active);
     if (!ok) return apiError(404, "not_found", "Link no encontrado");
     return Response.json({ ok: true });
   },

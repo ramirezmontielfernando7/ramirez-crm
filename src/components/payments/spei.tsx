@@ -346,7 +346,13 @@ export function Transfers({
       m.name.toLowerCase().includes(search.toLowerCase())
     );
   });
-  const totalsNow = totals(visible.filter((m) => !m.legacy));
+  const totalsNow = totals(visible, rows);
+  const paidSales = rows.reduce((counts, row) => {
+    if (!row.legacy && row.kind === "checkout" && row.fixedSaleId && row.status === "paid")
+      counts.set(row.fixedSaleId, (counts.get(row.fixedSaleId) ?? 0) + 1);
+    return counts;
+  }, new Map<string, number>());
+  const duplicateReceipts = [...paidSales.values()].filter((n) => n > 1).length;
   const deposits = rows.filter((m) => m.kind === "funded");
   const cents = /^\d+(?:[.,]\d{1,2})?$/.test(amount) ? parseMoneyToCents(amount) : null;
   function select(id: string) {
@@ -447,9 +453,14 @@ export function Transfers({
               </div>
             ))}
           </div>
+          {duplicateReceipts > 0 && (
+            <p role="status" className="text-sm text-warning-text">
+              {duplicateReceipts} liga(s) de pago único registran más de un cobro confirmado. Revisa esos movimientos en Stripe.
+            </p>
+          )}
           <p className="text-xs text-text-3">
             Revisa los saldos sin venta antes de autorizar un cobro. Los depósitos y cargos se muestran por separado.
-            Los totales de movimientos excluyen históricos sin modo verificado. Saldo y suscripciones son cifras
+            Los totales excluyen históricos sin cuenta o modo verificados. Saldo y suscripciones son cifras
             actuales. La disponibilidad en Stripe y los depósitos a tu banco se consultan en{" "}
             <a className="underline" href="https://dashboard.stripe.com/balances" target="_blank" rel="noreferrer">
               Saldos de Stripe
@@ -562,8 +573,8 @@ export function Transfers({
                 <details className="rounded-lg border p-3">
                   <summary className="cursor-pointer font-medium">Conciliar o autorizar una venta</summary>
                   <p className="my-2 text-xs text-text-2">
-                    Usa la referencia única de una venta autorizada. Stripe aplicará el saldo y los depósitos futuros
-                    hasta cubrir el importe. Reutiliza la misma referencia al reintentar.
+                    Usa una referencia única por venta. La aplicación del saldo depende del modo de conciliación de Stripe.
+                    Verifica el importe pendiente y reutiliza la misma referencia al reintentar.
                   </p>
                   {!!profile.balance &&
                     rows

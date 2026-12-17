@@ -143,6 +143,8 @@ export type PaymentLinkDto = {
 };
 
 export type PaymentCheckoutDto = {
+  fixedSaleId?: string;
+  fixedSalePaid?: boolean;
   stripeSessionId?:string;intentId?:string|null;fee?:number|null;net?:number|null;
   id: string;
   linkId: string;
@@ -180,6 +182,7 @@ export type PaymentConnectionDto =
       livemode: boolean;
       last4: string;
       webhook: boolean;
+      webhookState: "pending" | "configured" | "receiving";
     };
 
 export type PaymentsOverviewDto = {
@@ -187,6 +190,8 @@ export type PaymentsOverviewDto = {
   links: PaymentLinkDto[];
   checkouts: PaymentCheckoutDto[];
   subscriptions: PaymentSubscriptionDto[];
+  /** Históricos sin cuenta o modo atribuidos, sin acciones ni métricas. */
+  legacyLinks: Array<Pick<PaymentLinkDto, "id" | "kind" | "concept" | "amountCents" | "currency" | "createdAt">>;
 };
 
 /** Un link mandado en un chat, con su estado en vivo (panel Detalles → Cobro). */

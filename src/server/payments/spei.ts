@@ -1,5 +1,5 @@
 import { randomUUID, randomBytes, createHash } from "node:crypto";
-import { eq, desc, inArray, isNull, or, lt } from "drizzle-orm";
+import { eq, desc, inArray, isNull, or, lt, sql } from "drizzle-orm";
 import { getDb, schema, withTenant } from "@/lib/db";
 import { scoped, scopedContacts, type Access } from "@/lib/db/tenant";
 import { getOrgCredentials, sealForStorage, openFromStorage } from "@/server/credentials";
@@ -7,6 +7,7 @@ import { contactLabel } from "@/lib/phone-search";
 import { getEnv } from "@/lib/env";
 import type { Bank, Ledger } from "@/lib/spei";
 import { stripeCall } from "./stripe-api";
+import { mayPersistSpeiStatus } from "./checkout-policy";
 const { speiProfile: p, speiOrder: o, speiEntry: e, speiAudit: a } = schema;
 type Scope = { organizationId: string; accountId: string; livemode: boolean };
 type Account = Scope & { key: string };
@@ -212,39 +213,36 @@ export function verifiedStatus(pi: Intent, expected: { amount: number; customer:
   if (remaining != null) check(Number.isSafeInteger(remaining) && remaining >= 0 && remaining <= pi.amount);
   return remaining != null && remaining > 0 && remaining < pi.amount ? "partial" : "awaiting";
 }
-async function updateOrder(x: Account, row: Profile, order: typeof o.$inferSelect, id: string) {
-  const pi = await intent(x, id);
-  check(row.customerId);
-  const status = verifiedStatus(pi, { amount: order.amount, customer: row.customerId, order: order.id });
-  const bt = pi.latest_charge?.balance_transaction;
-  await withTenant(x.organizationId, async (db) => {
-    const [changed] = await db
-      .update(o)
-      .set({
-        intentId: id,
-        remaining:
-          status === "paid"
-            ? 0
-            : status === "partial"
-              ? pi.next_action?.display_bank_transfer_instructions?.amount_remaining
-              : order.amount,
-        status,
-        updatedAt: new Date(),
-        ...(bt?.currency === "mxn" ? { fee: bt.fee, net: bt.net, availableAt: new Date(bt.available_on * 1000) } : {}),
-      })
-      .where(
-        scoped(
-          o.organizationId,
-          x.organizationId,
-          where(o, x),
-          eq(o.id, order.id),
-          eq(o.status, order.status),
-          or(isNull(o.intentId), eq(o.intentId, id)),
-        ),
-      )
-      .returning();
-    if (changed && status !== order.status) await audit(x, row.contactId, "stripe", status, id);
-  });
+async function updateOrder(x: Account, profile: Profile, original: typeof o.$inferSelect, id: string) {
+  const filter = scoped(o.organizationId, x.organizationId, where(o, x), eq(o.id, original.id));
+  check(profile.customerId);
+  const customerId = profile.customerId;
+  for (let n = 0; n < 4; n++) {
+    const [order] = await getDb().select().from(o).where(filter).limit(1);
+    check(order && (!order.intentId || order.intentId === id), "La orden ya tiene un intento distinto.");
+    // Primero snapshot local, luego Stripe. Ante conflicto se repite AMBAS lecturas.
+    const pi = await intent(x, id);
+    const status = verifiedStatus(pi, { amount: order.amount, customer: customerId, order: order.id });
+    if (!mayPersistSpeiStatus(order.status, status)) return;
+    const bt = pi.latest_charge?.balance_transaction;
+    const remaining = status === "paid" ? 0 : status === "partial"
+      ? (pi.next_action?.display_bank_transfer_instructions?.amount_remaining ?? order.amount) : order.amount;
+    const fee = bt?.currency === "mxn" ? bt.fee : order.fee;
+    const net = bt?.currency === "mxn" ? bt.net : order.net;
+    const availableAt = bt?.currency === "mxn" ? new Date(bt.available_on * 1000) : order.availableAt;
+    const changed = await withTenant(x.organizationId, async (db) => {
+      const [result] = await db.update(o).set({
+        intentId: id, remaining, status, fee, net, availableAt, updatedAt: new Date(),
+        revision: sql`${o.revision} + 1`,
+      }).where(scoped(o.organizationId, x.organizationId, filter, eq(o.revision, order.revision),
+        or(isNull(o.intentId), eq(o.intentId, id))))
+        .returning({ id: o.id });
+      if (result && status !== order.status) await audit(x, profile.contactId, "stripe", status, id);
+      return !!result;
+    });
+    if (changed) return;
+  }
+  throw new SpeiError("La orden sigue pendiente de verificación. Reintenta la conciliación.");
 }
 type Cash = {
   id: string;
@@ -263,7 +261,7 @@ export async function syncCash(x: Account, customerId: string, eventIntent?: str
     .select()
     .from(p)
     .where(scoped(p.organizationId, x.organizationId, where(p, x), eq(p.customerId, customerId)));
-  if (!row) return;
+  if (!row) return false;
   const started = new Date();
   const path = "/v1/customers/" + customerId;
   let cursor: string | undefined;
@@ -334,6 +332,7 @@ export async function syncCash(x: Account, customerId: string, eventIntent?: str
     )
       await updateOrder(x, row, order, order.intentId);
   }
+  return true;
 }
 // La referencia identifica una venta autorizada por el negocio. Crear el PI antes
 // del depósito permite que Stripe concilie también los abonos posteriores.
@@ -444,7 +443,7 @@ export async function ledger(x: Account, access: Access, contactId?: string): Pr
     l = schema.paymentLink,
     ct = schema.contact;
   const checkouts = await db
-    .select({ c, concept: l.concept, contactId: l.contactId, name: ct.name, phone: ct.phone })
+    .select({ c, concept: l.concept, kind: l.kind, contactId: l.contactId, name: ct.name, phone: ct.phone })
     .from(c)
     .innerJoin(l, eq(l.id, c.linkId))
     .leftJoin(ct, eq(ct.id, l.contactId))
@@ -454,8 +453,12 @@ export async function ledger(x: Account, access: Access, contactId?: string): Pr
         access,
         l.contactId,
         contactId ? eq(l.contactId, contactId) : undefined,
-        or(isNull(c.stripeAccount), eq(c.stripeAccount, x.accountId)),
-        or(isNull(c.stripeLive), eq(c.stripeLive, x.livemode)),
+        or(
+          scoped(c.organizationId, x.organizationId, eq(c.stripeAccount, x.accountId), eq(c.stripeLive, x.livemode),
+            eq(l.organizationId, x.organizationId), eq(l.stripeAccount, x.accountId), eq(l.stripeLive, x.livemode)),
+          scoped(c.organizationId, x.organizationId, isNull(c.stripeAccount), isNull(c.stripeLive),
+            eq(l.organizationId, x.organizationId), isNull(l.stripeAccount), isNull(l.stripeLive)),
+        ),
       ),
     );
   const sub = schema.paymentSubscription;
@@ -487,7 +490,7 @@ export async function ledger(x: Account, access: Access, contactId?: string): Pr
         syncedAt: row.syncedAt?.toISOString() ?? null,
       })),
     movements: [
-      ...checkouts.map(({ c, concept, contactId, name, phone }) => ({
+      ...checkouts.map(({ c, concept, kind, contactId, name, phone }) => ({
         id: c.stripeSessionId,
         kind: "checkout",
         method: c.method ?? "unknown",
@@ -500,7 +503,8 @@ export async function ledger(x: Account, access: Access, contactId?: string): Pr
         status: c.status,
         fee: c.fee,
         net: c.net,
-        legacy: c.stripeLive === null,
+        fixedSaleId: kind === "one_time" ? c.linkId : undefined,
+        legacy: c.stripeLive === null || c.stripeAccount === null,
       })),
       ...entries.map((t) => ({
         id: t.sourceId,

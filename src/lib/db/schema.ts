@@ -4897,6 +4897,8 @@ export const stripeCredentials = pgTable(
     secretTag: text("secret_tag").notNull(),
     secretLast4: text("secret_last4").notNull(),
     webhookEndpointId: text("webhook_endpoint_id"),
+    webhookConfiguredAt: timestamp("webhook_configured_at"),
+    webhookReceivedAt: timestamp("webhook_received_at"),
     webhookSecretCipher: text("webhook_secret_cipher"),
     webhookSecretIv: text("webhook_secret_iv"),
     webhookSecretTag: text("webhook_secret_tag"),
@@ -4927,7 +4929,11 @@ export const paymentLink = pgTable(
     conversationId: text("conversation_id"),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     active: boolean("active").notNull().default(true),
-    /** Cuántas veces se abrió el link (cada apertura es un cobro en Stripe). */
+    /** Reserva durable para una única sesión activa de un pago único. */
+    checkoutGeneration: integer("checkout_generation").notNull().default(0),
+    checkoutStartedAt: timestamp("checkout_started_at"),
+    checkoutSessionId: text("checkout_session_id"),
+    /** Sesiones de Stripe distintas (no clics, ni cobros confirmados). */
     opens: integer("opens").notNull().default(0),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
@@ -4968,6 +4974,8 @@ export const paymentCheckout = pgTable(
     net: integer("net"),
     stripeSessionId: text("stripe_session_id").notNull(),
     stripeUrl: text("stripe_url"),
+    /** Solo Stripe puede comprobar que una sesión vencida no puede liquidarse. */
+    retiredAt: timestamp("retired_at"),
     /** open: abierto · awaiting: ficha OXXO / SPEI emitida · paid · failed · expired. */
     status: text("status", { enum: ["open", "awaiting", "paid", "failed", "expired"] }).notNull().default("open"),
     method: text("method"),
@@ -5003,6 +5011,7 @@ export const paymentSubscription = pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     linkId: text("link_id"),
     stripeSubscriptionId: text("stripe_subscription_id").notNull(),
+    revision: integer("revision").notNull().default(0),
     status: text("status").notNull(),
     amountCents: integer("amount_cents").notNull(),
     currency: text("currency").notNull().default("MXN"),
@@ -5161,6 +5170,7 @@ export const speiOrder = pgTable(
     createdAt: timestamp("created_at").notNull().defaultNow(),
     reference: text("reference").notNull(),
     remaining: integer("remaining"),
+    revision: integer("revision").notNull().default(0),
     amount: integer("amount").notNull(),
     actor: text("actor").notNull(),
     intentId: text("intent_id"),

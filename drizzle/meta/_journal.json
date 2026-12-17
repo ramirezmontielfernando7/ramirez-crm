@@ -631,6 +631,13 @@
       "when": 1796256000000,
       "tag": "0090_spei",
       "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1797465600000,
+      "tag": "0091_pagos_stripe_verificados",
+      "breakpoints": true
     }
   ]
 }
