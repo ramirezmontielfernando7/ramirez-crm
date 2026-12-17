@@ -75,7 +75,7 @@ export function BulkAssign({ filters, assignees, tags, stages, options, selected
         <p>{fmt(summary.matched)} coincidencias · {fmt(summary.matched - summary.changed)} sin cambios · {fmt(summary.previous)} cambian de asesor</p>
       </div>
       {users.map((id, i) => <div key={id} className="flex justify-between gap-2 border-b pb-2">
-        <span>{assignees.find(a => a.userId === id)?.name}</span><strong>+{fmt(summary.counts[i])}</strong>
+        <span>{assignees.find(a => a.userId === id)?.name}</span><strong>+{fmt(summary.counts[i] ?? 0)}</strong>
       </div>)}
       {!done && (summary.changed ? <label className="block">Escribe <strong>{phrase}</strong> para confirmar
         <Input className="mt-2" value={confirm} onChange={e => setConfirm(e.target.value)} disabled={busy} />

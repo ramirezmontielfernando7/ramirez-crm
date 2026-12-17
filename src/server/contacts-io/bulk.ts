@@ -305,7 +305,7 @@ export async function distributeContacts(access: Access, input: {
       const index = included++ % users.length;
       if (row.owner === users[index]) continue;
       if (row.owner) previous++;
-      groups[index].push(row.id);
+      groups[index]!.push(row.id);
     }
     const counts = groups.map(group => group.length);
     const changed = counts.reduce((a, b) => a + b, 0);
@@ -320,7 +320,7 @@ export async function distributeContacts(access: Access, input: {
       for (let start = 0; start < group.length; start += 500) {
         const contactIds = group.slice(start, start + 500);
         const assigned = await assignContacts({
-          organizationId: org, actorUserId: userId, toUserId: users[i], source: "lote",
+          organizationId: org, actorUserId: userId, toUserId: users[i]!, source: "lote",
           batchId, contactIds, reason: "Gestión masiva", onlyIfUnassigned: !plan.reassign,
           afterCommit: fn => notify.push(fn),
         });
