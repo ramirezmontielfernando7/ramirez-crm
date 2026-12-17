@@ -1,5 +1,5 @@
-import { activeLead } from "@/lib/db/contact-state";
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { activeProspectContact } from "@/lib/db/contact-state";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { SessionContext } from "@/lib/auth/session";
 import { toCsv } from "@/lib/csv";
 import { getDb, schema } from "@/lib/db";
@@ -43,34 +43,41 @@ export async function exportContactsCsv(
   const db = getDb();
   const q = query.q?.trim();
   const stage = query.stage?.trim();
-  const leadStages = await db
-    .select({ contactId: schema.lead.contactId, stageName: schema.pipelineStage.name })
-    .from(schema.lead)
-    .innerJoin(schema.pipelineStage, eq(schema.pipelineStage.id, schema.lead.stageId))
-    .where(scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId, activeLead()));
-  const stageByContact = new Map(leadStages.map((r) => [r.contactId, r.stageName]));
-  const stageContactIds = stage ? leadStages.filter((r) => r.stageName === stage).map((r) => r.contactId) : null;
-
-  const rows =
-    stageContactIds?.length === 0
-      ? []
-      : await db
-          .select()
-          .from(schema.contact)
-          .where(
-            scopedContacts(
-              schema.contact.organizationId,
-              session.access,
-              schema.contact.id,
-              contactSearchCondition(q),
-              stageContactIds ? inArray(schema.contact.id, stageContactIds) : undefined,
-              sql`${schema.contact.trashedByAction} is null`,
-              query.includeArchived ? undefined : sql`${schema.contact.archivedAt} is null`,
-              ...contactFilterConditions(query.filter)
-            )
-          )
-          .orderBy(asc(schema.contact.name))
-          .limit(max + 1);
+  // Un único lead por contacto (lead_contact_uq). Resolver su etapa en SQL
+  // evita traer todo el embudo y enviar un parámetro por ficha al filtrar,
+  // incluso si al cruzar origen y etapa solo se exporta una fila.
+  const c = schema.contact;
+  const l = schema.lead;
+  const ps = schema.pipelineStage;
+  const rows = await db
+    .select({
+      id: c.id,
+      name: c.name,
+      phone: c.phone,
+      source: c.source,
+      waConsent: c.waConsent,
+      waConsentSource: c.waConsentSource,
+      archivedAt: c.archivedAt,
+      createdAt: c.createdAt,
+      stageName: ps.name,
+    })
+    .from(schema.contact)
+    .leftJoin(l, and(eq(l.organizationId, c.organizationId), eq(l.contactId, c.id), activeProspectContact()))
+    .leftJoin(ps, and(eq(ps.organizationId, l.organizationId), eq(ps.id, l.stageId)))
+    .where(
+      scopedContacts(
+        c.organizationId,
+        session.access,
+        c.id,
+        contactSearchCondition(q),
+        stage ? eq(ps.name, stage) : undefined,
+        isNull(c.trashedByAction),
+        query.includeArchived ? undefined : isNull(c.archivedAt),
+        ...contactFilterConditions(query.filter)
+      )
+    )
+    .orderBy(asc(c.name), asc(c.id))
+    .limit(max + 1);
   if (rows.length > max) return { ok: false, reason: "too_many", max };
 
   // Fuente deducida (018): un contacto sin fuente capturada que llegó por un
@@ -106,7 +113,7 @@ export async function exportContactsCsv(
       c.waConsent,
       c.waConsentSource,
       (tagsByContact.get(c.id) ?? []).join(", "),
-      stageByContact.get(c.id) ?? "",
+      c.stageName ?? "",
       c.archivedAt ? "si" : "",
       c.createdAt.toISOString(),
     ])
