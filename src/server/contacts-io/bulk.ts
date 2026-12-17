@@ -152,7 +152,16 @@ async function inspect(tx: Db, access: Access, request: BulkRequest, lock: boole
     .innerJoin(batch.members, and(eq(batch.members.organizationId, c.organizationId), eq(batch.members.contactId, c.id)))
     .leftJoin(batch.shared, and(eq(batch.shared.organizationId, c.organizationId), eq(batch.shared.contactId, c.id))) : base)
     .orderBy(asc(c.id)).limit(MAX_ROWS + 1);
+  // Antes del primer autoanálisis tras importar, PostgreSQL puede estimar una
+  // sola ficha para una empresa nueva y volver a recorrer TODA la empresa por
+  // cada miembro y cada lead. Para alcances sin cota pequeña preferimos uniones
+  // de conjuntos en esta consulta. No se cambia el timeout ni el pool.
+  const [plan] = scope.kind === "selection" ? [] :
+    await tx.execute<{ previous: string }>(sql`select current_setting('enable_nestloop') as previous`);
+  if (plan?.previous === "on") await tx.execute(sql`set local enable_nestloop = off`);
   const rows = await (lock ? query.for("update", { of: c }) : query);
+  // Restituir antes de los UPDATE. Si falla la consulta, ROLLBACK deshace SET LOCAL.
+  if (plan?.previous === "on") await tx.execute(sql`set local enable_nestloop = on`);
   if (rows.length > MAX_ROWS) throw new BulkError(422, "Demasiadas filas. Elige una carga o etiqueta de hasta 50,000 contactos.");
   if (selected.expected !== undefined && selected.expected !== rows.length) missing();
 
