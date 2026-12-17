@@ -171,6 +171,15 @@ async function handle(req: Request, ctx: Ctx): Promise<Response> {
     s.customers.push({ id, key, livemode });
     return Response.json({ livemode, id });
   }
+  if (route.endsWith("/funding_instructions") && method === "POST") {
+    const form = await formOf(req);
+    if (!s.customers.some((c) => c.livemode === livemode && route === "v1/customers/" + c.id + "/funding_instructions") ||
+        form.currency !== "mxn" || form["bank_transfer[type]"] !== "mx_bank_transfer" || "amount" in form)
+      return new Response(null, { status: 400 });
+    return Response.json({ livemode, currency: "mxn", bank_transfer: {
+      type: "mx_bank_transfer", financial_addresses: [{ type: "spei", spei: { clabe: "000000000000000000", bank_name: "Banco simulado" } }],
+    } });
+  }
   if (route === "v1/checkout/sessions" && method === "POST") {
     const form = await formOf(req);
     const key = req.headers.get("idempotency-key");

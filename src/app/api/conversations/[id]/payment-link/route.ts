@@ -8,7 +8,7 @@ import { SEND_ERROR_STATUS } from "@/server/inbox/send-http";
 import { SendError, sendText } from "@/server/inbox/send";
 import { moduleOff } from "@/server/modules";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { connectionOf, createLink, linksOfConversation, PaymentsError, syncPendingCheckouts } from "@/server/payments/store";
+import { billingConnection, createLink, linksOfConversation, PaymentsError, syncPendingCheckouts } from "@/server/payments/store";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +24,7 @@ export const GET = withAuth(async (session, req: Request, ctx: Params) => {
   if (off) return off;
   const { id } = await ctx.params;
   if (!(await getConversation(paymentAccess(session.access), id))) return apiError(404, "not_found", "Conversación no encontrada");
-  const connection = await connectionOf(session.organizationId);
+  const connection = await billingConnection(session.organizationId);
   let links = await linksOfConversation(session.organizationId, id);
   const pending = links.filter((l) => l.status === "pending" || l.status === "awaiting");
   if (new URL(req.url).searchParams.get("sync") === "1" && pending.length > 0) {
@@ -34,7 +34,9 @@ export const GET = withAuth(async (session, req: Request, ctx: Params) => {
       links = await linksOfConversation(session.organizationId, id);
     }
   }
-  return Response.json({ ready: connection.connected && connection.status === "connected" && connection.webhook, links });
+  const connected = connection.connected && connection.status === "connected";
+  return Response.json({ ready: !!(connected && connection.connected && connection.webhook), connected, links },
+    { headers: { "Cache-Control": "private, no-store" } });
 }, { permission: "payments.read" });
 
 /**

@@ -2,7 +2,7 @@
 
 import { PaymentPermissions } from "./payment-permissions";
 import { useViewer } from "@/components/viewer-context";
-import { Transfers } from "./spei";
+import { Transfers, PaymentContactPicker, type Payer } from "./spei";
 import { Landmark, Repeat2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Copy, CreditCard, Link2, Loader2, Plus, RefreshCw, Unplug } from "lucide-react";
@@ -41,7 +41,7 @@ const dateFmt = new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyl
 const when = (iso: string | null) => (iso ? dateFmt.format(new Date(iso)) : "—");
 const money = (cents: number) => formatMoneyCents(cents, "MXN") ?? "";
 
-export function PaymentsClient({ canManage, canCreate }: { canManage: boolean; canCreate: boolean }) {
+export function PaymentsClient({ canManage, canCreate, requireContact = false }: { requireContact?: boolean; canManage: boolean; canCreate: boolean }) {
   const viewer = useViewer();
   const [data, setData] = useState<PaymentsOverviewDto | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -229,6 +229,7 @@ export function PaymentsClient({ canManage, canCreate }: { canManage: boolean; c
       </div>
       {creating && (
         <NewLinkDialog
+          requireContact={requireContact}
           onCancel={() => setCreating(false)}
           onCreated={() => {
             setCreating(false);
@@ -299,12 +300,13 @@ function ConnectionCard({
               {connection.livemode ? "Cobros reales" : "Modo de prueba"}
             </Badge>
           </p>
-          <p className="text-xs text-text-3">Llave terminada en {connection.last4}.</p>
+          {canManage && <p className="text-xs text-text-3">Llave terminada en {connection.last4}.</p>}
           {!connection.webhook && (
             <p className="mt-1 flex items-start gap-1.5 text-xs text-warning-text">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.8} aria-hidden />
-              No se puede emitir un cobro hasta comprobar los avisos. Usa «Actualizar» para verificar la conexión;
-              si sigue pendiente, vuelve a vincular la llave. Puedes consultar los cobros existentes.
+                {canManage
+                  ? "Usa «Actualizar» para verificar los avisos de Stripe antes de cobrar. Si sigue pendiente, revisa la llave del negocio."
+                  : "No se pudieron verificar los avisos de Stripe del negocio. Reintenta o avisa al administrador."}
             </p>
           )}
           {connection.webhook && (
@@ -583,9 +585,10 @@ function SubscriptionsTab({ data }: { data: PaymentsOverviewDto }) {
 }
 
 /** Crear un link desde Pagos: se copia y se manda por donde sea. */
-export function NewLinkDialog({ onCancel, onCreated }: { onCancel: () => void; onCreated: () => void }) {
+export function NewLinkDialog({ onCancel, onCreated, requireContact = false }: { requireContact?: boolean; onCancel: () => void; onCreated: () => void }) {
   const [concept, setConcept] = useState("");
   const [amount, setAmount] = useState("");
+  const [payer, setPayer] = useState<Payer>();
   const [free, setFree] = useState(false);
   const [kind, setKind] = useState<PaymentKind>("one_time");
   const [busy, setBusy] = useState(false);
@@ -595,7 +598,7 @@ export function NewLinkDialog({ onCancel, onCreated }: { onCancel: () => void; o
     if (cents === null) return;
     setBusy(true);
     setError(null);
-    const r = await fetchJson("/api/payments/links", jsonInit("POST", { concept, amountCents: cents, kind }));
+    const r = await fetchJson("/api/payments/links", jsonInit("POST", { concept, amountCents: cents, kind, contactId: payer?.id }));
     setBusy(false);
     if (!r.ok) return setError(r.error);
     onCreated();
@@ -649,8 +652,16 @@ export function NewLinkDialog({ onCancel, onCreated }: { onCancel: () => void; o
         </div>
         {free ? (
           <Transfers create />
+        ) : requireContact && !payer ? (
+          <PaymentContactPicker fixed busy={busy} onSelect={setPayer} />
         ) : (
           <>
+            {payer && (
+              <div className="mb-3 flex items-center justify-between gap-2 text-sm">
+                <span>{payer.name} · {payer.phone}</span>
+                <Button variant="ghost" disabled={busy} onClick={() => setPayer(undefined)}>Cambiar contacto</Button>
+              </div>
+            )}
             <PaymentFields
               hideKind
               concept={concept}

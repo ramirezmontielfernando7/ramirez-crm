@@ -39,8 +39,14 @@ export function SendPaymentLink({
     if (!open) return;
     let alive = true;
     setReady(null);
-    void fetchJson<{ ready: boolean }>(`/api/conversations/${conversationId}/payment-link`).then((r) => {
-      if (alive) setReady(r.ok ? r.data.ready : false);
+    setError(null);
+    void fetchJson<{ ready: boolean; connected: boolean }>(`/api/conversations/${conversationId}/payment-link`).then((r) => {
+      if (!alive) return;
+      setReady(r.ok && r.data.ready);
+      if (!r.ok) setError(r.error);
+      else if (!r.data.ready) setError(r.data.connected
+        ? "No se pudieron verificar los avisos de Stripe del negocio. Reintenta o avisa al administrador."
+        : "El administrador debe conectar Stripe para el negocio.");
     });
     return () => {
       alive = false;
@@ -181,22 +187,22 @@ export function SendPaymentLink({
           <div className="w-full max-w-sm rounded-lg border bg-popover p-4 shadow-pop">
             <h3 className="font-semibold">Enviar link de pago</h3>
             {ready === null ? (
-              <p className="mt-3 text-sm text-text-3">Revisando tu cuenta de Stripe…</p>
+              <p className="mt-3 text-sm text-text-3">Verificando los cobros del negocio…</p>
             ) : !ready ? (
               <>
                 <p className="mt-3 text-sm text-text-2" data-testid="pago-sin-stripe">
-                  Antes de cobrar hay que conectar tu cuenta de Stripe en la sección Pagos.
+                  {error}
                 </p>
                 <div className="mt-4 flex justify-end gap-2">
                   <Button variant="ghost" onClick={() => setOpen(false)}>
                     Cerrar
                   </Button>
-                  <Link
+                  {viewer.can("payments.manage") && <Link
                     href="/pagos"
                     className="inline-flex h-9 items-center rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground"
                   >
                     Ir a Pagos
-                  </Link>
+                  </Link>}
                 </div>
               </>
             ) : (

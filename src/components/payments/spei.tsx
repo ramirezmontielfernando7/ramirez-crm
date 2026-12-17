@@ -41,7 +41,7 @@ export function BankCard({
 }) {
   const [notice, setNotice] = useState(""),
     [edit, setEdit] = useState(false),
-    [message, setMessage] = useState(() => greeting(bank));
+    [message, setMessage] = useState(() => details ? `${greeting(bank)}\n\nEnlace SPEI de importe libre\n${details.url}` : greeting(bank));
   async function copy(value: string, label: string) {
     try {
       await navigator.clipboard.writeText(value);
@@ -114,6 +114,11 @@ export function BankCard({
           </>
         )}
       </div>
+      {details && (
+        <a className="block break-all text-sm underline" href={details.url} target="_blank" rel="noreferrer">
+          Abrir enlace SPEI de importe libre
+        </a>
+      )}
       {notice && (
         <p role="status" className="text-xs text-text-2">
           {notice}
@@ -264,8 +269,6 @@ export function Transfers({
     [busy, setBusy] = useState(false),
     [selected, setSelected] = useState(""),
     [bank, setBank] = useState<Instructions>(),
-    [query, setQuery] = useState(""),
-    [contacts, setContacts] = useState<{ id: string; name: string | null; phone: string | null }[]>([]),
     [ref, setRef] = useState(""),
     [amount, setAmount] = useState(""),
     [notice, setNotice] = useState(""),
@@ -327,24 +330,7 @@ export function Transfers({
       clearTimeout(timer);
     };
   }, [load, version]);
-  useEffect(() => {
-    if (conversation || !create) return;
-    const c = new AbortController();
-    const t = setTimeout(async () => {
-      const r = await fetchJson<{ contacts: typeof contacts }>(
-        "/api/contacts?pageSize=10&q=" + encodeURIComponent(query),
-        { signal: c.signal },
-      );
-      if (!c.signal.aborted) {
-        if (r.ok) setContacts(r.data.contacts);
-        else setError(r.error);
-      }
-    }, 250);
-    return () => {
-      clearTimeout(t);
-      c.abort();
-    };
-  }, [query, conversation, create]);
+
   const contactId = data?.contactId || selected;
   const profile = data?.profiles.find((p) => p.contactId === contactId);
   const rows = data?.movements ?? [];
@@ -460,11 +446,11 @@ export function Transfers({
           <p className="text-xs text-text-3">
             Revisa los saldos sin venta antes de autorizar un cobro. Los depósitos y cargos se muestran por separado.
             Los totales excluyen históricos sin cuenta o modo verificados. Saldo y suscripciones son cifras
-            actuales. La disponibilidad en Stripe y los depósitos a tu banco se consultan en{" "}
+            actuales. {canManage && <>La disponibilidad en Stripe y los depósitos a tu banco se consultan en{" "}
             <a className="underline" href="https://dashboard.stripe.com/balances" target="_blank" rel="noreferrer">
               Saldos de Stripe
             </a>
-            .
+            .</>}
           </p>
           <label className="block font-medium">
             Consultar CLABE de un contacto
@@ -485,34 +471,7 @@ export function Transfers({
         </>
       )}
       {create && !contactId && (
-        <div className="space-y-3">
-          <label className="block font-medium">
-            Contacto
-            <Input
-              className="mt-2"
-              placeholder="Buscar nombre o teléfono"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </label>
-          <p className="text-xs text-text-3">
-            Elige al pagador para generar o recuperar su CLABE. No se requiere importe.
-          </p>
-          {contacts.map((c) => (
-            <button
-              key={c.id}
-              disabled={busy}
-              className="flex w-full items-center justify-between gap-2 rounded-lg border p-3 text-left hover:bg-subtle"
-              onClick={() => void run("instructions", c.id)}
-            >
-              <span>
-                {c.name || c.phone}
-                <span className="block text-xs text-text-3">{c.phone}</span>
-              </span>
-              <span className="text-xs font-semibold text-brand-ink">Obtener CLABE</span>
-            </button>
-          ))}
-        </div>
+        <PaymentContactPicker busy={busy} onSelect={(c) => void run("instructions", c.id)} />
       )}
       {busy && <p role="status">Consultando Stripe…</p>}
       {error && (
@@ -671,5 +630,64 @@ export function Transfers({
         </details>
       )}
     </section>
+  );
+}
+
+export type Payer = { id: string; name: string | null; phone: string | null };
+export function PaymentContactPicker({ busy, onSelect, fixed = false }: {
+  busy: boolean;
+  onSelect: (payer: Payer) => void;
+  fixed?: boolean;
+}) {
+  const [query, setQuery] = useState("");
+  const [contacts, setContacts] = useState<Payer[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const c = new AbortController();
+    const t = setTimeout(async () => {
+      const r = await fetchJson<{ contacts: typeof contacts }>(
+        "/api/contacts?payments=1&pageSize=10&q=" + encodeURIComponent(query),
+        { signal: c.signal },
+      );
+      if (!c.signal.aborted) {
+        if (r.ok) { setContacts(r.data.contacts); setError(r.data.contacts.length ? "" : "Sin contactos disponibles."); }
+        else setError(r.error);
+      }
+    }, 250);
+    return () => {
+      clearTimeout(t);
+      c.abort();
+    };
+  }, [query]);
+  return (
+        <div className="space-y-3">
+          <label className="block font-medium">
+            Contacto
+            <Input
+              className="mt-2"
+              placeholder="Buscar nombre o teléfono"
+              value={query}
+              onChange={(e) => { setContacts([]); setQuery(e.target.value); }}
+            />
+          </label>
+          <p className="text-xs text-text-3">
+            {fixed ? "Selecciona un contacto asignado para crear la liga." : "Elige al pagador para generar o recuperar su CLABE. No se requiere importe."}
+          </p>
+          {error && <p role="status">{error}</p>}
+          {contacts.map((c) => (
+            <button
+              key={c.id}
+              disabled={busy}
+              className="flex w-full items-center justify-between gap-2 rounded-lg border p-3 text-left hover:bg-subtle"
+              onClick={() => onSelect(c)}
+            >
+              <span>
+                {c.name || c.phone}
+                <span className="block text-xs text-text-3">{c.phone}</span>
+              </span>
+              <span className="text-xs font-semibold text-brand-ink">{fixed ? "Seleccionar" : "Obtener CLABE"}</span>
+            </button>
+          ))}
+        </div>
   );
 }
