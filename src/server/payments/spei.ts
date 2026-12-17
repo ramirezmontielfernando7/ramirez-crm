@@ -1,5 +1,5 @@
 import { randomUUID, randomBytes, createHash } from "node:crypto";
-import { eq, count, inArray, isNull, or, lt, sql } from "drizzle-orm";
+import { eq, inArray, isNull, or, lt, sql } from "drizzle-orm";
 import { getDb, schema, withTenant } from "@/lib/db";
 import { scoped, scopedContacts, type Access } from "@/lib/db/tenant";
 import { getOrgCredentials, sealForStorage, openFromStorage } from "@/server/credentials";
@@ -398,20 +398,14 @@ export async function ledger(x: Account, access: Access, contactId?: string,
   filters: { page?: number; contact?: string; search?: string; from?: string; to?: string; method?: string; state?: string } = {},
 ): Promise<Ledger> {
   const db = getDb();
-  const profiles = await db
-    .select({ row: p, name: schema.contact.name, phone: schema.contact.phone })
-    .from(p)
-    .innerJoin(schema.contact, eq(schema.contact.id, p.contactId))
-    .where(
-      scopedContacts(
-        p.organizationId,
-        access,
-        p.contactId,
-        where(p, x),
-        contactId ? eq(p.contactId, contactId) : undefined,
-      ),
-    );
   const c = schema.paymentCheckout, l = schema.paymentLink, ct = schema.contact;
+  const sub = schema.paymentSubscription;
+  const scopeProfile = scopedContacts(p.organizationId, access, p.contactId, where(p, x),
+    contactId ? eq(p.contactId, contactId) : undefined);
+  const scopeSub = scopedContacts(sub.organizationId, access, l.contactId,
+    eq(sub.stripeAccount, x.accountId), eq(sub.stripeLive, x.livemode),
+    inArray(sub.status, ["active", "trialing", "past_due"]),
+    contactId ? eq(l.contactId, contactId) : undefined);
   const target = contactId || filters.contact;
   const scopeCheckout = scopedContacts(c.organizationId, access, l.contactId,
     target ? eq(l.contactId, target) : undefined,
@@ -428,9 +422,12 @@ export async function ledger(x: Account, access: Access, contactId?: string,
   const label = sql`coalesce(nullif(trim(${ct.name}), ''), ${ct.phone}, 'Sin contacto')`;
   const size = 50;
   const offset = (filters.page ?? 0) * size;
-  // Un solo snapshot para los totales y la página. Las ventas fijas ya pagadas
+  // Una única sentencia: si se confirma un abono durante la lectura, tanto el
+  // saldo como los movimientos deben reflejar el mismo instante.
+  // Las ventas fijas ya pagadas
   // dejan de estar pendientes incluso cuando el filtro oculta su confirmación.
-  const [result] = await db.execute<{ report: Ledger["report"]; movements: Ledger["movements"] }>(sql`
+  type ProfileRow = Ledger["profiles"][number] & { phone: string | null };
+  const [result] = await db.execute<Omit<Ledger, "profiles"> & { profiles: ProfileRow[] }>(sql`
     with movements(id,kind,amount,at,intent,"contactId",name,reference,status,method,
                    fee,net,remaining,"availableAt","fixedSaleId",legacy,dated) as (
       select ${c.stripeSessionId}, 'checkout', ${c.amountCents},
@@ -482,40 +479,25 @@ export async function ledger(x: Account, access: Access, contactId?: string,
       'duplicates', (select count(*) from cleared where n>1),
       'deposits', (select coalesce(sum(amount),0) from movements where kind='funded'),
       'last', (select json_build_object('at',at,'amount',amount) from movements where kind='funded' order by at desc,id limit 1)
-    ) report, coalesce((select json_agg(page order by at desc, kind, id) from page),'[]') movements
+    ) report, coalesce((select json_agg(page order by at desc, kind, id) from page),'[]') movements,
+    (select count(*)::int from ${sub} left join ${l} on ${l.id} = ${sub.linkId}
+      where ${scopeSub}) as "activeSubs",
+    (select coalesce(json_agg(json_build_object(
+      'contactId', ${p.contactId}, 'name', ${ct.name}, 'phone', ${ct.phone},
+      'customer', ${p.customerId}, 'enabled', ${p.enabled}, 'balance', ${p.balance},
+      'syncedAt', ${p.syncedAt} at time zone 'UTC'
+    )), '[]') from ${p} join ${ct} on ${ct.id} = ${p.contactId} and ${ct.organizationId} = ${p.organizationId}
+      where ${scopeProfile} and nullif(${p.customerId}, '') is not null) profiles
     from filtered
   `);
   if (!result) throw new Error("No se pudo calcular el resumen de pagos");
-  const sub = schema.paymentSubscription;
-  const active = await db
-    .select({ n: count() })
-    .from(sub)
-    .leftJoin(l, eq(l.id, sub.linkId))
-    .where(
-      scopedContacts(
-        sub.organizationId,
-        access,
-        l.contactId,
-        eq(sub.stripeAccount, x.accountId),
-        eq(sub.stripeLive, x.livemode),
-        inArray(sub.status, ["active", "trialing", "past_due"]),
-        contactId ? eq(l.contactId, contactId) : undefined,
-      ),
-    );
   return {
-    activeSubs: active[0]?.n ?? 0,
-    profiles: profiles
-      .filter(({ row }) => row.customerId)
-      .map(({ row, name, phone }) => ({
-        contactId: row.contactId,
-        name: contactLabel({ name, phone }),
-        customer: row.customerId!,
-        enabled: row.enabled,
-        balance: row.balance,
-        syncedAt: row.syncedAt?.toISOString() ?? null,
-      })),
-    movements: result.movements,
-    report: result.report,
+    ...result,
+    profiles: result.profiles.map(({ name, phone, ...row }) => ({
+      ...row,
+      name: contactLabel({ name, phone }),
+      syncedAt: row.syncedAt ? new Date(row.syncedAt).toISOString() : null,
+    })),
   };
 }
 

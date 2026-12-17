@@ -108,4 +108,45 @@ describe("conciliación financiera sin llamadas de red", () => {
       expect(last.movements.length).toBe(size % 50 || 50);
     });
   });
+
+  it("lee el saldo y los depósitos del mismo instante mientras se confirman abonos", async () => {
+    await within(async () => {
+      const id = newId("contact");
+      const access = { organizationId: scope.organizationId, userId: "owner", seesAll: true };
+      const db = getDb();
+      await db.insert(schema.contact).values({ id, organizationId: scope.organizationId, waIdentity: id, name: "Abonos de prueba" });
+      await db.insert(schema.speiProfile).values({
+        ...scope, id, customerId: "cus_" + id, contactId: id, creator: "local", enabled: false, balance: 0,
+      });
+      const read = () => ledger(account(), access, id);
+      const write = async () => {
+        for (let n = 1; n <= 24; n++) {
+          // En esta cuenta solo hay abonos. El movimiento y el saldo se confirman juntos.
+          await db.execute(sql`
+            with deposit as (
+              insert into spei_entry (id, organization_id, account_id, livemode, contact_id, source_id, kind, amount, transaction_at)
+              values (${id + n}, ${scope.organizationId}, ${scope.accountId}, false, ${id}, ${id + n}, 'funded', 100, now())
+              returning amount
+            )
+            update spei_profile set balance = balance + (select amount from deposit)
+            where organization_id = ${scope.organizationId} and id = ${id}
+          `);
+        }
+      };
+      const observe = async () => {
+        const samples = [];
+        for (let i = 0; i < 12; i++) samples.push(await read());
+        return samples;
+      };
+      const [, samples] = await Promise.all([write(), observe()]);
+      const final = await read();
+      expect(final.report.received).toBe(2400);
+      for (const sample of [...samples, final]) {
+        expect(sample.profiles).toHaveLength(1);
+        expect(sample.profiles[0]?.balance).toBe(sample.report.received);
+        expect(sample.movements.length * 100).toBe(sample.report.received);
+      }
+      expect((await ledger(account(), { ...access, seesAll: false }, id)).profiles).toEqual([]);
+    });
+  });
 });
