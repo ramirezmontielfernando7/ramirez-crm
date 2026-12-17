@@ -51,7 +51,7 @@ describe("021 — validateImport", () => {
     const r = validateImport(csv);
     expect(r.totalRows).toBe(8);
     expect(r.emptyRows).toBe(1);
-    expect(r.rows.map((x) => x.name)).toEqual(["Ana", "Fer"]);
+    expect(r.rows.map((x) => x.name)).toEqual(["Ana", "525577777777", "Fer"]);
     expect(r.rows[0]).toMatchObject({
       line: 2,
       phone: "525512345678",
@@ -65,7 +65,9 @@ describe("021 — validateImport", () => {
     expect(byLine[5]).toMatch(/repetido.*línea 2/);
     expect(byLine[6]).toMatch(/Fuente no reconocida/);
     expect(byLine[7]).toMatch(/Consentimiento no reconocido/);
-    expect(byLine[8]).toBe("Falta el nombre");
+    expect(r.rows[1]).toMatchObject({ line: 8, phone: "525577777777", provisional: true });
+    expect(r.rows[2]).toMatchObject({ line: 9, provisional: false });
+    expect(r.failures).toHaveLength(4);
   });
 
   it("sin columna de consentimiento → null (queda desconocido)", () => {
@@ -106,5 +108,44 @@ describe("021 — etiqueta del import", () => {
     expect(importTagName("x.csv", "  Base   Clínica  ")).toBe("Base Clínica");
     expect(importTagName("x.csv", "   ")).toBe("Import: x.csv");
     expect(importTagName("a".repeat(100) + ".csv").length).toBeLessThanOrEqual(60);
+  });
+});
+
+describe("Contactos · bases grandes y datos adicionales", () => {
+  it("12,737 filas sintéticas, 589 sin nombre y solo 3 duplicadas", () => {
+    const unique = Array.from({ length: 12_734 }, (_, i) =>
+      `${i < 589 ? "" : "Ficticio " + i},${525500000000 + i}`);
+    const r = validateImport(["nombre,telefono", ...unique, ...unique.slice(-3)].join("\n"));
+    expect(r.totalRows).toBe(12737);
+    expect(r.rows).toHaveLength(12734);
+    expect(r.rows.filter((row) => row.provisional)).toHaveLength(589);
+    expect(r.failures.map((f) => f.kind)).toEqual(["duplicate", "duplicate", "duplicate"]);
+  });
+
+  it.each([50_000, 100_000])("rechaza %i filas sin recortar el archivo", (n) => {
+    const list = Array.from({ length: n }, (_, i) => String(525500000000 + i));
+    expect(() => validateImport(["phone", ...list].join("\n"))).toThrow(/20,000/);
+  });
+
+  it("acepta teléfono solo, conserva Unicode, comillas, saltos y columnas adicionales", () => {
+    const r = validateImport('Móvil 1;Móvil 2;Observaciones;Empresa\r\n"+52 1 55 0000 0001";0034612345678;"Año; ""prueba""\nlínea";Ñandú');
+    expect(r.rows[0]).toMatchObject({
+      name: "525500000001", provisional: true,
+      notes: 'Móvil 2: 0034612345678\nObservaciones: Año; "prueba"\nlínea\nEmpresa: Ñandú',
+    });
+    expect(parseImportPhone("'+52 (55) 0000 0001")).toEqual({ phone: "525500000001" });
+    expect(parseImportPhone("+45 12 34 56 78")).toEqual({ phone: "4512345678" });
+  });
+
+  it("conserva las bajas de duplicados y avisa de campos sobrantes o excesivos", () => {
+    const csv = ["phone,consent,nota", "525500000001,si,", "525500000001,baja,duplicado",
+      "525500000002,,uno,dos", "525500000003,," + "x".repeat(4000)].join("\n");
+    const v = validateImport(csv);
+    expect(v.rows[0]?.waConsent).toBe("opt_out");
+    expect(v.warnings[0]?.reason).toMatch(/baja.*3/);
+    expect(v.failures[0]?.cells).toEqual(["525500000001", "baja", "duplicado"]);
+    expect(v.failures[1]?.reason).toMatch(/más campos/);
+    expect(v.failures[2]?.reason).toMatch(/4000/);
+    expect(() => validateImport("phone,consent,consentimiento\n525500000001,si,no")).toThrow(/repetidas/);
   });
 });

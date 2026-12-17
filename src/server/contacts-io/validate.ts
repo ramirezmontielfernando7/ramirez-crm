@@ -1,4 +1,5 @@
-import { CsvError, parseCsv } from "@/lib/csv";
+import { IMPORT_MAX_NOTES, IMPORT_MAX_ROWS } from "@/lib/contact-import";
+import { CsvError, CsvRowLimit, parseCsv } from "@/lib/csv";
 import { normalizeMx } from "@/lib/meta/client";
 import { normalizeTagName, parseWaConsent, type WaConsent } from "@/lib/tags";
 import { SOURCE_VALUES } from "@/server/contact-source";
@@ -12,8 +13,7 @@ import { IMPORT_COLUMN_LABEL, type ImportColumn } from "@/lib/audiences";
  * concreto por fila; la capa de BD (`import.ts`) solo recibe filas válidas.
  */
 
-export const IMPORT_MAX_BYTES = 5 * 1024 * 1024;
-export const IMPORT_MAX_ROWS = 20_000;
+export { IMPORT_MAX_BYTES, IMPORT_MAX_ROWS } from "@/lib/contact-import";
 
 export class ImportError extends Error {
   code:
@@ -83,6 +83,10 @@ function headerKey(raw: string): string {
 export type ValidRow = {
   line: number;
   name: string;
+  /** Solo Contactos. Un número provisional no debe bloquear un nombre real. */
+  provisional?: boolean;
+  notes?: string;
+  cells?: string[];
   /** Teléfono normalizado (521→52): también es la identidad de WhatsApp. */
   phone: string;
   source: SourceValue | null;
@@ -103,10 +107,13 @@ export type RowFailure = {
   reason: string;
   /** `duplicate` = teléfono repetido en el mismo archivo; lo demás, inválido. */
   kind?: "invalid" | "duplicate";
+  /** Fila fuente solo para corregir los rechazos de Contactos. */
+  cells?: string[];
 };
 
 export type ValidationResult = {
   rows: ValidRow[];
+  header?: string[];
   failures: RowFailure[];
   /** Filas que sí entran pero con una salvedad (p. ej. correo inválido ignorado). */
   warnings: RowFailure[];
@@ -135,14 +142,16 @@ export function parseImportEmail(raw: string): string | null {
 export function parseImportPhone(raw: string): { phone: string } | { error: string } {
   const trimmed = raw.trim();
   if (!trimmed) return { error: "Falta el teléfono" };
-  const withoutFormat = trimmed.replace(/[\s().\- ]/g, "").replace(/^\+/, "").replace(/^00/, "");
+  // El CSV seguro para hojas de cálculo antepone un apóstrofo al +.
+  const withoutFormat = trimmed.replace(/^'(?=\+)/, "").replace(/[\s().\- ]/g, "").replace(/^\+/, "").replace(/^00/, "");
   if (!/^\d+$/.test(withoutFormat)) {
     return { error: `Teléfono con caracteres no válidos: "${trimmed.slice(0, 30)}"` };
   }
   if (withoutFormat.length < 7 || withoutFormat.length > 15) {
     return { error: `Teléfono de ${withoutFormat.length} dígitos: debe tener entre 7 y 15, con código de país` };
   }
-  if (withoutFormat.length === 10) {
+  if (withoutFormat.startsWith("0")) return { error: "Código de país no válido" };
+  if (withoutFormat.length === 10 && !/^'?([+]|00)/.test(trimmed)) {
     // Diez dígitos es un número nacional de varios países: sin código de país
     // no se sabe a quién pertenece, y adivinar produce un número equivocado.
     return { error: "Parece un número sin código de país (10 dígitos): agrega la lada internacional, ej. 52 para México" };
@@ -179,8 +188,12 @@ export function csvToTable(text: string): ImportTable {
   if (!text.trim()) throw new ImportError("empty", "El archivo está vacío");
   let parsed;
   try {
-    parsed = parseCsv(text);
+    // Cortar durante la lectura, antes de materializar millones de filas vacías.
+    parsed = parseCsv(text, undefined, IMPORT_MAX_ROWS + 1);
   } catch (err) {
+    if (err instanceof CsvRowLimit) {
+      throw new ImportError("too_many_rows", `El máximo es ${IMPORT_MAX_ROWS.toLocaleString("es-MX")} filas. Divídelo en varios archivos.`);
+    }
     if (err instanceof CsvError) {
       throw new ImportError("malformed", `CSV mal formado en la línea ${err.line}: ${err.message}`);
     }
@@ -211,8 +224,13 @@ export function missingColumns(mapping: ColumnMapping): ImportColumn[] {
 /** CSV de la importación de Contactos: columnas reconocidas por nombre. */
 export function validateImport(text: string): ValidationResult {
   const table = csvToTable(text);
+  if (table.header.length > 256) throw new ImportError("malformed", "El CSV supera 256 columnas. Revisa el separador.");
   const mapping = detectColumns(table.header);
-  const missing = missingColumns(mapping);
+  // A diferencia de Audiencias, en Contactos basta el teléfono.
+  mapping.phone ??= table.header.findIndex((h) =>
+    /^(telefono|movil|phone|celular|whatsapp)(1|principal|primary)$/.test(headerKey(h)));
+  if (mapping.phone < 0) delete mapping.phone;
+  const missing = missingColumns(mapping).filter((c) => c !== "name");
   if (missing.length > 0) {
     const seen = table.header.map((c) => c.trim()).filter(Boolean).slice(0, 10).join(", ") || "(ninguna)";
     throw new ImportError(
@@ -220,15 +238,19 @@ export function validateImport(text: string): ValidationResult {
       `Faltan columnas obligatorias: ${missing.join(" y ")}. Columnas encontradas: ${seen}`
     );
   }
-  return validateTable(table, mapping);
+  if (text.includes("\0")) throw new ImportError("malformed", "Hay caracteres nulos. Guarda el CSV como UTF-8.");
+  return validateTable(table, mapping, "contacts");
 }
 
 /**
  * Valida cada fila de una hoja con la asignación de columnas dada (la
  * reconocida o la que eligió la persona en "¿qué es cada columna?").
  */
-export function validateTable(table: ImportTable, mapping: ColumnMapping): ValidationResult {
-  const missing = missingColumns(mapping);
+export function validateTable(
+  table: ImportTable, mapping: ColumnMapping, mode: "contacts" | "audience" = "audience"
+): ValidationResult {
+  const contacts = mode === "contacts";
+  const missing = missingColumns(mapping).filter((c) => !contacts || c !== "name");
   if (missing.length > 0) {
     throw new ImportError(
       "missing_columns",
@@ -247,6 +269,17 @@ export function validateTable(table: ImportTable, mapping: ColumnMapping): Valid
   const extraIdx: { i: number; name: string }[] = [];
   const usedExtra = new Set<string>();
   table.header.forEach((h, i) => {
+    if (contacts && !mapped.has(i)) {
+      // El exportador del CRM añade estos tres campos solo informativos.
+      if (["stage", "archived", "createdat"].includes(headerKey(h))) return;
+      const name = h.trim() || `Columna ${i + 1}`;
+      if (name.length > 120) throw new ImportError("malformed", `Cabecera de columna ${i + 1} de más de 120 caracteres`);
+      if ([...HEADER_ALIASES.waConsent, ...HEADER_ALIASES.waConsentSource].includes(headerKey(name))) {
+        throw new ImportError("malformed", `Hay columnas de consentimiento repetidas. Revisa la columna ${i + 1}.`);
+      }
+      extraIdx.push({ i, name });
+      return;
+    }
     const name = h.trim().slice(0, 40);
     if (mapped.has(i) || !name || usedExtra.has(name.toLowerCase())) return;
     usedExtra.add(name.toLowerCase());
@@ -259,7 +292,7 @@ export function validateTable(table: ImportTable, mapping: ColumnMapping): Valid
   const rows: ValidRow[] = [];
   const failures: RowFailure[] = [];
   const warnings: RowFailure[] = [];
-  const firstLineByPhone = new Map<string, number>();
+  const firstByPhone = new Map<string, ValidRow>();
   let emptyRows = 0;
 
   for (const { line, cells } of body) {
@@ -270,9 +303,13 @@ export function validateTable(table: ImportTable, mapping: ColumnMapping): Valid
     const name = get(cells, "name");
     const rawPhone = get(cells, "phone");
     const fail = (reason: string, kind: RowFailure["kind"] = "invalid") =>
-      failures.push({ line, name, phone: rawPhone, reason, kind });
+      failures.push({ line, name, phone: rawPhone, reason, kind, ...(contacts && { cells }) });
 
-    if (!name) {
+    if (contacts && cells.length > table.header.length) {
+      fail("Hay más campos que columnas. Revisa el separador y las comillas");
+      continue;
+    }
+    if (!name && !contacts) {
       fail("Falta el nombre");
       continue;
     }
@@ -285,9 +322,16 @@ export function validateTable(table: ImportTable, mapping: ColumnMapping): Valid
       fail(phone.error);
       continue;
     }
-    const firstLine = firstLineByPhone.get(phone.phone);
-    if (firstLine !== undefined) {
-      fail(`Teléfono repetido en el archivo (ya aparece en la línea ${firstLine})`, "duplicate");
+    const first = firstByPhone.get(phone.phone);
+    if (first) {
+      // Una baja explícita nunca puede perderse por el orden del CSV.
+      if (contacts && parseWaConsent(get(cells, "waConsent")) === "opt_out" && first.waConsent !== "opt_out") {
+        first.waConsent = "opt_out";
+        first.waConsentSource = null;
+        warnings.push({ line: first.line, name: first.name, phone: first.phone,
+          reason: `Se aplicó la baja indicada en la línea duplicada ${line}` });
+      }
+      fail(`Teléfono repetido en el archivo (ya aparece en la línea ${first.line})`, "duplicate");
       continue;
     }
     const source = parseSource(get(cells, "source"));
@@ -316,6 +360,19 @@ export function validateTable(table: ImportTable, mapping: ColumnMapping): Valid
       fail(`Etiqueta de más de 60 caracteres: "${badTag.slice(0, 30)}…"`);
       continue;
     }
+    const consentSource = get(cells, "waConsentSource");
+    if (contacts && consentSource.length > 200) {
+      fail("Origen del consentimiento de más de 200 caracteres");
+      continue;
+    }
+    const notes = contacts ? extraIdx.flatMap(({ i, name: label }) => {
+      const value = cells[i]?.trim();
+      return value ? [`${label}: ${value}`] : [];
+    }).join("\n") : "";
+    if (notes.length > IMPORT_MAX_NOTES) {
+      fail(`Las columnas adicionales superan los ${IMPORT_MAX_NOTES} caracteres de Notas`);
+      continue;
+    }
     const rawEmail = get(cells, "email");
     const email = rawEmail ? parseImportEmail(rawEmail) : null;
     if (rawEmail && !email) {
@@ -328,27 +385,30 @@ export function validateTable(table: ImportTable, mapping: ColumnMapping): Valid
       });
     }
     const extra: Record<string, string> = {};
-    for (const { i, name: col } of extraIdx) {
+    if (!contacts) for (const { i, name: col } of extraIdx) {
       const v = (cells[i] ?? "").trim();
       if (v) extra[col] = v.slice(0, 500);
     }
 
-    firstLineByPhone.set(phone.phone, line);
-    rows.push({
+    const row: ValidRow = {
       line,
-      name,
+      name: name || phone.phone,
+      ...(contacts && { provisional: !name || name === phone.phone, notes, cells }),
       phone: phone.phone,
       source,
       waConsent,
-      waConsentSource: get(cells, "waConsentSource").slice(0, 200) || null,
+      waConsentSource: consentSource.slice(0, 200) || null,
       tags: tagNames,
       email,
       extra,
-    });
+    };
+    firstByPhone.set(phone.phone, row);
+    rows.push(row);
   }
 
   return {
     rows,
+    ...(contacts && { header: table.header }),
     failures,
     warnings,
     emptyRows,

@@ -1,3 +1,7 @@
+export const IMPORT_MAX_BYTES = 5 * 1024 * 1024;
+export const IMPORT_MAX_ROWS = 20_000;
+export const IMPORT_MAX_NOTES = 4_000;
+
 /** Contactos → Importar. Las consultas frecuentes no devuelven datos personales. */
 export type ImportStatus = "queued" | "contacts" | "tags" | "pipeline" | "retry" | "done" | "failed";
 

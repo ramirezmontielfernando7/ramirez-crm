@@ -20,6 +20,8 @@ export class CsvError extends Error {
   }
 }
 
+export class CsvRowLimit extends Error {}
+
 type CsvRow = { line: number; cells: string[] };
 
 export function detectDelimiter(text: string): "," | ";" {
@@ -37,7 +39,7 @@ export function detectDelimiter(text: string): "," | ";" {
 }
 
 /** Filas con su número de línea de inicio (1 = cabecera). */
-export function parseCsv(input: string, delimiter?: "," | ";"): CsvRow[] {
+export function parseCsv(input: string, delimiter?: "," | ";", maxRows = Infinity): CsvRow[] {
   const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
   const sep = delimiter ?? detectDelimiter(text);
   const rows: CsvRow[] = [];
@@ -49,6 +51,7 @@ export function parseCsv(input: string, delimiter?: "," | ";"): CsvRow[] {
   let rowStart = 1;
 
   const endRow = () => {
+    if (rows.length >= maxRows) throw new CsvRowLimit();
     cells.push(cell);
     rows.push({ line: rowStart, cells });
     cells = [];
