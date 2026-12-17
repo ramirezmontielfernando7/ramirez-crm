@@ -212,6 +212,35 @@ describe("gestión masiva por carga, etiqueta y selección", () => {
     expect((await list()).history).toHaveLength(1);
   });
 
+  it("no aplica una baja si otra carga se confirma mientras espera el bloqueo del contacto", async () => {
+    const org = await tenant();
+    await upload(org, "name,phone\nCompartido,524620000073");
+    const request: BulkRequest = { action: "trashContact", scope: { kind: "batch", id: (await list()).batches[0]!.id } };
+    const p = await preview(request);
+    let pending!: ReturnType<typeof apply>;
+    await sys().transaction(async (tx) => {
+      // Simula la importación de un preexistente sin editar sus datos.
+      const [c] = await tx.select().from(schema.contact).where(eq(schema.contact.organizationId, org)).for("update");
+      const batchId = newId("contactImportBatch");
+      await tx.insert(schema.contactImportBatch).values({
+        id: batchId, organizationId: org, fileName: "Otro.csv", memberCount: 1, createdCount: 0,
+      });
+      await tx.insert(schema.contactImportMember).values({
+        organizationId: org, batchId, contactId: c!.id, wasCreated: false,
+      });
+      pending = apply(request, p);
+      // Espera al SELECT ... FOR UPDATE real, sin asumir cuánto tarda la API.
+      await expect.poll(async () => {
+        const [row] = await tx.execute(sql`select exists (select from pg_stat_activity
+          where datname = current_database() and pg_backend_pid() = any(pg_blocking_pids(pid))) as waiting`);
+        return row?.waiting;
+      }, { timeout: 5000 }).toBe(true);
+    });
+    expect((await pending).status).toBe(409);
+    expect(await preview(request)).toMatchObject({ shared: 1, eligible: 0 });
+    expect((await list()).history).toHaveLength(0);
+  });
+
   it("20,000 miembros con estadísticas de otras empresas: excluye los 10,000 compartidos y recupera el resto", async () => {
     const org = await tenant();
     const db = sys();
