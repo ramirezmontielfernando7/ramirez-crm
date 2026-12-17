@@ -2,6 +2,19 @@
 
 La única rama candidata es [codex/dashfort-integracion-347](https://github.com/ramirezmontielfernando7/ramirez-crm/pull/347). Esta carpeta conserva las pruebas y capturas fuera de la aplicación. La rama de evidencia no requiere fusión.
 
+## Estado final verificado
+
+Candidata [f91ecba0](https://github.com/ramirezmontielfernando7/ramirez-crm/commit/f91ecba067ba71df43adf042b96bb294bf39527d). PR en borrador para revisión, sin fusión ni despliegue. La última diferencia frente a la compilación de las capturas es el guion E2E de pagos.
+
+| GitHub Actions | Resultado |
+| --- | --- |
+| [CI](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49983167803) | 12 de 12 trabajos aprobados, incluida plataforma. Compilaciones, TypeScript, ESLint, pruebas unitarias y PostgreSQL aprobados. |
+| [Seguridad](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49983167800) | Aprobada |
+| [Imagen](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49983167941) | Aprobada |
+| [Revisión extra](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49983167804) | Aprobada, incluye axe-core informativo |
+
+En una segunda ejecución local, el estado ya era pagado cuando la fecha seguía temporalmente vacía. Después apareció la fecha original. Un aviso anterior puede consultar la sesión pagada antes de procesar el evento que acredita la fecha. En `f91ecba0` el E2E exige que ambos valores coincidan en la misma lectura dentro del plazo existente. Se preservó la segunda comprobación y se reforzó la del evento tardío. Resultado final local de pagos con Chromium y Stripe simulado **108 de 108**, incluida revocación en sesión abierta. El componente de SPEI superó las comprobaciones de 1152, 390 y 320 px. La revisión de accesibilidad automatizada no sustituye una auditoría manual.
+
 ## Qué se recuperó
 
 El trabajo partió de #346 en `20cae218`. Durante la integración, #342 entró en main como `0569f53d`. Su árbol era idéntico al de `93348d52`. Se actualizó la base en `cd951e0d` sin reemplazar las mejoras de Coexistencia. No se encontró una rama adicional del panel financiero.
