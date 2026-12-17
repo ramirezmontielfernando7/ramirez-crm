@@ -143,6 +143,7 @@ export type PaymentLinkDto = {
 };
 
 export type PaymentCheckoutDto = {
+  stripeSessionId?:string;intentId?:string|null;fee?:number|null;net?:number|null;
   id: string;
   linkId: string;
   concept: string;
@@ -175,6 +176,7 @@ export type PaymentConnectionDto =
       connected: true;
       status: "connected" | "error";
       accountName: string | null;
+      accountId?: string | null;
       livemode: boolean;
       last4: string;
       webhook: boolean;

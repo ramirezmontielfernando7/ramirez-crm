@@ -34,18 +34,31 @@ export async function POST(req: Request, { params }: Params) {
     if (!verifyStripeSignature(raw, req.headers.get("stripe-signature"), creds.value.webhookSecret)) {
       return apiError(400, "bad_signature", "Firma inválida");
     }
-    let event: { id: string; type: string; data: { object: Record<string, unknown> } };
+    let event: {
+      livemode: boolean;
+      account?: string;
+      id: string;
+      type: string;
+      data: { object: Record<string, unknown> };
+    };
     try {
       event = JSON.parse(raw);
     } catch {
       return apiError(400, "invalid_body", "JSON inválido");
     }
-    if (!event?.id || typeof event.type !== "string" || !event.data?.object) return apiError(400, "invalid_body", "Aviso incompleto");
+    if (!event?.id || typeof event.type !== "string" || !event.data?.object)
+      return apiError(400, "invalid_body", "Aviso incompleto");
     try {
+      if (event.livemode !== creds.value.livemode || (event.account && event.account !== creds.value.accountId))
+        return apiError(400, "mode", "Cuenta o modo incorrecto");
       await applyStripeEvent(orgId, event);
     } catch (err) {
       // 500: Stripe lo reintenta (varias horas).
-      log.error("no se pudo aplicar un aviso de Stripe", { org: orgId, type: event.type, err });
+      log.error("no se pudo aplicar un aviso de Stripe", {
+        org: orgId,
+        type: event.type,
+        error: err instanceof Error ? err.name : "unknown",
+      });
       return new Response(null, { status: 500 });
     }
     return new Response(null, { status: 200 });

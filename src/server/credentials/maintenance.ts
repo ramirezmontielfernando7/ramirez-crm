@@ -104,6 +104,13 @@ function targets(): Target[] {
       ],
     },
     {
+      name: "spei_profile",
+      table: schema.speiProfile,
+      id: schema.speiProfile.id,
+      keyVersion: schema.speiProfile.keyVersion,
+      secrets: [{ cipher: schema.speiProfile.tokenCipher, iv: schema.speiProfile.tokenIv, tag: schema.speiProfile.tokenTag }],
+    },
+    {
       name: "stripe_credentials",
       table: schema.stripeCredentials,
       id: schema.stripeCredentials.id,

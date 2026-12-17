@@ -4912,6 +4912,8 @@ export const stripeCredentials = pgTable(
 export const paymentLink = pgTable(
   "payment_link",
   {
+    stripeAccount: text("stripe_account"),
+    stripeLive: boolean("stripe_live"),
     id: text("id").primaryKey(),
     organizationId: text("organization_id")
       .notNull()
@@ -4959,6 +4961,11 @@ export const paymentCheckout = pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
     linkId: text("link_id").notNull(),
+    stripeAccount: text("stripe_account"),
+    stripeLive: boolean("stripe_live"),
+    intentId: text("intent_id"),
+    fee: integer("fee"),
+    net: integer("net"),
     stripeSessionId: text("stripe_session_id").notNull(),
     stripeUrl: text("stripe_url"),
     /** open: abierto · awaiting: ficha OXXO / SPEI emitida · paid · failed · expired. */
@@ -4988,6 +4995,8 @@ export const paymentCheckout = pgTable(
 export const paymentSubscription = pgTable(
   "payment_subscription",
   {
+    stripeAccount: text("stripe_account"),
+    stripeLive: boolean("stripe_live"),
     id: text("id").primaryKey(),
     organizationId: text("organization_id")
       .notNull()
@@ -5076,4 +5085,123 @@ export const formSubmission = pgTable(
     }).onDelete("set null"),
     index("form_submission_form_idx").on(t.organizationId, t.formId, t.createdAt),
   ]
+);
+
+export const speiProfile = pgTable(
+  "spei_profile",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    accountId: text("account_id").notNull(),
+    livemode: boolean("livemode").notNull(),
+    contactId: text("contact_id").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    customerId: text("customer_id"),
+    tokenHash: text("token_hash"),
+    tokenCipher: text("token_cipher"),
+    tokenIv: text("token_iv"),
+    tokenTag: text("token_tag"),
+    keyVersion: integer("key_version").notNull().default(1),
+    balance: bigint("balance", { mode: "number" }),
+    syncedAt: timestamp("synced_at"),
+    enabled: boolean("enabled").notNull(),
+    creator: text("creator").notNull(),
+  },
+  (t) => [
+    index("spei_profile_contact").on(t.organizationId, t.contactId, t.createdAt),
+    foreignKey({
+      columns: [t.organizationId, t.contactId],
+      foreignColumns: [contact.organizationId, contact.id],
+    }).onDelete("no action"),
+    unique().on(t.organizationId, t.accountId, t.livemode, t.contactId),
+    unique().on(t.tokenHash),
+    unique().on(t.organizationId, t.accountId, t.livemode, t.customerId),
+  ],
+);
+
+export const speiEntry = pgTable(
+  "spei_entry",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    accountId: text("account_id").notNull(),
+    livemode: boolean("livemode").notNull(),
+    contactId: text("contact_id").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    sourceId: text("source_id").notNull(),
+    kind: text("kind").notNull(),
+    amount: bigint("amount", { mode: "number" }).notNull(),
+    intentId: text("intent_id"),
+    transactionAt: timestamp("transaction_at").notNull(),
+  },
+  (t) => [
+    index("spei_entry_contact").on(t.organizationId, t.contactId, t.createdAt),
+    foreignKey({
+      columns: [t.organizationId, t.contactId],
+      foreignColumns: [contact.organizationId, contact.id],
+    }).onDelete("no action"),
+    unique().on(t.organizationId, t.accountId, t.livemode, t.sourceId),
+  ],
+);
+
+export const speiOrder = pgTable(
+  "spei_order",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    accountId: text("account_id").notNull(),
+    livemode: boolean("livemode").notNull(),
+    contactId: text("contact_id").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    reference: text("reference").notNull(),
+    remaining: integer("remaining"),
+    amount: integer("amount").notNull(),
+    actor: text("actor").notNull(),
+    intentId: text("intent_id"),
+    status: text("status").notNull(),
+    fee: integer("fee"),
+    net: integer("net"),
+    availableAt: timestamp("available_at"),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("spei_order_contact").on(t.organizationId, t.contactId, t.createdAt),
+    foreignKey({
+      columns: [t.organizationId, t.contactId],
+      foreignColumns: [contact.organizationId, contact.id],
+    }).onDelete("no action"),
+    unique().on(t.organizationId, t.accountId, t.livemode, t.reference),
+    unique().on(t.organizationId, t.accountId, t.livemode, t.intentId),
+    check("spei_order_amount_check", sql`${t.amount} between 1000 and 99999999`),
+  ],
+);
+
+export const speiAudit = pgTable(
+  "spei_audit",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    accountId: text("account_id").notNull(),
+    livemode: boolean("livemode").notNull(),
+    contactId: text("contact_id").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    actor: text("actor").notNull(),
+    action: text("action").notNull(),
+    resource: text("resource").notNull(),
+  },
+  (t) => [
+    index("spei_audit_contact").on(t.organizationId, t.contactId, t.createdAt),
+    foreignKey({
+      columns: [t.organizationId, t.contactId],
+      foreignColumns: [contact.organizationId, contact.id],
+    }).onDelete("no action"),
+  ],
 );

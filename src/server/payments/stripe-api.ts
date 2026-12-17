@@ -50,7 +50,8 @@ export async function stripeCall<T>(
   secretKey: string,
   method: "GET" | "POST" | "DELETE",
   path: string,
-  params?: { [k: string]: FormValue }
+  params?: { [k: string]: FormValue },
+  idempotencyKey?: string
 ): Promise<T> {
   const base = getEnv().STRIPE_API_BASE_URL.replace(/\/$/, "");
   const body = params && method !== "GET" ? encodeForm(params) : undefined;
@@ -60,6 +61,7 @@ export async function stripeCall<T>(
     res = await fetch(`${base}${path}${query}`, {
       method,
       headers: {
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
         authorization: `Bearer ${secretKey}`,
         "stripe-version": STRIPE_API_VERSION,
         ...(body ? { "content-type": "application/x-www-form-urlencoded" } : {}),
@@ -85,6 +87,12 @@ export async function stripeCall<T>(
 
 /** Los eventos que le pedimos a Stripe avisar. */
 export const WEBHOOK_EVENTS = [
+  "customer_cash_balance_transaction.created",
+  "cash_balance.funds_available",
+  "payment_intent.partially_funded",
+  "payment_intent.succeeded",
+  "payment_intent.payment_failed",
+  "payment_intent.canceled",
   "checkout.session.completed",
   "checkout.session.async_payment_succeeded",
   "checkout.session.async_payment_failed",

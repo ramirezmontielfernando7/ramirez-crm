@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Loader2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -12,9 +12,20 @@ type State = "ready" | "inactive" | "paid" | "returned" | "confirmed" | "awaitin
  * 051 — El botón «Pagar» de la página pública del link. Pide a Dashfort que
  * abra el cobro en Stripe y manda a la persona allí.
  */
-export function PayClient({ token, state, methods, monthly }: { token: string; state: State; methods: string; monthly: boolean }) {
+export function PayClient({
+  token,
+  state,
+  methods,
+  monthly,
+}: {
+  token: string;
+  state: State;
+  methods: string;
+  monthly: boolean;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const attempt = useRef<string | null>(null);
   const router = useRouter();
 
   // Volvió de Stripe y aún no hay confirmación: se vuelve a preguntar unos segundos.
@@ -31,7 +42,11 @@ export function PayClient({ token, state, methods, monthly }: { token: string; s
 
   if (state === "confirmed") {
     return (
-      <div role="status" className="mt-5 rounded-md border border-success-soft bg-success-tint p-3" data-testid="pay-confirmed">
+      <div
+        role="status"
+        className="mt-5 rounded-md border border-success-soft bg-success-tint p-3"
+        data-testid="pay-confirmed"
+      >
         <p className="flex items-center gap-2 text-sm font-semibold text-success-text">
           <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} aria-hidden /> Pago confirmado
         </p>
@@ -47,12 +62,15 @@ export function PayClient({ token, state, methods, monthly }: { token: string; s
     );
   }
   if (state === "inactive") {
-    return <p className="mt-5 text-sm text-text-3">Este link ya no está disponible. Pídele a quien te lo mandó uno nuevo.</p>;
+    return (
+      <p className="mt-5 text-sm text-text-3">Este link ya no está disponible. Pídele a quien te lo mandó uno nuevo.</p>
+    );
   }
   if (state === "paid") {
     return (
       <p className="mt-5 flex items-center gap-2 text-sm text-text-2">
-        <CheckCircle2 className="h-4 w-4 text-success-text" strokeWidth={1.75} aria-hidden /> Este cobro ya fue pagado. ¡Gracias!
+        <CheckCircle2 className="h-4 w-4 text-success-text" strokeWidth={1.75} aria-hidden /> Este cobro ya fue pagado.
+        ¡Gracias!
       </p>
     );
   }
@@ -60,7 +78,11 @@ export function PayClient({ token, state, methods, monthly }: { token: string; s
   async function pay() {
     setBusy(true);
     setError(null);
-    const r = await fetchJson<{ url: string }>(`/api/pay/${encodeURIComponent(token)}`, jsonInit("POST", {}));
+    attempt.current ??= crypto.randomUUID();
+    const r = await fetchJson<{ url: string }>(`/api/pay/${encodeURIComponent(token)}`, {
+      ...jsonInit("POST", {}),
+      headers: { "content-type": "application/json", "x-payment-attempt": attempt.current },
+    });
     if (r.ok && r.data.url) {
       window.location.assign(r.data.url);
       return;
@@ -72,16 +94,30 @@ export function PayClient({ token, state, methods, monthly }: { token: string; s
   return (
     <div className="mt-5">
       {state === "returned" && (
-        <p role="status" className="mb-3 rounded-md border bg-subtle p-3 text-sm text-text-2" data-testid="pay-returned">
+        <p
+          role="status"
+          className="mb-3 rounded-md border bg-subtle p-3 text-sm text-text-2"
+          data-testid="pay-returned"
+        >
           Estamos confirmando tu pago con Stripe… si ya terminaste, esto se actualiza solo en unos segundos.
         </p>
       )}
       <Button className="w-full" size="lg" onClick={() => void pay()} disabled={busy} data-testid="pay-button">
-        {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Lock className="h-4 w-4" strokeWidth={1.75} aria-hidden />}
+        {busy ? (
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+        ) : (
+          <Lock className="h-4 w-4" strokeWidth={1.75} aria-hidden />
+        )}
         {state === "returned" ? "Volver a abrir el pago" : monthly ? "Suscribirme con tarjeta" : "Pagar"}
       </Button>
       {state === "returned" && (
-        <Button variant="ghost" size="sm" className="mt-2 w-full" onClick={() => router.refresh()} data-testid="pay-recheck">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mt-2 w-full"
+          onClick={() => router.refresh()}
+          data-testid="pay-recheck"
+        >
           Revisar de nuevo
         </Button>
       )}

@@ -315,7 +315,7 @@ async function main() {
     const body = JSON.stringify(event);
     return O.call("POST", `/api/webhooks/stripe/${orgId}`, body, { "content-type": "application/json", "stripe-signature": firma(body, secret, t) });
   };
-  const evento = (type, obj) => ({ id: `evt_${type}_${Math.random().toString(36).slice(2)}`, type, data: { object: obj } });
+  const evento = (type, obj) => ({ livemode:false,id: `evt_${type}_${Math.random().toString(36).slice(2)}`, type, data: { object: obj } });
   const sinFirmar = await O.call("POST", `/api/webhooks/stripe/${orgId}`, JSON.stringify(evento("checkout.session.completed", { id: ses.id, payment_status: "paid" })), { "content-type": "application/json" });
   ok("un aviso SIN firma se rechaza (400) y no cambia nada", sinFirmar.status === 400 && (await sql`select status from payment_checkout where stripe_session_id = ${ses.id}`)[0].status === "open", String(sinFirmar.status));
   const otraFirma = await hook(evento("checkout.session.completed", { id: ses.id, payment_status: "paid" }), "whsec_de_otro");
@@ -324,6 +324,7 @@ async function main() {
   ok("un aviso VIEJO (repetición) se rechaza (400)", vieja.status === 400);
   ok("…el cobro sigue abierto", (await sql`select status from payment_checkout where stripe_session_id = ${ses.id}`)[0].status === "open");
 
+  await mock(`_session/${ses.id}/complete_unpaid`, "POST");
   const oxxo = await hook(evento("checkout.session.completed", { id: ses.id, mode: "payment", payment_status: "unpaid", payment_intent: "pi_mock_oxxo_1", customer_details: { email: "clienta@example.com" } }));
   ok("la ficha de OXXO emitida se acepta (200)", oxxo.status === 200, String(oxxo.status));
   const [aw] = await sql`select status, method, customer_email from payment_checkout where stripe_session_id = ${ses.id}`;
@@ -338,6 +339,7 @@ async function main() {
   const sesVencida = await hook(evento("checkout.session.expired", { id: ses.id }));
   ok("el «vencimiento» de la sesión no cancela una ficha OXXO ya emitida", sesVencida.status === 200 && (await sql`select status from payment_checkout where stripe_session_id = ${ses.id}`)[0].status === "awaiting");
 
+  await mock(`_session/${ses.id}/complete_paid`, "POST");
   const pagado = evento("checkout.session.async_payment_succeeded", { id: ses.id, mode: "payment", payment_status: "paid", payment_intent: "pi_mock_oxxo_1" });
   ok("el pago confirmado se acepta (200)", (await hook(pagado)).status === 200);
   ok("…y repetirlo no duplica nada (idempotente)", (await hook(pagado)).status === 200 && (await sql`select count(*)::int as n from payment_checkout where link_id = ${link?.id}`)[0].n === 1);
@@ -365,6 +367,7 @@ async function main() {
   const sesM = (await mock("_state")).sessions.at(-1);
   ok("Dashfort fija la versión de la API de Stripe (la de la cuenta puede ser más nueva y romper Checkout)", /^\d{4}-\d{2}-\d{2}\.\w+$/.test(sesM?.version ?? ""), String(sesM?.version));
   ok("la sesión es una suscripción mensual SOLO con tarjeta", sesM?.form?.mode === "subscription" && sesM.form["line_items[0][price_data][recurring][interval]"] === "month" && sesM.form["payment_method_types[0]"] === "card" && !sesM.form["payment_method_types[1]"] && !sesM.form.customer, JSON.stringify(sesM?.form));
+  await mock(`_session/${sesM.id}/complete_paid`, "POST");
   ok("el aviso de compra la deja «pagada» y crea la suscripción", (await hook(evento("checkout.session.completed", { id: sesM.id, mode: "subscription", payment_status: "paid", subscription: "sub_mock_1", amount_total: 199900, metadata: { link_id: mensual.json.link.id }, customer_details: { email: "suscriptora@example.com" } }))).status === 200);
   ok("el aviso de la suscripción trae su próximo cobro", (await hook(evento("customer.subscription.updated", { id: "sub_mock_1", status: "active", metadata: { link_id: mensual.json.link.id }, items: { data: [{ price: { unit_amount: 199900 }, current_period_end: Math.floor(Date.now() / 1000) + 30 * 86400 }] } }))).status === 200);
   const [sub] = await sql`select status, amount_cents, customer_email, link_id, current_period_end from payment_subscription where organization_id = ${orgId}`;
@@ -374,6 +377,7 @@ async function main() {
   await pend.p.getByTestId("pagos-suscripciones").waitFor({ timeout: 90000 });
   ok("«Suscripciones» la muestra «Activa»", (await pend.p.getByTestId("pagos-suscripciones").innerText()).includes("Activa") && (await pend.p.getByTestId("pagos-suscripciones").innerText()).includes(`Dashfort Pro ${RUN}`));
   await shot(pend.p, "pagos-10-suscripciones");
+  await mock(`_cancel`, "POST");
   await hook(evento("customer.subscription.deleted", { id: "sub_mock_1", status: "canceled", metadata: {}, items: { data: [] } }));
   ok("al cancelarla en Stripe queda «canceled»", (await sql`select status from payment_subscription where organization_id = ${orgId}`)[0].status === "canceled");
   await pend.p.close();

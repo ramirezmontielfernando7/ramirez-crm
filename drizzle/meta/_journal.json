@@ -624,6 +624,13 @@
       "when": 1796169600000,
       "tag": "0089_oportunidad_en_la_ficha",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1796256000000,
+      "tag": "0090_spei",
+      "breakpoints": true
     }
   ]
 }

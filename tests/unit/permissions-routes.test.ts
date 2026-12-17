@@ -54,6 +54,8 @@ const PROTEGIDAS: [string, Method, Permission][] = [
   // 051: Pagos con Stripe. Ver la sección y crear links: payments.read (Propietario y
   // Coordinador); conectar o desconectar la cuenta de Stripe: solo el Propietario.
   ["payments", "GET", "payments.read"],
+  ["payments/spei", "GET", "payments.read"],
+  ["payments/spei", "POST", "payments.read"],
   ["payments/links", "POST", "payments.read"],
   ["payments/refresh", "POST", "payments.read"],
   ["payments/links/[id]", "PATCH", "payments.read"],

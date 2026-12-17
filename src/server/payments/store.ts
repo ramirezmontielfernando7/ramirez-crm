@@ -1,3 +1,4 @@
+import { account, customer, syncCash, type Intent } from "./spei";
 import { randomBytes } from "node:crypto";
 import { count, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
@@ -48,7 +49,7 @@ export class PaymentsError extends Error {
       | "invalid_concept"
       | "link_not_found"
       | "link_inactive",
-    message: string
+    message: string,
   ) {
     super(message);
     this.name = "PaymentsError";
@@ -76,6 +77,7 @@ export async function connectionOf(organizationId: string): Promise<PaymentConne
     connected: true,
     status: row.status,
     accountName: row.accountName,
+    accountId: row.accountId,
     livemode: row.livemode,
     last4: row.secretLast4,
     webhook: !!row.webhookSecretCipher,
@@ -110,14 +112,11 @@ export async function connectStripe(organizationId: string, rawKey: string): Pro
     throw new PaymentsError("stripe_failed", "No pude hablar con Stripe. Inténtalo en un minuto.");
   }
   const livemode = /_live_/.test(secretKey);
-  const accountName = account.business_profile?.name ?? account.settings?.dashboard?.display_name ?? account.email ?? null;
+  const accountName =
+    account.business_profile?.name ?? account.settings?.dashboard?.display_name ?? account.email ?? null;
 
   // Si ya había una conexión, su aviso viejo se borra (con la llave vieja).
   const previous = await getOrgCredentials(organizationId, "stripe");
-  if (previous.ok && previous.value.webhookEndpointId) {
-    await stripeCall(previous.value.secretKey, "DELETE", `/v1/webhook_endpoints/${previous.value.webhookEndpointId}`).catch(() => null);
-  }
-
   let endpointId: string | null = null;
   let webhookSecret: string | null = null;
   try {
@@ -130,9 +129,17 @@ export async function connectStripe(organizationId: string, rawKey: string): Pro
     endpointId = endpoint.id;
     webhookSecret = endpoint.secret ?? null;
   } catch (err) {
-    log.warn("no se pudo registrar el aviso (webhook) de Stripe", { org: organizationId, code: err instanceof StripeApiError ? err.code : "error" });
+    log.warn("no se pudo registrar el aviso (webhook) de Stripe", {
+      org: organizationId,
+      code: err instanceof StripeApiError ? err.code : "error",
+    });
   }
 
+  if (previous.ok && previous.value.webhookEndpointId && !webhookSecret)
+    throw new PaymentsError(
+      "stripe_failed",
+      "Conservamos tu conexión anterior porque Stripe no registró el nuevo webhook.",
+    );
   const sealedKey = sealForStorage(secretKey);
   const sealedHook = webhookSecret ? sealForStorage(webhookSecret) : null;
   const values = {
@@ -157,17 +164,25 @@ export async function connectStripe(organizationId: string, rawKey: string): Pro
       target: [schema.stripeCredentials.organizationId],
       set: { ...values, updatedAt: new Date() },
     });
+  if (previous.ok && previous.value.webhookEndpointId) {
+    await stripeCall(
+      previous.value.secretKey,
+      "DELETE",
+      `/v1/webhook_endpoints/${previous.value.webhookEndpointId}`,
+    ).catch(() => null);
+  }
+
   return connectionOf(organizationId);
 }
 
 export async function disconnectStripe(organizationId: string): Promise<void> {
   const creds = await getOrgCredentials(organizationId, "stripe");
   if (creds.ok && creds.value.webhookEndpointId) {
-    await stripeCall(creds.value.secretKey, "DELETE", `/v1/webhook_endpoints/${creds.value.webhookEndpointId}`).catch(() => null);
+    await stripeCall(creds.value.secretKey, "DELETE", `/v1/webhook_endpoints/${creds.value.webhookEndpointId}`).catch(
+      () => null,
+    );
   }
-  await getDb()
-    .delete(schema.stripeCredentials)
-    .where(scoped(schema.stripeCredentials.organizationId, organizationId));
+  await getDb().delete(schema.stripeCredentials).where(scoped(schema.stripeCredentials.organizationId, organizationId));
 }
 
 async function markStripeError(organizationId: string): Promise<void> {
@@ -196,23 +211,35 @@ export async function createLink(input: {
   }
   const conn = await connectionOf(input.organizationId);
   if (!conn.connected) throw new PaymentsError("not_connected", "Primero conecta tu cuenta de Stripe en Pagos.");
-  if (conn.status !== "connected") throw new PaymentsError("not_connected", "Tu conexión con Stripe falló. Vuelve a conectarla en Pagos.");
+  if (conn.status !== "connected")
+    throw new PaymentsError("not_connected", "Tu conexión con Stripe falló. Vuelve a conectarla en Pagos.");
 
   const token = `${input.organizationId}~${randomBytes(15).toString("hex")}`;
   const id = newId("paymentLink");
-  await getDb().insert(schema.paymentLink).values({
-    id,
-    organizationId: input.organizationId,
-    token,
-    kind: input.kind,
-    concept,
-    amountCents: input.amountCents,
-    currency: PAYMENT_CURRENCY,
-    contactId: input.contactId ?? null,
-    conversationId: input.conversationId ?? null,
-    createdBy: input.userId,
-  });
+  await getDb()
+    .insert(schema.paymentLink)
+    .values({
+      stripeAccount: conn.accountId,
+      stripeLive: conn.livemode,
+      id,
+      organizationId: input.organizationId,
+      token,
+      kind: input.kind,
+      concept,
+      amountCents: input.amountCents,
+      currency: PAYMENT_CURRENCY,
+      contactId: input.contactId ?? null,
+      conversationId: input.conversationId ?? null,
+      createdBy: input.userId,
+    });
   return { id, token, url: linkUrl(token), concept, amountCents: input.amountCents, kind: input.kind };
+}
+
+function currentMode(connection: Awaited<ReturnType<typeof connectionOf>>) {
+  return (t: typeof schema.paymentSubscription | typeof schema.paymentCheckout | typeof schema.paymentLink) =>
+    connection.connected
+      ? sql`(${t.stripeLive} is null or (${t.stripeLive}=${connection.livemode} and ${t.stripeAccount}=${connection.accountId ?? ""}))`
+      : sql`${t.stripeLive} is null`;
 }
 
 export async function setLinkActive(organizationId: string, linkId: string, active: boolean): Promise<boolean> {
@@ -227,18 +254,38 @@ export async function setLinkActive(organizationId: string, linkId: string, acti
 /** Lo que la página pública enseña de un link (nada del cliente ni de Stripe). */
 export async function publicLinkOf(
   organizationId: string,
-  token: string
-): Promise<{ concept: string; amountCents: number; kind: PaymentKind; active: boolean; paid: boolean; businessName: string } | null> {
+  token: string,
+): Promise<{
+  concept: string;
+  amountCents: number;
+  kind: PaymentKind;
+  active: boolean;
+  paid: boolean;
+  businessName: string;
+} | null> {
   const [link] = await getDb()
     .select()
     .from(schema.paymentLink)
     .where(scoped(schema.paymentLink.organizationId, organizationId, eq(schema.paymentLink.token, token)))
     .limit(1);
   if (!link) return null;
+  const connection = await connectionOf(organizationId);
+  if (link.stripeLive !== null) {
+    if (!connection.connected || link.stripeLive !== connection.livemode || link.stripeAccount !== connection.accountId)
+      return null;
+  }
   const [paidRow] = await getDb()
     .select({ n: count() })
     .from(schema.paymentCheckout)
-    .where(scoped(schema.paymentCheckout.organizationId, organizationId, eq(schema.paymentCheckout.linkId, link.id), eq(schema.paymentCheckout.status, "paid")));
+    .where(
+      scoped(
+        schema.paymentCheckout.organizationId,
+        organizationId,
+        eq(schema.paymentCheckout.linkId, link.id),
+        currentMode(connection)(schema.paymentCheckout),
+        eq(schema.paymentCheckout.status, "paid"),
+      ),
+    );
   const [org] = await getDb()
     .select({ name: schema.organization.name })
     .from(schema.organization)
@@ -261,7 +308,7 @@ type SessionResponse = { id: string; url?: string | null; expires_at?: number | 
  * OXXO y SPEI según el monto) y se devuelve la dirección de Stripe a la que
  * mandarlo. Cada toque cuenta como una «apertura» del link.
  */
-export async function startCheckout(organizationId: string, token: string): Promise<{ url: string }> {
+export async function startCheckout(organizationId: string, token: string, attempt?: string): Promise<{ url: string }> {
   const [link] = await getDb()
     .select()
     .from(schema.paymentLink)
@@ -272,6 +319,11 @@ export async function startCheckout(organizationId: string, token: string): Prom
 
   const creds = await getOrgCredentials(organizationId, "stripe", { requireUsable: true });
   if (!creds.ok) throw new PaymentsError("not_connected", "El negocio no puede cobrar en este momento.");
+  if (
+    (link.stripeAccount !== null && link.stripeAccount !== creds.value.accountId) ||
+    (link.stripeLive !== null && link.stripeLive !== creds.value.livemode)
+  )
+    throw new PaymentsError("link_inactive", "El enlace corresponde a otra conexión.");
   const key = creds.value.secretKey;
 
   let contactName: string | null = null;
@@ -284,6 +336,7 @@ export async function startCheckout(organizationId: string, token: string): Prom
     if (ct) contactName = contactLabel(ct);
   }
 
+  const operation = "checkout-" + link.id + "-" + (attempt ?? randomBytes(16).toString("hex"));
   const methods = methodsFor(link.kind, link.amountCents);
   const returnUrl = linkUrl(token);
   const monthly = link.kind === "monthly";
@@ -292,7 +345,7 @@ export async function startCheckout(organizationId: string, token: string): Prom
     locale: "es-419",
     success_url: `${returnUrl}?ok=1&sid={CHECKOUT_SESSION_ID}`,
     cancel_url: `${returnUrl}?cancelado=1`,
-    "line_items": [
+    line_items: [
       {
         quantity: 1,
         price_data: {
@@ -322,27 +375,51 @@ export async function startCheckout(organizationId: string, token: string): Prom
 
   let session: SessionResponse;
   try {
-    if (!monthly) {
+    if (!monthly && link.contactId && contactName && creds.value.accountId) {
+      const x = { organizationId, accountId: creds.value.accountId, key, livemode: creds.value.livemode };
+      params.customer = (await customer(x, link.contactId, contactName, "checkout")).customerId;
+    } else if (!monthly) {
       // La transferencia SPEI de Stripe exige un cliente (Customer).
-      const customer = await stripeCall<{ id: string }>(key, "POST", "/v1/customers", {
-        ...(contactName ? { name: contactName } : {}),
-        metadata: { link_id: link.id, organization_id: organizationId },
-      });
+      const customer = await stripeCall<{ id: string }>(
+        key,
+        "POST",
+        "/v1/customers",
+        {
+          ...(contactName ? { name: contactName } : {}),
+          metadata: { link_id: link.id, organization_id: organizationId },
+        },
+        operation + "-customer",
+      );
       params.customer = customer.id;
     }
     try {
-      session = await stripeCall<SessionResponse>(key, "POST", "/v1/checkout/sessions", params as Record<string, never>);
+      session = await stripeCall<SessionResponse>(
+        key,
+        "POST",
+        "/v1/checkout/sessions",
+        params as Record<string, never>,
+        operation,
+      );
     } catch (first) {
       // Una cuenta recién abierta puede no tener OXXO o SPEI activados: Stripe
       // rechaza el cobro (400). No se pierde la venta: se reintenta solo con tarjeta.
       if (!(first instanceof StripeApiError) || first.status !== 400 || methods.length === 1) throw first;
-      log.warn("Stripe rechazó los métodos; se reintenta con tarjeta", { org: organizationId, detail: first.message.slice(0, 200) });
+      log.warn("Stripe rechazó los métodos; se reintenta con tarjeta", {
+        org: organizationId,
+        detail: first.message.slice(0, 200),
+      });
       const { payment_method_options: _omit, ...rest } = params;
       void _omit;
-      session = await stripeCall<SessionResponse>(key, "POST", "/v1/checkout/sessions", {
-        ...rest,
-        payment_method_types: ["card"],
-      } as unknown as Record<string, never>);
+      session = await stripeCall<SessionResponse>(
+        key,
+        "POST",
+        "/v1/checkout/sessions",
+        {
+          ...rest,
+          payment_method_types: ["card"],
+        } as unknown as Record<string, never>,
+        operation + "-card",
+      );
     }
   } catch (err) {
     if (err instanceof StripeApiError && err.status === 401) await markStripeError(organizationId);
@@ -355,21 +432,28 @@ export async function startCheckout(organizationId: string, token: string): Prom
   }
   if (!session.url) throw new PaymentsError("stripe_failed", "Stripe no devolvió la página de pago.");
 
-  await getDb().insert(schema.paymentCheckout).values({
-    id: newId("paymentCheckout"),
-    organizationId,
-    linkId: link.id,
-    stripeSessionId: session.id,
-    stripeUrl: session.url,
-    status: "open",
-    amountCents: link.amountCents,
-    currency: link.currency,
-    expiresAt: session.expires_at ? new Date(session.expires_at * 1000) : null,
-  });
-  await getDb()
-    .update(schema.paymentLink)
-    .set({ opens: sql`${schema.paymentLink.opens} + 1`, updatedAt: new Date() })
-    .where(scoped(schema.paymentLink.organizationId, organizationId, eq(schema.paymentLink.id, link.id)));
+  const inserted = await getDb()
+    .insert(schema.paymentCheckout)
+    .values({
+      id: newId("paymentCheckout"),
+      organizationId,
+      linkId: link.id,
+      stripeSessionId: session.id,
+      stripeAccount: creds.value.accountId,
+      stripeLive: creds.value.livemode,
+      stripeUrl: session.url,
+      status: "open",
+      amountCents: link.amountCents,
+      currency: link.currency,
+      expiresAt: session.expires_at ? new Date(session.expires_at * 1000) : null,
+    })
+    .onConflictDoNothing()
+    .returning({ id: schema.paymentCheckout.id });
+  if (inserted.length)
+    await getDb()
+      .update(schema.paymentLink)
+      .set({ opens: sql`${schema.paymentLink.opens} + 1`, updatedAt: new Date() })
+      .where(scoped(schema.paymentLink.organizationId, organizationId, eq(schema.paymentLink.id, link.id)));
   return { url: session.url };
 }
 
@@ -408,17 +492,30 @@ async function moveCheckout(
   organizationId: string,
   sessionId: string,
   to: CheckoutStatus,
-  extra: { method?: string | null; email?: string | null; paidAt?: Date | null } = {}
+  extra: {
+    intentId?: string | null;
+    fee?: number | null;
+    net?: number | null;
+    method?: string | null;
+    email?: string | null;
+    paidAt?: Date | null;
+  } = {},
 ): Promise<void> {
   const [row] = await getDb()
     .select()
     .from(schema.paymentCheckout)
-    .where(scoped(schema.paymentCheckout.organizationId, organizationId, eq(schema.paymentCheckout.stripeSessionId, sessionId)))
+    .where(
+      scoped(
+        schema.paymentCheckout.organizationId,
+        organizationId,
+        eq(schema.paymentCheckout.stripeSessionId, sessionId),
+      ),
+    )
     .limit(1);
   if (!row) return;
   // Monotónico: un cobro pagado no vuelve atrás; uno que falló o venció sí
   // puede pagarse después (un OXXO tardío).
-  if (row.status === "paid") return;
+  if (row.status === "paid" || RANK[to] < RANK[row.status]) return;
   if (to === "expired" && RANK[row.status] >= RANK.awaiting && row.status === "awaiting") {
     // La ficha emitida sigue esperando su pago: el aviso de «vencida» de la
     // sesión de Checkout no la cancela (OXXO vive 3 días).
@@ -428,24 +525,63 @@ async function moveCheckout(
     .update(schema.paymentCheckout)
     .set({
       status: to,
+      intentId: extra.intentId ?? row.intentId,
+      fee: extra.fee ?? row.fee,
+      net: extra.net ?? row.net,
       method: extra.method ?? row.method,
       customerEmail: extra.email ?? row.customerEmail,
       paidAt: to === "paid" ? (extra.paidAt ?? new Date()) : row.paidAt,
       updatedAt: new Date(),
     })
-    .where(scoped(schema.paymentCheckout.organizationId, organizationId, eq(schema.paymentCheckout.id, row.id)));
+    .where(
+      scoped(
+        schema.paymentCheckout.organizationId,
+        organizationId,
+        eq(schema.paymentCheckout.id, row.id),
+        eq(schema.paymentCheckout.status, row.status),
+      ),
+    )
+    .returning({ id: schema.paymentCheckout.id })
+    .then((rows) => {
+      if (!rows.length) throw new Error("Reintentar cambio concurrente de Checkout");
+    });
 }
 
 async function upsertSubscription(
   organizationId: string,
-  sub: { id: string; status: string; amountCents: number | null; linkId: string | null; email: string | null; periodEnd: Date | null; canceledAt: Date | null }
+  sub: {
+    stripeLive: boolean;
+    stripeAccount: string;
+    id: string;
+    status: string;
+    amountCents: number | null;
+    linkId: string | null;
+    email: string | null;
+    periodEnd: Date | null;
+    canceledAt: Date | null;
+  },
 ): Promise<void> {
   const [existing] = await getDb()
     .select()
     .from(schema.paymentSubscription)
-    .where(scoped(schema.paymentSubscription.organizationId, organizationId, eq(schema.paymentSubscription.stripeSubscriptionId, sub.id)))
+    .where(
+      scoped(
+        schema.paymentSubscription.organizationId,
+        organizationId,
+        eq(schema.paymentSubscription.stripeSubscriptionId, sub.id),
+      ),
+    )
     .limit(1);
+  if (
+    existing &&
+    ((existing.stripeLive !== null && existing.stripeLive !== sub.stripeLive) ||
+      (existing.stripeAccount !== null && existing.stripeAccount !== sub.stripeAccount))
+  )
+    throw new Error("Otra cuenta de Stripe");
+  if (existing?.status === "canceled" && sub.status !== "canceled") return;
   const values = {
+    stripeLive: sub.stripeLive,
+    stripeAccount: sub.stripeAccount,
     status: sub.status.slice(0, 40),
     amountCents: sub.amountCents ?? existing?.amountCents ?? 0,
     linkId: sub.linkId ?? existing?.linkId ?? null,
@@ -458,21 +594,52 @@ async function upsertSubscription(
     await getDb()
       .update(schema.paymentSubscription)
       .set(values)
-      .where(scoped(schema.paymentSubscription.organizationId, organizationId, eq(schema.paymentSubscription.id, existing.id)));
+      .where(
+        scoped(
+          schema.paymentSubscription.organizationId,
+          organizationId,
+          eq(schema.paymentSubscription.id, existing.id),
+        ),
+      );
   } else {
-    await getDb().insert(schema.paymentSubscription).values({
-      id: newId("paymentSubscription"),
-      organizationId,
-      stripeSubscriptionId: sub.id,
-      currency: PAYMENT_CURRENCY,
-      ...values,
-    });
+    await getDb()
+      .insert(schema.paymentSubscription)
+      .values({
+        id: newId("paymentSubscription"),
+        organizationId,
+        stripeSubscriptionId: sub.id,
+        currency: PAYMENT_CURRENCY,
+        ...values,
+      });
   }
 }
 
 /** Aplica un aviso de Stripe (ya con la firma verificada). Idempotente. */
-export async function applyStripeEvent(organizationId: string, event: StripeEvent): Promise<void> {
-  const obj = event.data.object;
+export async function applyStripeEvent(
+  organizationId: string,
+  event: StripeEvent,
+  verifiedSession = false,
+): Promise<void> {
+  let obj = event.data.object;
+  const x = await account(organizationId);
+  if (
+    event.type === "customer_cash_balance_transaction.created" ||
+    event.type === "cash_balance.funds_available" ||
+    event.type.startsWith("payment_intent.")
+  ) {
+    const cus = asString(obj.customer);
+    if (cus)
+      await syncCash(x, cus, event.type.startsWith("payment_intent.") ? (asString(obj.id) ?? undefined) : undefined);
+    return;
+  }
+  if (event.type.startsWith("customer.subscription.")) {
+    const id = asString(obj.id);
+    if (!id) return;
+    obj = await stripeCall(x.key, "GET", "/v1/subscriptions/" + encodeURIComponent(id));
+    if (obj.id !== id || obj.livemode !== x.livemode) throw new Error("Suscripción incompatible");
+    const meta = obj.metadata as Record<string, unknown> | undefined;
+    if (meta?.organization_id !== organizationId) return;
+  }
   switch (event.type) {
     case "checkout.session.completed":
     case "checkout.session.async_payment_succeeded":
@@ -480,37 +647,92 @@ export async function applyStripeEvent(organizationId: string, event: StripeEven
     case "checkout.session.expired": {
       const sessionId = asString(obj.id);
       if (!sessionId) return;
-      const email = asString((obj.customer_details as Record<string, unknown> | undefined)?.email) ?? asString(obj.customer_email);
-      if (event.type === "checkout.session.expired") return moveCheckout(organizationId, sessionId, "expired");
-      if (event.type === "checkout.session.async_payment_failed") return moveCheckout(organizationId, sessionId, "failed", { email });
+      const c = schema.paymentCheckout;
+      const [local] = await getDb()
+        .select()
+        .from(c)
+        .where(scoped(c.organizationId, organizationId, eq(c.stripeSessionId, sessionId)));
+      if (
+        !local ||
+        (local.stripeAccount !== null && local.stripeAccount !== x.accountId) ||
+        (local.stripeLive !== null && local.stripeLive !== x.livemode)
+      )
+        return;
+      if (!verifiedSession)
+        obj = await stripeCall(x.key, "GET", "/v1/checkout/sessions/" + encodeURIComponent(sessionId));
+      if (
+        obj.id !== sessionId ||
+        obj.livemode !== x.livemode ||
+        obj.currency !== "mxn" ||
+        obj.amount_total !== local.amountCents
+      )
+        throw new Error("Sesión de Stripe incompatible");
+      if (obj.status === "open") return;
+      const email =
+        asString((obj.customer_details as Record<string, unknown> | undefined)?.email) ?? asString(obj.customer_email);
+      if (obj.status === "expired") return moveCheckout(organizationId, sessionId, "expired");
+      if (obj.payment_status !== "paid" && event.type === "checkout.session.async_payment_failed")
+        return moveCheckout(organizationId, sessionId, "failed", { email });
 
-      const paidNow = event.type === "checkout.session.async_payment_succeeded" || obj.payment_status === "paid" || obj.payment_status === "no_payment_required";
+      const paidNow = obj.status === "complete" && obj.payment_status === "paid";
       // El medio se averigua con el PaymentIntent (fuera de cualquier transacción).
       let method: string | null = obj.mode === "subscription" ? "card" : null;
       const piId = asString(obj.payment_intent);
-      if (!method && piId) {
-        const creds = await getOrgCredentials(organizationId, "stripe");
-        if (creds.ok) {
-          const pi = await stripeCall<Record<string, unknown>>(creds.value.secretKey, "GET", `/v1/payment_intents/${piId}`, { expand: ["latest_charge"] }).catch(() => null);
-          method = methodFromIntent(pi);
+      let fee = null,
+        net = null;
+      if (piId) {
+        const pi = await stripeCall<Intent>(x.key, "GET", "/v1/payment_intents/" + encodeURIComponent(piId), {
+          expand: ["latest_charge.balance_transaction"],
+        });
+        if (
+          pi.id !== piId ||
+          pi.livemode !== x.livemode ||
+          pi.currency !== "mxn" ||
+          pi.amount !== local.amountCents ||
+          (paidNow && (pi.status !== "succeeded" || pi.amount_received !== local.amountCents))
+        )
+          throw new Error("Importe de pago incompatible");
+        method = methodFromIntent(pi);
+        const bt = pi.latest_charge?.balance_transaction;
+        if (bt?.currency === "mxn") {
+          fee = bt.fee;
+          net = bt.net;
         }
       }
-      await moveCheckout(organizationId, sessionId, paidNow ? "paid" : "awaiting", { method, email });
-      if (obj.mode === "subscription") {
-        const subId = asString(obj.subscription);
-        const linkId = asString((obj.metadata as Record<string, unknown> | undefined)?.link_id);
-        if (subId) {
-          await upsertSubscription(organizationId, {
-            id: subId,
-            status: "active",
-            amountCents: asNumber(obj.amount_total),
-            linkId,
-            email,
-            periodEnd: null,
-            canceledAt: null,
-          });
-        }
+      const subscription = asString(obj.subscription);
+      if (obj.mode === "subscription" && subscription) {
+        const sub = await stripeCall<Record<string, unknown>>(
+          x.key,
+          "GET",
+          "/v1/subscriptions/" + encodeURIComponent(subscription),
+        );
+        const metadata = sub.metadata as Record<string, unknown> | undefined;
+        if (
+          sub.id !== subscription ||
+          sub.livemode !== x.livemode ||
+          metadata?.organization_id !== organizationId ||
+          metadata.link_id !== local.linkId
+        )
+          throw new Error("Suscripción incompatible");
+        await upsertSubscription(organizationId, {
+          stripeAccount: x.accountId,
+          stripeLive: x.livemode,
+          id: subscription,
+          status: asString(sub.status) ?? "incomplete",
+          amountCents: local.amountCents,
+          linkId: local.linkId,
+          email,
+          periodEnd: null,
+          canceledAt: secondsToDate(sub.canceled_at),
+        });
       }
+      await moveCheckout(organizationId, sessionId, paidNow ? "paid" : "awaiting", {
+        method,
+        email,
+        intentId: piId,
+        fee,
+        net,
+      });
       return;
     }
     case "customer.subscription.created":
@@ -523,13 +745,15 @@ export async function applyStripeEvent(organizationId: string, event: StripeEven
       // Desde la versión 2025-03 de la API el fin del periodo vive en el renglón.
       const periodEnd = secondsToDate(obj.current_period_end) ?? secondsToDate(item?.current_period_end);
       await upsertSubscription(organizationId, {
+        stripeLive: x.livemode,
+        stripeAccount: x.accountId,
         id,
-        status: event.type === "customer.subscription.deleted" ? "canceled" : (asString(obj.status) ?? "active"),
+        status: asString(obj.status) ?? "incomplete",
         amountCents: asNumber(price?.unit_amount),
         linkId: asString((obj.metadata as Record<string, unknown> | undefined)?.link_id),
         email: null,
         periodEnd,
-        canceledAt: secondsToDate(obj.canceled_at) ?? (event.type === "customer.subscription.deleted" ? new Date() : null),
+        canceledAt: secondsToDate(obj.canceled_at) ?? (obj.status === "canceled" ? new Date() : null),
       });
       return;
     }
@@ -544,11 +768,15 @@ const SYNC_MAX = 15;
 
 /** Pregunta a Stripe cómo va UNA sesión de cobro y lo aplica igual que el aviso. */
 async function syncSession(organizationId: string, key: string, sessionId: string): Promise<void> {
-  const s = await stripeCall<Record<string, unknown>>(key, "GET", `/v1/checkout/sessions/${encodeURIComponent(sessionId)}`);
+  const s = await stripeCall<Record<string, unknown>>(
+    key,
+    "GET",
+    `/v1/checkout/sessions/${encodeURIComponent(sessionId)}`,
+  );
   const status = asString(s.status);
   const type =
     status === "expired" ? "checkout.session.expired" : status === "complete" ? "checkout.session.completed" : null;
-  if (type) await applyStripeEvent(organizationId, { id: `sync_${sessionId}`, type, data: { object: s } });
+  if (type) await applyStripeEvent(organizationId, { id: `sync_${sessionId}`, type, data: { object: s } }, true);
 }
 
 /**
@@ -569,8 +797,8 @@ export async function syncPendingCheckouts(organizationId: string, linkIds?: str
         schema.paymentCheckout.organizationId,
         organizationId,
         inArray(schema.paymentCheckout.status, ["open", "awaiting"]),
-        linkIds ? inArray(schema.paymentCheckout.linkId, linkIds) : undefined
-      )
+        linkIds ? inArray(schema.paymentCheckout.linkId, linkIds) : undefined,
+      ),
     )
     .orderBy(desc(schema.paymentCheckout.createdAt))
     .limit(SYNC_MAX);
@@ -581,9 +809,12 @@ export async function syncPendingCheckouts(organizationId: string, linkIds?: str
         await syncSession(organizationId, creds.value.secretKey, r.sessionId);
         ok += 1;
       } catch (err) {
-        log.warn("no pude consultar un cobro en Stripe", { org: organizationId, code: err instanceof StripeApiError ? err.code : "error" });
+        log.warn("no pude consultar un cobro en Stripe", {
+          org: organizationId,
+          code: err instanceof StripeApiError ? err.code : "error",
+        });
       }
-    })
+    }),
   );
   return ok;
 }
@@ -592,8 +823,13 @@ export async function syncPendingCheckouts(organizationId: string, linkIds?: str
  * Al volver de Stripe (`?ok=1&sid=…`): confirma EN ESE MOMENTO el cobro de esa
  * sesión, sin depender del webhook. Solo vale si la sesión es de este link.
  */
-export async function confirmReturn(organizationId: string, token: string, sessionId: string): Promise<CheckoutStatus | null> {
+export async function confirmReturn(
+  organizationId: string,
+  token: string,
+  sessionId: string,
+): Promise<CheckoutStatus | null> {
   if (!/^cs_[A-Za-z0-9_]{8,200}$/.test(sessionId)) return null;
+  const conn = await connectionOf(organizationId);
   const find = () =>
     getDb()
       .select({ status: schema.paymentCheckout.status })
@@ -604,8 +840,9 @@ export async function confirmReturn(organizationId: string, token: string, sessi
           schema.paymentCheckout.organizationId,
           organizationId,
           eq(schema.paymentCheckout.stripeSessionId, sessionId),
-          eq(schema.paymentLink.token, token)
-        )
+          currentMode(conn)(schema.paymentCheckout),
+          eq(schema.paymentLink.token, token),
+        ),
       )
       .limit(1);
   const [before] = await find();
@@ -614,31 +851,63 @@ export async function confirmReturn(organizationId: string, token: string, sessi
   const creds = await getOrgCredentials(organizationId, "stripe", { requireUsable: true });
   if (creds.ok) {
     await syncSession(organizationId, creds.value.secretKey, sessionId).catch((err) =>
-      log.warn("no pude confirmar el pago al volver de Stripe", { org: organizationId, code: err instanceof StripeApiError ? err.code : "error" })
+      log.warn("no pude confirmar el pago al volver de Stripe", {
+        org: organizationId,
+        code: err instanceof StripeApiError ? err.code : "error",
+      }),
     );
   }
   return (await find())[0]?.status ?? null;
 }
 
 /** Los links que se mandaron en un chat, con su estado actual (pagado / esperando / pendiente). */
-export async function linksOfConversation(organizationId: string, conversationId: string): Promise<PaymentChatLinkDto[]> {
+export async function linksOfConversation(
+  organizationId: string,
+  conversationId: string,
+): Promise<PaymentChatLinkDto[]> {
   const db = getDb();
+  const conn = await connectionOf(organizationId);
   const links = await db
     .select()
     .from(schema.paymentLink)
-    .where(scoped(schema.paymentLink.organizationId, organizationId, eq(schema.paymentLink.conversationId, conversationId)))
+    .where(
+      scoped(
+        schema.paymentLink.organizationId,
+        organizationId,
+        eq(schema.paymentLink.conversationId, conversationId),
+        currentMode(conn)(schema.paymentLink),
+      ),
+    )
     .orderBy(desc(schema.paymentLink.createdAt))
     .limit(10);
   if (links.length === 0) return [];
   const ids = links.map((l) => l.id);
   const checkouts = await db
-    .select({ linkId: schema.paymentCheckout.linkId, status: schema.paymentCheckout.status, paidAt: schema.paymentCheckout.paidAt })
+    .select({
+      linkId: schema.paymentCheckout.linkId,
+      status: schema.paymentCheckout.status,
+      paidAt: schema.paymentCheckout.paidAt,
+    })
     .from(schema.paymentCheckout)
-    .where(scoped(schema.paymentCheckout.organizationId, organizationId, inArray(schema.paymentCheckout.linkId, ids)));
+    .where(
+      scoped(
+        schema.paymentCheckout.organizationId,
+        organizationId,
+        inArray(schema.paymentCheckout.linkId, ids),
+        currentMode(conn)(schema.paymentCheckout),
+      ),
+    );
   const subs = await db
     .select({ linkId: schema.paymentSubscription.linkId, status: schema.paymentSubscription.status })
     .from(schema.paymentSubscription)
-    .where(scoped(schema.paymentSubscription.organizationId, organizationId, inArray(schema.paymentSubscription.linkId, ids)));
+    .where(
+      scoped(
+        schema.paymentSubscription.organizationId,
+        organizationId,
+        inArray(schema.paymentSubscription.linkId, ids),
+        currentMode(conn)(schema.paymentSubscription),
+      ),
+    );
   return links.map((l): PaymentChatLinkDto => {
     const mine = checkouts.filter((c) => c.linkId === l.id);
     const paidRow = mine.find((c) => c.status === "paid");
@@ -668,12 +937,19 @@ export async function overview(access: Access): Promise<PaymentsOverviewDto> {
   const org = access.organizationId;
   const db = getDb();
   const connection = await connectionOf(org);
-
+  const current = currentMode(connection);
   const links = await db
     .select({ link: schema.paymentLink, contactName: schema.contact.name, contactPhone: schema.contact.phone })
     .from(schema.paymentLink)
     .leftJoin(schema.contact, eq(schema.contact.id, schema.paymentLink.contactId))
-    .where(scopedContacts(schema.paymentLink.organizationId, access, schema.paymentLink.contactId))
+    .where(
+      scopedContacts(
+        schema.paymentLink.organizationId,
+        access,
+        schema.paymentLink.contactId,
+        current(schema.paymentLink),
+      ),
+    )
     .orderBy(desc(schema.paymentLink.createdAt))
     .limit(LIST_LIMIT);
   const linkIds = links.map((l) => l.link.id);
@@ -682,7 +958,15 @@ export async function overview(access: Access): Promise<PaymentsOverviewDto> {
     const rows = await db
       .select({ linkId: schema.paymentCheckout.linkId, n: count() })
       .from(schema.paymentCheckout)
-      .where(scoped(schema.paymentCheckout.organizationId, org, inArray(schema.paymentCheckout.linkId, linkIds), eq(schema.paymentCheckout.status, "paid")))
+      .where(
+        scoped(
+          schema.paymentCheckout.organizationId,
+          org,
+          inArray(schema.paymentCheckout.linkId, linkIds),
+          current(schema.paymentCheckout),
+          eq(schema.paymentCheckout.status, "paid"),
+        ),
+      )
       .groupBy(schema.paymentCheckout.linkId);
     for (const r of rows) paidByLink.set(r.linkId, r.n);
   }
@@ -697,7 +981,14 @@ export async function overview(access: Access): Promise<PaymentsOverviewDto> {
     .from(schema.paymentCheckout)
     .innerJoin(schema.paymentLink, eq(schema.paymentLink.id, schema.paymentCheckout.linkId))
     .leftJoin(schema.contact, eq(schema.contact.id, schema.paymentLink.contactId))
-    .where(scopedContacts(schema.paymentCheckout.organizationId, access, schema.paymentLink.contactId))
+    .where(
+      scopedContacts(
+        schema.paymentCheckout.organizationId,
+        access,
+        schema.paymentLink.contactId,
+        current(schema.paymentCheckout),
+      ),
+    )
     .orderBy(desc(schema.paymentCheckout.createdAt))
     .limit(LIST_LIMIT);
 
@@ -711,7 +1002,14 @@ export async function overview(access: Access): Promise<PaymentsOverviewDto> {
     .from(schema.paymentSubscription)
     .leftJoin(schema.paymentLink, eq(schema.paymentLink.id, schema.paymentSubscription.linkId))
     .leftJoin(schema.contact, eq(schema.contact.id, schema.paymentLink.contactId))
-    .where(scopedContacts(schema.paymentSubscription.organizationId, access, schema.paymentLink.contactId))
+    .where(
+      scopedContacts(
+        schema.paymentSubscription.organizationId,
+        access,
+        schema.paymentLink.contactId,
+        current(schema.paymentSubscription),
+      ),
+    )
     .orderBy(desc(schema.paymentSubscription.createdAt))
     .limit(LIST_LIMIT);
 
@@ -733,6 +1031,10 @@ export async function overview(access: Access): Promise<PaymentsOverviewDto> {
     })),
     checkouts: checkouts.map(({ c, concept, contactName, contactPhone }): PaymentCheckoutDto => ({
       id: c.id,
+      stripeSessionId: c.stripeSessionId,
+      intentId: c.intentId,
+      fee: c.fee,
+      net: c.net,
       linkId: c.linkId,
       concept,
       amountCents: c.amountCents,
@@ -761,6 +1063,7 @@ export async function overview(access: Access): Promise<PaymentsOverviewDto> {
 
 /** Los cobros de un cliente (para su chat). */
 export async function checkoutsOfContact(access: Access, contactId: string): Promise<PaymentCheckoutDto[]> {
+  const conn = await connectionOf(access.organizationId);
   const rows = await getDb()
     .select({ c: schema.paymentCheckout, concept: schema.paymentLink.concept })
     .from(schema.paymentCheckout)
@@ -770,8 +1073,9 @@ export async function checkoutsOfContact(access: Access, contactId: string): Pro
         schema.paymentCheckout.organizationId,
         access,
         schema.paymentLink.contactId,
-        eq(schema.paymentLink.contactId, contactId)
-      )
+        eq(schema.paymentLink.contactId, contactId),
+        currentMode(conn)(schema.paymentCheckout),
+      ),
     )
     .orderBy(desc(schema.paymentCheckout.createdAt))
     .limit(20);
@@ -789,4 +1093,3 @@ export async function checkoutsOfContact(access: Access, contactId: string): Pro
     paidAt: c.paidAt?.toISOString() ?? null,
   }));
 }
-
