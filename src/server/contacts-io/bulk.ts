@@ -218,6 +218,15 @@ export async function applyBulk(access: Access, request: BulkRequest, ticket: Bu
     if (ticket.expires <= Date.now() || actual.length !== expected.length || !timingSafeEqual(actual, expected)) stale();
     if (!ids.length || confirm !== summary.phrase) throw new BulkError(422, "Revisa la cantidad y escribe la confirmación exacta.");
 
+    // READ COMMITTED toma la foto de las relaciones al INICIAR el SELECT.
+    // Mientras FOR UPDATE esperaba, una importación pudo añadir una membresía
+    // sin cambiar updatedAt. Con los contactos ya bloqueados, confirmar también
+    // la foto posterior antes de registrar o modificar una sola fila.
+    if (request.scope.kind !== "history") {
+      const current = await inspect(tx, access, request, false);
+      if (ticket.expires <= Date.now() || current.sign(ticket.id, ticket.expires) !== ticket.signature) stale();
+    }
+
     const inserted = await tx.insert(schema.contactBulkAction).values({
       id: ticket.id, organizationId, actorUserId: userId,
       action: undo ? `undo:${request.action}` : request.action,
