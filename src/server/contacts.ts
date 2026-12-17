@@ -119,6 +119,8 @@ export async function createContactWithLead(input: {
       id: newId("contact"),
       organizationId: input.organizationId,
       name: input.name,
+      // Solo el teléfono provisional puede sustituirse al sincronizar.
+      nameSource: input.name === input.phone ? "perfil" : "manual",
       phone: input.phone,
       waIdentity: input.phone,
       notes: input.notes ?? null,

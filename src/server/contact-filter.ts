@@ -33,7 +33,7 @@ export type ContactFilter = {
   untagged?: boolean;
   source?: SourceFilter;
   /** Cómo se sincronizó, independiente de la fuente de captación. */
-  origin?: "coexistence" | "agenda" | "historial";
+  origin?: "coexistence" | "agenda" | "historial" | "ambos";
   consent?: WaConsent;
   /** Quién lo atiende: un `user.id`, o `"none"` = sin asignar. */
   assignee?: string;
@@ -55,7 +55,10 @@ export function filterFromSearchParams(params: URLSearchParams): ContactFilter |
   }
   const source = params.get("source")?.trim() || undefined;
   const origin = params.get("origin");
-  if (params.getAll("origin").length > 1 || (origin !== null && origin !== "coexistence" && origin !== "agenda" && origin !== "historial")) {
+  if (
+    params.getAll("origin").length > 1 ||
+    (origin !== null && origin !== "coexistence" && origin !== "agenda" && origin !== "historial" && origin !== "ambos")
+  ) {
     return { error: "Origen de sincronización no válido" };
   }
   const consent = params.get("consent")?.trim() || undefined;
@@ -117,7 +120,10 @@ export function contactFilterConditions(filter: ContactFilter): SQL[] {
     const agenda = isNotNull(schema.contact.waAgendaSyncedAt);
     const historial = isNotNull(schema.contact.waHistorySyncedAt);
     out.push(eq(schema.contact.channel, "whatsapp"));
-    out.push(filter.origin === "agenda" ? agenda : filter.origin === "historial" ? historial : or(agenda, historial)!);
+    // Agenda e historial mantienen su alcance inclusivo aunque se hayan
+    // recibido los dos eventos. «Ambos» exige la intersección explícita.
+    const origins = { agenda, historial, ambos: and(agenda, historial)!, coexistence: or(agenda, historial)! };
+    out.push(origins[filter.origin]);
   }
   if (filter.source) {
     if (filter.source === "anuncio") {

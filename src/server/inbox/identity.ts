@@ -1,4 +1,4 @@
-import { eq, or } from "drizzle-orm";
+import { eq, isNull, or } from "drizzle-orm";
 import { CHANNEL_LABEL, type Channel } from "@/lib/channels";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -156,6 +156,34 @@ export async function findContactByIdentity(
 }
 
 /**
+ * Una copia de la agenda o del historial no es un nuevo mensaje. Solo puede
+ * completar datos ausentes, también si otra sincronización ganó el INSERT.
+ * Una ficha histórica puede conservar un nombre manual marcado «perfil».
+ */
+async function completeSyncedContact(
+  organizationId: string,
+  contact: typeof schema.contact.$inferSelect,
+  resolved: ResolvedIdentity
+) {
+  const phone = resolved.phone;
+  if (!phone || contact.privateToNumberId) return { contact, isNew: false };
+  const name = resolved.profileName?.trim();
+  const fillName = name && contact.nameSource === "perfil" && contact.name === phone && name !== phone;
+  if (!fillName && contact.phone) return { contact, isNew: false };
+  const c = schema.contact;
+  const [updated] = await getDb().update(schema.contact)
+    .set({ ...(!contact.phone ? { phone } : {}), ...(fillName ? { name } : {}), updatedAt: new Date() })
+    .where(scoped(c.organizationId, organizationId, eq(c.id, contact.id),
+      eq(c.channel, "whatsapp"), isNull(c.privateToNumberId),
+      !contact.phone ? isNull(c.phone) : undefined,
+      // Validar de nuevo al escribir si alguien editó la ficha entre ambas consultas.
+      fillName ? eq(c.nameSource, "perfil") : undefined,
+      fillName ? eq(c.name, phone) : undefined))
+    .returning();
+  return { contact: updated ?? contact, isNew: false };
+}
+
+/**
  * Resuelve o crea el contacto para una identidad, reconciliando:
  * - Si llegan teléfono Y BSUID, encuentra al contacto por cualquiera de los
  *   dos y adquiere la señal que le faltaba (el `wa_identity` NO cambia:
@@ -241,9 +269,7 @@ export async function getOrCreateContactByIdentity(
 
   const existing = await findWhatsappContact(organizationId, resolved);
   if (existing) {
-    // Una copia de la agenda o del historial no es un mensaje nuevo del cliente:
-    // no reabre archivados ni convierte una ficha privada en cliente de la empresa.
-    if (opts.syncOnly && existing.privateToNumberId) return { contact: existing, isNew: false };
+    if (opts.syncOnly) return completeSyncedContact(organizationId, existing, resolved);
     const patch: Partial<typeof schema.contact.$inferInsert> = {};
     if (resolved.waUserId && !existing.waUserId)
       patch.waUserId = resolved.waUserId;
@@ -266,7 +292,7 @@ export async function getOrCreateContactByIdentity(
     ) {
       patch.name = delPerfil;
     }
-    if (existing.archivedAt && !opts.syncOnly) patch.archivedAt = null;
+    if (existing.archivedAt) patch.archivedAt = null;
     if (existing.privateToNumberId && !opts.privateTo) patch.privateToNumberId = null;
     if (Object.keys(patch).length > 0) {
       patch.updatedAt = new Date();
@@ -313,7 +339,8 @@ export async function getOrCreateContactByIdentity(
     .limit(1);
   const contact = raced[0];
   if (!contact) throw new Error("contacto no encontrado tras upsert");
-  if (contact.privateToNumberId && !opts.privateTo && !opts.syncOnly) {
+  if (opts.syncOnly) return completeSyncedContact(organizationId, contact, resolved);
+  if (contact.privateToNumberId && !opts.privateTo) {
     await db
       .update(schema.contact)
       .set({ privateToNumberId: null, updatedAt: new Date() })
