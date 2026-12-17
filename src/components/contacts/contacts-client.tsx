@@ -585,7 +585,7 @@ export function ContactsClient() {
       {managing && viewer.can("contacts.bulk") && (
         <BulkDialog
           selected={[...selected]}
-          initialTag={tagFilter === "all" ? "" : tagFilter}
+          initialTag={allTags.some((t) => t.id === tagFilter && !t.system) ? tagFilter : ""}
           onClose={() => setManaging(false)}
           onSaved={() => {
             setSelected(new Set());
