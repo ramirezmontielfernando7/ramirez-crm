@@ -17,8 +17,8 @@ La pantalla de importación sigue usando CSV de hasta 5 MB y 20,000 filas. La vi
 
 ## Verificación y reversión
 
-Aplicar la migración 0092 tras validar que el índice y la fecha del journal sigan posteriores a las demás migraciones. Antes de fusionar, revisar el orden si otra rama también incorpora migraciones. Ejecutar `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build` y `pnpm test:db` contra una base desechable con roles separados. El arnés `pnpm test:e2e:campanas` incluye el contrato de alta en cola, reenvío, sondeo y resultado; usar solo con los mocks locales.
+Aplicar la migración 0090 tras validar que el índice y la fecha del journal sigan posteriores a las demás migraciones. Antes de fusionar, revisar el orden si otra rama también incorpora migraciones. Ejecutar `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build` y `pnpm test:db` contra una base desechable con roles separados. El arnés `pnpm test:e2e:campanas` incluye el contrato de alta en cola, reenvío, sondeo y resultado; usar solo con los mocks locales.
 
 Prueba de navegador: importar una lista sintética con duplicados y filas inválidas, marcar Pipeline, ir a Bandeja, minimizar, recargar, cerrar la pestaña y volver a abrir. Cotejar resumen, descarga y conteos de fichas sin mensajes generados.
 
-Reversión: dejar terminar las cargas y detener los trabajadores antes de volver a la versión anterior. La tabla es aditiva y puede conservarse. Si hace falta retirarla, `scripts/sql/0092-reversa.sql` requiere el rol de migraciones con visibilidad de todas las organizaciones; rechaza trabajos aún activos y elimina solo esta cola y sus resúmenes, no los contactos ya importados.
+Reversión: dejar terminar las cargas y detener los trabajadores antes de volver a la versión anterior. La tabla es aditiva y puede conservarse. Si hace falta retirarla, `scripts/sql/0090-reversa.sql` requiere el rol de migraciones con visibilidad de todas las organizaciones; rechaza trabajos aún activos y elimina solo esta cola y sus resúmenes, no los contactos ya importados.

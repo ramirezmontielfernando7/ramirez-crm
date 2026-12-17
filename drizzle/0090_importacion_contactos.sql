@@ -1,4 +1,4 @@
--- 0092. Cola temporal de Contactos, sin guardar nombres ni teléfonos en claro.
+-- 0090. Cola temporal de Contactos, sin guardar nombres ni teléfonos en claro.
 -- El CSV cifrado se sustituye por el resumen cifrado al confirmar la transacción.
 CREATE TABLE IF NOT EXISTS "contact_import_job" (
   "id" text PRIMARY KEY NOT NULL,
