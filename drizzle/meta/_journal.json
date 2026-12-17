@@ -638,6 +638,13 @@
       "when": 1797638400000,
       "tag": "0091_gestion_masiva_contactos",
       "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1797724800000,
+      "tag": "0092_origen_coexistencia",
+      "breakpoints": true
     }
   ]
 }

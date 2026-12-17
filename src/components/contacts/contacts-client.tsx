@@ -75,6 +75,7 @@ export function ContactsClient() {
   // 021: filtros por etiqueta, fuente y consentimiento (los mismos del CSV).
   const [tagFilter, setTagFilter] = useState("all");
   const [sourceFilter, setSourceFilter] = useState("all");
+  const [originFilter, setOriginFilter] = useState("all");
   const [consentFilter, setConsentFilter] = useState<"all" | WaConsent>("all");
   /** Ronda 3: filtro por asesor (`none` = sin asignar). */
   const [assigneeFilter, setAssigneeFilter] = useState("all");
@@ -123,10 +124,11 @@ export function ContactsClient() {
     if (tagFilter === "untagged") params.set("untagged", "true");
     else if (tagFilter !== "all") params.set("tag", tagFilter);
     if (sourceFilter !== "all") params.set("source", sourceFilter);
+    if (originFilter !== "all") params.set("origin", originFilter);
     if (consentFilter !== "all") params.set("consent", consentFilter);
     if (assigneeFilter !== "all") params.set("assignee", assigneeFilter);
     return params;
-  }, [query, stage, showArchived, tagFilter, sourceFilter, consentFilter, assigneeFilter]);
+  }, [query, stage, showArchived, tagFilter, sourceFilter, originFilter, consentFilter, assigneeFilter]);
 
   // Al cambiar un filtro se vuelve a la primera página.
   useEffect(() => {
@@ -195,6 +197,7 @@ export function ContactsClient() {
     stage !== "all" ||
     tagFilter !== "all" ||
     sourceFilter !== "all" ||
+    originFilter !== "all" ||
     consentFilter !== "all" ||
     assigneeFilter !== "all";
   const seesTeam = viewer.can("scope.all");
@@ -285,6 +288,17 @@ export function ContactsClient() {
             options={WA_CONSENT_VALUES.map((v) => ({ value: v, label: WA_CONSENT_LABEL[v] }))}
           />
           <FilterChip
+            label="Origen"
+            ariaLabel="Filtrar por origen de sincronización"
+            value={originFilter}
+            onChange={setOriginFilter}
+            options={[
+              { value: "coexistence", label: "WhatsApp · Coexistencia" },
+              { value: "agenda", label: "Coexistencia · Agenda" },
+              { value: "historial", label: "Coexistencia · Historial" },
+            ]}
+          />
+          <FilterChip
             label="Fuente"
             ariaLabel="Filtrar por fuente"
             value={sourceFilter}
@@ -324,6 +338,11 @@ export function ContactsClient() {
             {error}
           </p>
         )}
+        {originFilter !== "all" && (
+          <p className="mb-3 text-xs text-text-2">
+            Solo se muestran sincronizaciones confirmadas de WhatsApp Business. Los contactos anteriores sin registro pueden no aparecer.
+          </p>
+        )}
         {contacts.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center text-center">
             {!loaded ? null : error ? (
@@ -342,7 +361,7 @@ export function ContactsClient() {
                   {query.trim() ? ` «${query.trim()}»` : ""}
                   {query.trim() && stage !== "all" ? " en" : ""}
                   {stage !== "all" ? ` la etapa «${stage}»` : ""}
-                  {tagFilter !== "all" || sourceFilter !== "all" || consentFilter !== "all"
+                  {tagFilter !== "all" || sourceFilter !== "all" || originFilter !== "all" || consentFilter !== "all"
                     ? " con los filtros elegidos"
                     : ""}
                   .
@@ -459,6 +478,14 @@ export function ContactsClient() {
                     <ContactAvatar name={c.name} seed={c.id} />
                     <div className="min-w-0">
                       <span className="block truncate text-sm font-semibold">{c.name}</span>
+                      {c.coexistence && (
+                        <span
+                          className="mt-0.5 inline-flex max-w-full rounded-full bg-brand-tint px-2 py-0.5 text-[11px] font-medium text-brand-text"
+                          title="Sincronizado con WhatsApp Business por Coexistencia"
+                        >
+                          Coexistencia · {c.coexistence === "ambos" ? "Agenda e historial" : c.coexistence === "agenda" ? "Agenda" : "Historial"}
+                        </span>
+                      )}
                       {c.archivedAt && <Badge variant="secondary">Archivado</Badge>}
                       {c.prospectStatus && <Badge variant="secondary">
                         {c.prospectStatus === "trashed" ? "Prospecto en papelera" : "Prospecto deshabilitado"}

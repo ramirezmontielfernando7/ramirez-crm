@@ -1,8 +1,9 @@
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { graphRequest, normalizeMx } from "@/lib/meta/client";
+import { stripPhoneAdornments } from "@/lib/phone-search";
 import { logger } from "@/lib/log";
 import { runWithOrganization } from "@/lib/request-context";
 import { resolveWhatsAppNumber } from "@/server/credentials/resolve";
@@ -177,19 +178,21 @@ async function importThread(
   businessNumber: string,
   thread: { id?: string; messages?: HistoryMessage[] }
 ): Promise<number> {
-  if (!thread.id) return 0;
-  const identity = normalizeMx(thread.id);
+  const identity = syncPhone(thread.id);
+  if (!identity || !thread.messages?.some((m) => historyContent(m)?.id)) return 0;
   const { contact } = await getOrCreateContactByIdentity(organizationId, {
     identity,
     phone: identity,
     waUserId: null,
     profileName: null,
-  });
+  }, { syncOnly: true });
+  if (contact.privateToNumberId) return 0;
   const conversation = await getOrCreateConversation(organizationId, contact.id);
   const db = getDb();
 
   let imported = 0;
   let newest: Date | null = null;
+  let confirmed = !!contact.waHistorySyncedAt;
   for (const original of thread.messages ?? []) {
     const msg = historyContent(original);
     if (!msg?.id) continue;
@@ -217,6 +220,16 @@ async function importThread(
       .returning({ id: schema.message.id });
 
     const messageId = inserted[0]?.id;
+    if (messageId) confirmed = true;
+    else if (!confirmed) {
+      // Al reintentar, el mensaje pudo guardarse antes que la marca. Un
+      // conflicto de wamid en OTRO chat o negocio no demuestra la procedencia.
+      const [saved] = await db.select({ id: schema.message.id }).from(schema.message)
+        .where(scoped(schema.message.organizationId, organizationId,
+          eq(schema.message.conversationId, conversation.id), eq(schema.message.waMessageId, msg.id)))
+        .limit(1);
+      confirmed = !!saved;
+    }
     if (!messageId && media) {
       await completeHistoryMedia(organizationId, msg.id, media);
     } else if (messageId) {
@@ -226,6 +239,13 @@ async function importThread(
     if (messageId && media) await attachMediaAsset(organizationId, messageId, media);
   }
 
+  if (confirmed && !contact.waHistorySyncedAt) {
+    await db.update(schema.contact)
+      .set({ waHistorySyncedAt: new Date() })
+      .where(scoped(schema.contact.organizationId, organizationId,
+        eq(schema.contact.channel, "whatsapp"), eq(schema.contact.id, contact.id),
+        isNull(schema.contact.privateToNumberId), isNull(schema.contact.waHistorySyncedAt)));
+  }
   if (newest) {
     const iso = newest.toISOString();
     // Solo la hora del último mensaje (para el orden de la Bandeja), y solo
@@ -244,6 +264,12 @@ async function importThread(
   return imported;
 }
 
+function syncPhone(value: string | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const phone = stripPhoneAdornments(value);
+  return /^\d{7,15}$/.test(phone) ? normalizeMx(phone) : null;
+}
+
 /** Webhook `smb_app_state_sync`: los contactos del celular. */
 export async function processStateSyncValue(value: StateSyncValue): Promise<void> {
   const organizationId = await routeOrUnrouted(value.metadata?.phone_number_id, "smb_app_state_sync", value);
@@ -251,19 +277,36 @@ export async function processStateSyncValue(value: StateSyncValue): Promise<void
 
   await runWithOrganization(organizationId, async () => {
     let added = 0;
+    let failed = 0;
+    const pending = new Set<string>();
     for (const entry of value.state_sync ?? []) {
       if (entry.type !== "contact" || entry.action !== "add") continue; // «remove»: el CRM no borra
-      const phone = entry.contact?.phone_number;
-      if (!phone) continue;
-      const identity = normalizeMx(phone);
+      const identity = syncPhone(entry.contact?.phone_number);
+      if (!identity) continue;
       const name = entry.contact?.full_name?.trim() || entry.contact?.first_name?.trim() || null;
       try {
-        await getOrCreateContactByIdentity(organizationId, { identity, phone: identity, waUserId: null, profileName: name });
+        const { contact } = await getOrCreateContactByIdentity(organizationId,
+          { identity, phone: identity, waUserId: null, profileName: name }, { syncOnly: true });
+        if (contact.privateToNumberId) continue;
+        if (!contact.waAgendaSyncedAt) pending.add(contact.id);
         added++;
       } catch (err) {
+        failed++;
         log.error("no se pudo importar un contacto del celular", { org: organizationId, err });
       }
     }
+    // Escribir en bloques sin alterar updatedAt ni multiplicar las consultas
+    // por contacto. La primera fecha permanece estable aunque Meta reintente.
+    const ids = [...pending];
+    const firstSeen = new Date();
+    for (let i = 0; i < ids.length; i += 500) {
+      await getDb().update(schema.contact)
+        .set({ waAgendaSyncedAt: firstSeen })
+        .where(scoped(schema.contact.organizationId, organizationId,
+          eq(schema.contact.channel, "whatsapp"), inArray(schema.contact.id, ids.slice(i, i + 500)),
+          isNull(schema.contact.privateToNumberId), isNull(schema.contact.waAgendaSyncedAt)));
+    }
+    if (failed) throw new Error("Hay contactos de la agenda pendientes de reintento");
     log.info("contactos del celular importados", { org: organizationId, contactos: added });
   });
 }

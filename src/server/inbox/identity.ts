@@ -172,7 +172,7 @@ export async function getOrCreateContactByIdentity(
    * usa tal cual (un cliente, una sola ficha). Sin `privateTo` (lo de la
    * empresa), un contacto privado que escribe a la empresa pasa al CRM.
    */
-  opts: { privateTo?: string } = {}
+  opts: { privateTo?: string; syncOnly?: boolean } = {}
 ) {
   const db = getDb();
 
@@ -241,6 +241,9 @@ export async function getOrCreateContactByIdentity(
 
   const existing = await findWhatsappContact(organizationId, resolved);
   if (existing) {
+    // Una copia de la agenda o del historial no es un mensaje nuevo del cliente:
+    // no reabre archivados ni convierte una ficha privada en cliente de la empresa.
+    if (opts.syncOnly && existing.privateToNumberId) return { contact: existing, isNew: false };
     const patch: Partial<typeof schema.contact.$inferInsert> = {};
     if (resolved.waUserId && !existing.waUserId)
       patch.waUserId = resolved.waUserId;
@@ -263,7 +266,7 @@ export async function getOrCreateContactByIdentity(
     ) {
       patch.name = delPerfil;
     }
-    if (existing.archivedAt) patch.archivedAt = null;
+    if (existing.archivedAt && !opts.syncOnly) patch.archivedAt = null;
     if (existing.privateToNumberId && !opts.privateTo) patch.privateToNumberId = null;
     if (Object.keys(patch).length > 0) {
       patch.updatedAt = new Date();
@@ -303,13 +306,14 @@ export async function getOrCreateContactByIdentity(
     .from(schema.contact)
     .where(
       scoped(schema.contact.organizationId, organizationId,
+        eq(schema.contact.channel, "whatsapp"),
         eq(schema.contact.waIdentity, resolved.identity)
       )
     )
     .limit(1);
   const contact = raced[0];
   if (!contact) throw new Error("contacto no encontrado tras upsert");
-  if (contact.privateToNumberId && !opts.privateTo) {
+  if (contact.privateToNumberId && !opts.privateTo && !opts.syncOnly) {
     await db
       .update(schema.contact)
       .set({ privateToNumberId: null, updatedAt: new Date() })
