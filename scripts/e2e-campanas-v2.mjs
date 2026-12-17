@@ -821,9 +821,16 @@ async function main() {
     ok("UI Contactos: el Propietario ve los tres tratamientos", (await page.locator('[data-testid^="opt-out-"][type="radio"]').count()) === 3);
     ok("UI Contactos: sin elegir tratamiento no se importa", await page.getByTestId("import-submit").isDisabled());
     await page.getByTestId("opt-out-respect").check();
+    const accepted = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url() === `${BASE}/api/contacts/import`
+    );
     await page.getByTestId("import-submit").click();
-    await page.getByTestId("consent-result").waitFor({ timeout: 45000 });
-    const res = await page.getByTestId("consent-result").innerText();
+    const status = (await accepted).status();
+    ok("UI Contactos: se acepta el trabajo en segundo plano → 202", status === 202, status);
+    const avisoImportacion = page.getByTestId("contact-import-status");
+    await avisoImportacion.getByRole("button", { name: "Ver resumen", exact: true }).click({ timeout: 45000 });
+    ok("UI Contactos: el aviso queda disponible al cerrar el importador", (await page.getByTestId("import-submit").count()) === 0);
+    const res = await page.getByTestId("import-summary").innerText({ timeout: 45000 });
     ok("UI Contactos: resumen 1 acepta · 1 no quiere", /1\s+acepta mensajes/i.test(res) && /1\s+no quiere mensajes/i.test(res), res);
 
     // Etiqueta para todos los contactos de la base: elegirla/crearla en el
