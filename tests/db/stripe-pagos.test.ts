@@ -155,7 +155,22 @@ describe("Stripe: venta única, configuración y eventos, con proveedor simulado
     await open(link.token);
     expect(await processWebhookEvent(eventId, new Date(Date.now() + 60_000))).toBe("done");
     const [session] = [...sessions.values()];
-    expect(await readCheckout(session!)).toMatchObject({ status: "paid", fee: 50, net: 2450 });
+    expect(await readCheckout(session!)).toMatchObject({ status: "paid", fee: 50, net: 2450, paidAt: null });
+
+    const paidAt = new Date("2025-01-02T12:00:00Z");
+    for (const [index, offset] of [0, 3600, -3600].entries()) {
+      const receipt = await enqueueWebhookEvent("stripe", {
+        organizationId: org, accountId: acct, livemode: false,
+        event: {
+          id: "evt_late_" + index, type: "checkout.session.async_payment_succeeded",
+          created: paidAt.getTime() / 1000 + offset,
+          data: { object: { id: session!.id, metadata: session!.metadata } },
+        },
+      });
+      receipts.push(receipt!);
+      expect(await processWebhookEvent(receipt!)).toBe("done");
+      expect(await readCheckout(session!)).toMatchObject({ status: "paid", paidAt });
+    }
     await expect(open(link.token)).rejects.toMatchObject({ code: "link_inactive" });
     expect(sessions.size).toBe(1);
   });

@@ -330,6 +330,7 @@ async function main() {
     return O.call("POST", `/api/webhooks/stripe/${orgId}`, body, { "content-type": "application/json", "stripe-signature": firma(body, secret, t) });
   };
   const evento = (type, obj) => ({
+    created: Math.floor(Date.now() / 1000),
     livemode: false,
     id: `evt_${type.replaceAll(".", "_")}_${Math.random().toString(36).slice(2)}`,
     type,
@@ -362,12 +363,13 @@ async function main() {
 
   await mock(`_session/${ses.id}/complete_paid`, "POST");
   const pagado = evento("checkout.session.async_payment_succeeded", { id: ses.id, mode: "payment", payment_status: "paid", payment_intent: "pi_mock_oxxo_1" });
+  pagado.created -= 120; // La entrega ocurre después del pago.
   ok("el pago confirmado se acepta (200)", (await hook(pagado)).status === 200);
   ok("…y repetirlo no duplica nada (idempotente)", (await hook(pagado)).status === 200 && (await sql`select count(*)::int as n from payment_checkout where link_id = ${link?.id}`)[0].n === 1);
   ok("el trabajador aplica el aviso de pago", await hasta(async () =>
     (await sql`select status from payment_checkout where stripe_session_id = ${ses.id}`)[0]?.status === "paid"));
   const [pd] = await sql`select status, paid_at from payment_checkout where stripe_session_id = ${ses.id}`;
-  ok("el cobro queda «pagado» con fecha", pd?.status === "paid" && !!pd.paid_at, JSON.stringify(pd));
+  ok("el cobro queda «pagado» con fecha", pd?.status === "paid" && pd.paid_at?.getTime() === pagado.created * 1000, JSON.stringify(pd));
   ok("…y un aviso tardío de «vencida» ya no lo mueve (monotónico)", (await hook(evento("checkout.session.expired", { id: ses.id }))).status === 200 && (await sql`select status from payment_checkout where stripe_session_id = ${ses.id}`)[0].status === "paid");
 
   await pend.p.reload();
