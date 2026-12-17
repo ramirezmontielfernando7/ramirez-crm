@@ -1,5 +1,6 @@
 "use client";
 
+import { useViewer } from "@/components/viewer-context";
 import { Transfers } from "./spei";
 import { Landmark, Repeat2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -39,7 +40,7 @@ const dateFmt = new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyl
 const when = (iso: string | null) => (iso ? dateFmt.format(new Date(iso)) : "—");
 const money = (cents: number) => formatMoneyCents(cents, "MXN") ?? "";
 
-export function PaymentsClient({ canManage }: { canManage: boolean }) {
+export function PaymentsClient({ canManage, canCreate }: { canManage: boolean; canCreate: boolean }) {
   const [data, setData] = useState<PaymentsOverviewDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("links");
@@ -113,7 +114,7 @@ export function PaymentsClient({ canManage }: { canManage: boolean }) {
                 {refreshedAt.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
               </span>
             )}
-            <Button
+            {canManage && <Button
               size="sm"
               variant="outline"
               onClick={() => void refresh()}
@@ -123,8 +124,8 @@ export function PaymentsClient({ canManage }: { canManage: boolean }) {
             >
               <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} strokeWidth={1.8} aria-hidden />{" "}
               Actualizar
-            </Button>
-            {ready && (
+            </Button>}
+            {canCreate && ready && (
               <Button size="sm" onClick={() => setCreating(true)} data-testid="pagos-nuevo">
                 <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden /> Crear cobro
               </Button>
@@ -172,7 +173,7 @@ export function PaymentsClient({ canManage }: { canManage: boolean }) {
           ))}
         {data && tab === "links" && (
           <>
-            <LinksTab data={data} onChanged={load} connected={!!ready} onNew={() => setCreating(true)} />
+            <LinksTab data={data} onChanged={load} connected={canCreate && !!ready} onNew={() => setCreating(true)} />
             {(data.legacyLinks?.length ?? 0) > 0 && (
               <details className="rounded-lg border p-4 text-sm">
                 <summary className="cursor-pointer font-medium">Ligas históricas · Solo consulta</summary>
@@ -362,6 +363,7 @@ function LinksTab({
   connected: boolean;
   onNew: () => void;
 }) {
+  const viewer = useViewer();
   const [copied, setCopied] = useState<string | null>(null);
   async function copy(id: string, url: string) {
     try {
@@ -426,7 +428,7 @@ function LinksTab({
               <td className="px-3 py-2 text-text-3">{when(l.createdAt)}</td>
               <td className="px-3 py-2">
                 <div className="flex items-center justify-end gap-1">
-                  <Button
+                  {l.url && <Button
                     size="sm"
                     variant="ghost"
                     onClick={() => void copy(l.id, l.url)}
@@ -438,10 +440,10 @@ function LinksTab({
                       <Copy className="h-3.5 w-3.5" aria-hidden />
                     )}
                     {copied === l.id ? "Copiado" : "Copiar"}
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => void toggle(l.id, !l.active)}>
+                  </Button>}
+                  {viewer.can("payments.manage") && <Button size="sm" variant="ghost" onClick={() => void toggle(l.id, !l.active)}>
                     {l.active ? "Apagar" : "Encender"}
-                  </Button>
+                  </Button>}
                 </div>
               </td>
             </tr>

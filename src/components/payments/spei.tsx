@@ -1,4 +1,5 @@
 "use client";
+import { useViewer } from "@/components/viewer-context";
 import { useCallback, useEffect, useState } from "react";
 import { Landmark, Copy, ArrowDownLeft, CheckCircle2, RefreshCw, MessageCircle, Link2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -257,6 +258,7 @@ export function Transfers({
   canManage?: boolean;
   create?: boolean;
 }) {
+  const { can } = useViewer();
   const [data, setData] = useState<Ledger & { contactId?: string }>(),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
@@ -542,7 +544,7 @@ export function Transfers({
               received={totals(rows).received}
               last={deposits[0]?.at}
             />
-          ) : (
+          ) : can("payments.create") && (
             <Button variant="outline" size="sm" disabled={busy} onClick={() => void run("instructions")}>
               <Landmark size={15} />
               {profile?.enabled ? "Ver CLABE" : "Generar enlace SPEI"}
@@ -551,10 +553,10 @@ export function Transfers({
           {profile && (
             <>
               <div className="flex flex-wrap items-center gap-3">
-                <Button variant="outline" size="sm" disabled={busy} onClick={() => void run("sync")}>
+                {can("payments.reconcile") && <Button variant="outline" size="sm" disabled={busy} onClick={() => void run("sync")}>
                   <RefreshCw size={14} />
                   Actualizar saldo
-                </Button>
+                </Button>}
                 {canManage && profile.enabled && (
                   <button
                     className="text-xs text-danger-text underline"
@@ -569,7 +571,7 @@ export function Transfers({
                 Saldo por conciliar · {profile.balance == null ? "Sin consultar" : money(profile.balance)}{" "}
                 {profile.syncedAt && " · " + date(profile.syncedAt)}
               </p>
-              {canManage && (
+              {can("payments.reconcile") && (
                 <details className="rounded-lg border p-3">
                   <summary className="cursor-pointer font-medium">Conciliar o autorizar una venta</summary>
                   <p className="my-2 text-xs text-text-2">
@@ -590,7 +592,7 @@ export function Transfers({
                           Aplicar saldo manual · {m.reference}
                         </Button>
                       ))}
-                  <div className="flex flex-wrap gap-2">
+                  {can("payments.create") && <div className="flex flex-wrap gap-2">
                     <Input
                       aria-label="Referencia de venta"
                       placeholder="Referencia, ej. PED-123"
@@ -612,7 +614,7 @@ export function Transfers({
                     >
                       Autorizar cobro
                     </Button>
-                  </div>
+                  </div>}
                 </details>
               )}
             </>
@@ -660,7 +662,7 @@ export function Transfers({
               <Input aria-label="Hasta" type="date" value={to} onChange={(ev) => setTo(ev.target.value)} />
             </div>
           )}
-          <Movements canManage={canManage} rows={visible} />
+          <Movements canManage={can("payments.reports")} rows={visible} />
         </details>
       )}
     </section>

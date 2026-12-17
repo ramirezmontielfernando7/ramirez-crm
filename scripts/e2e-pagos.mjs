@@ -219,6 +219,13 @@ async function main() {
   await shot(pagos.p, "pagos-2-conectado");
 
   console.log("\n== 3 · Enviar link de pago desde el chat ==");
+  const members = await O.call("GET", "/api/payments/permissions");
+  const member = members.json.members.find((m) => m.name === ASESOR.name);
+  const delegate = (permissions, revision) => O.call("PUT", "/api/payments/permissions", {
+    memberId: member.memberId, role: member.role, permissions, revision,
+  });
+  ok("el propietario delega creación en chats asignados",
+    (await delegate(["payments.read", "payments.create"], member.revision)).status === 200);
   const bandeja = await S.pagina(`/inbox?contact=${chat?.contact}`);
   await abrirDetalles(bandeja.p);
   const boton = bandeja.p.getByTestId("panel-enviar-pago");

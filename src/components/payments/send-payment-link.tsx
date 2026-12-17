@@ -47,7 +47,7 @@ export function SendPaymentLink({
     };
   }, [open, conversationId]);
 
-  const hasPagos = viewer.hasModule("pagos");
+  const hasPagos = viewer.hasModule("pagos") && viewer.can("payments.read");
   const [links, setLinks] = useState<PaymentChatLinkDto[]>([]);
   const [syncing, setSyncing] = useState(false);
   const loadLinks = useCallback(
@@ -106,7 +106,7 @@ export function SendPaymentLink({
   return (
     <section className="sec" data-testid="panel-cobro">
       <h3 className="sec-h">Cobro</h3>
-      <Button
+      {viewer.can("payments.create") && <Button
         variant="outline"
         size="sm"
         className="w-full"
@@ -114,7 +114,7 @@ export function SendPaymentLink({
         data-testid="panel-enviar-pago"
       >
         <CreditCard className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden /> Enviar link de pago
-      </Button>
+      </Button>}
       {viewer.can("payments.read") && (
         <ChatTransfers key={conversationId} conversation={conversationId} canManage={viewer.can("payments.manage")} />
       )}
