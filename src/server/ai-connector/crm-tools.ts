@@ -247,7 +247,8 @@ const listPipeline: ToolSpec<z.infer<typeof listPipelineArgs>> = {
         .innerJoin(schema.pipelineStage, eq(schema.lead.stageId, schema.pipelineStage.id))
         .leftJoin(schema.conversation, and(eq(schema.conversation.contactId, schema.contact.id), companyChat()))
         .where(scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId, activeLead(), ...onlyStage))
-        .orderBy(asc(schema.pipelineStage.position), asc(schema.lead.position))
+        // Como en el tablero, desempata por ID: OFFSET necesita un orden total.
+        .orderBy(asc(schema.pipelineStage.position), asc(schema.lead.position), asc(schema.lead.id))
         .limit(args.limit)
         .offset(args.offset),
       db
