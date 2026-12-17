@@ -145,8 +145,8 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         <div className="space-y-4">
           <div className="rounded-md border bg-subtle p-3 text-xs leading-relaxed text-text-2">
             <p>
-              Sube una hoja con al menos dos columnas: <b>nombre</b> y <b>teléfono</b> (con
-              código de país, por ejemplo 52 para México). Si quieres, agrega <b>etiquetas</b>{" "}
+              Sube una hoja con la columna <b>teléfono</b> (con
+              código de país, por ejemplo 52 para México). El nombre es opcional. Si falta, usaremos el teléfono hasta recibir un nombre real. Si quieres, agrega <b>etiquetas</b>{" "}
               (separadas por comas) y <b>fuente</b> (de dónde salió el contacto). Lo más fácil es
               descargar el ejemplo y llenarlo.
             </p>

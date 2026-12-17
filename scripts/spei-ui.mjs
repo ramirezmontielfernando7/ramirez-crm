@@ -6,10 +6,11 @@ import * as esbuild from "esbuild";
 const out = process.env.SPEI_OUTPUT || "/tmp";
 (async () => {
   const src = `
+import {ViewerProvider} from '@/components/viewer-context'
 import {createRoot} from 'react-dom/client'
 import {NewLinkDialog} from '@/components/payments/payments-client'
 import {Transfers} from '@/components/payments/spei'
-createRoot(document.getElementById("app")).render(location.pathname==="/panel"?<main className="max-w-5xl mx-auto p-6"><h1 className="text-2xl font-semibold mb-5">Movimientos · Prueba local</h1><Transfers canManage/></main>:<NewLinkDialog onCancel={()=>{}} onCreated={()=>{}}/>)
+createRoot(document.getElementById("app")).render(<ViewerProvider userId="local" role="owner">{location.pathname==="/panel"?<main className="max-w-5xl mx-auto p-6"><h1 className="text-2xl font-semibold mb-5">Movimientos · Prueba local</h1><Transfers canManage/></main>:<NewLinkDialog onCancel={()=>{}} onCreated={()=>{}}/>}</ViewerProvider>)
 `;
   const js = (
     await esbuild.build({
@@ -68,10 +69,12 @@ createRoot(document.getElementById("app")).render(location.pathname==="/panel"?<
       reference: kind === "order" ? "VENTA-" + (240 + i) : undefined,
       amount,
       status,
+      dated: true,
       at: new Date(Date.parse(at) - i * 3600000).toISOString(),
       remaining: status === "partial" ? 40000 : null,
     }));
-    const ledger = { profiles: [{ ...bank, enabled: true, balance: 20000, syncedAt: at }], movements, activeSubs: 0 };
+    const ledger = { report: { paid: 100000, pending: 40000, received: 170000, deposits: 170000,
+      size: 50, count: movements.length, duplicates: 0, failed: 0, undated: 0, last: movements[0] }, profiles: [{ ...bank, enabled: true, balance: 20000, syncedAt: at }], movements, activeSubs: 0 };
     await p.route("**/*", (r) => {
       const url = new URL(r.request().url());
       if (url.origin !== "http://localhost") {
@@ -83,7 +86,10 @@ createRoot(document.getElementById("app")).render(location.pathname==="/panel"?<
           json: url.pathname.endsWith("contacts")
             ? { contacts: [{ ...bank, id: "ct" }] }
             : r.request().method() === "GET"
-              ? ledger
+              ? url.searchParams.get("state") === "partial"
+                ? { ...ledger, movements: movements.filter(m => m.status === "partial"),
+                    report: { ...ledger.report, count: 1, paid: 0, received: 0 } }
+                : ledger
               : bank,
         });
       return r.fulfill({
@@ -98,9 +104,11 @@ createRoot(document.getElementById("app")).render(location.pathname==="/panel"?<
       await p.addStyleTag({ path: process.env.SPEI_CSS || "/tmp/pagos.css" });
       await p.addScriptTag({ content: "window.process={env:{}};" + js });
       await p.getByText("Transferencia libre").waitFor();
-      if (width === 1152) await shot("crear");
+      if (width !== 320) await shot(width === 390 ? "crear-movil" : "crear");
       await p.getByText("Suscripción mensual", { exact: true }).first().click();
       await p.getByText("Transferencia libre").click();
+      await p.getByText("Obtener CLABE").waitFor();
+      if (width !== 320) await shot(width === 390 ? "libre-movil" : "libre");
       await p.getByText("Obtener CLABE").click();
       await p.getByText("Copiar CLABE").waitFor();
       assert(
@@ -125,7 +133,11 @@ createRoot(document.getElementById("app")).render(location.pathname==="/panel"?<
     await p.addScriptTag({ content: "window.process={env:{}};" + js });
     await p.getByText("Total cobrado").waitFor();
     await shot("movimientos");
+    await p.setViewportSize({ width: 390, height: 844 });
+    await shot("movimientos-movil");
+    await p.setViewportSize({ width: 1152, height: 940 });
     await p.getByLabel("Estado", { exact: true }).selectOption("partial");
+    await p.getByText(/Consultar movimientos · 1$/).waitFor();
     assert.equal(await p.locator("details details").count(), 1);
     await p.getByLabel("Estado", { exact: true }).selectOption("");
     await p.getByLabel("Consultar CLABE de un contacto").selectOption("ct");
@@ -136,6 +148,8 @@ createRoot(document.getElementById("app")).render(location.pathname==="/panel"?<
     await p.getByLabel("Importe autorizado").fill("200");
     assert(await p.getByText("Autorizar cobro", { exact: true }).isEnabled());
     await shot("conciliacion");
+    await p.setViewportSize({ width: 390, height: 844 });
+    await shot("conciliacion-movil");
     assert.deepEqual(errors, []);
     console.log("OK · 1152/390/320, selector, CLABE, copia, edición y filtro");
   } finally {
