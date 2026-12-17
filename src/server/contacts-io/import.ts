@@ -1,4 +1,6 @@
-import { eq, inArray } from "drizzle-orm";
+import { IMPORT_MAX_NOTES } from "@/lib/contact-import";
+import { notLabContact } from "@/server/analytics/shared";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema, type Db } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
@@ -35,7 +37,7 @@ import { forgetInboxCounts } from "@/server/inbox/counts-memo";
  *   la DECLARACIÓN de quien importa ("Sí, todos aceptaron" → `opt_in`;
  *   "No lo sé" → `desconocido`, que en un contacto existente no cambia nada).
  * - Contacto existente: solo se llenan los campos VACÍOS (teléfono, fuente);
- *   el nombre no se toca. Un `opt_out` se respeta salvo que quien importa
+ *   solo se sustituye un nombre provisional. Un `opt_out` se respeta salvo que quien importa
  *   (con `contacts.consent_override`) elija otro tratamiento; cada cambio de
  *   consentimiento queda en la línea de tiempo con quién, cuándo y por qué.
  * - Todos los contactos del archivo (nuevos y existentes) reciben la etiqueta
@@ -46,7 +48,13 @@ import { forgetInboxCounts } from "@/server/inbox/counts-memo";
 export type ImportSummary = {
   totalRows: number;
   created: number;
+  /** Contrato histórico: número de existentes. */
   updated: number;
+  /** Existentes cuya ficha o consentimiento cambió, sin contar etiquetas. */
+  changed?: number;
+  header?: string[];
+  batchId?: string;
+  fileName?: string;
   failed: number;
   emptyRows: number;
   tag: { id: string; name: string };
@@ -95,47 +103,90 @@ export async function importContacts(input: {
   return importValidated({ ...input, validation: validateImport(input.text) });
 }
 
-/**
- * Los contactos del archivo que YA pidieron no recibir mensajes, para la
- * vista previa (no escribe nada).
- */
-export async function findOptOutConflicts(organizationId: string, rows: ValidRow[]): Promise<OptOutPreview> {
-  const byPhone = new Map(rows.map((r) => [r.phone, r]));
+/** Se excluyen fichas ajenas al CRM. Nunca devolver su nombre, datos o consentimiento. */
+function matchingContacts(db: Db | Tx, organizationId: string, phones: string[]) {
+  const c = schema.contact;
+  // scoped-ok: contacts.import exige acceso global. Las coincidencias protegidas
+  // solo sirven para omitir la fila sin desprivatizarla ni volver a crearla.
+  return db.select({
+    id: c.id, waIdentity: c.waIdentity, phone: c.phone, name: c.name,
+    nameSource: c.nameSource, notes: c.notes, source: c.source, email: c.email,
+    waConsent: c.waConsent, waConsentAt: c.waConsentAt, waConsentSource: c.waConsentSource,
+    allowed: sql<boolean>`(${c.privateToNumberId} is null and ${c.waGroupJid} is null
+      and ${c.trashedByAction} is null and ${notLabContact(c.id)})`,
+  }).from(schema.contact)
+    .where(scoped(c.organizationId, organizationId, eq(c.channel, "whatsapp"), inArray(c.waIdentity, phones)))
+    .orderBy(asc(c.id));
+}
+
+type Existing = Awaited<ReturnType<typeof matchingContacts>>[number];
+type Change = Partial<typeof schema.contact.$inferInsert>;
+
+function rejected(row: ValidRow, reason: string): RowFailure {
+  return { line: row.line, phone: row.phone, name: row.name, cells: row.cells, kind: "invalid", reason };
+}
+
+/** La vista previa y la escritura (con bloqueo) aplican las mismas reglas. */
+function changesFor(row: ValidRow, current: Existing): { set: Change } | { failure: RowFailure } {
+  if (!current.allowed) return { failure: rejected(row, "Número no disponible para importar en el CRM") };
+  const set: Change = {};
+  if (!current.phone) set.phone = row.phone;
+  if (!current.source && row.source) set.source = row.source;
+  if (!current.email && row.email) set.email = row.email;
+  if (!row.provisional && current.nameSource === "perfil" && current.name === row.phone) {
+    set.name = row.name;
+    set.nameSource = "manual";
+  }
+  if (row.notes && !(`\n${current.notes ?? ""}\n`).includes(`\n${row.notes}\n`)) {
+    const notes = [current.notes, row.notes].filter(Boolean).join("\n");
+    if (notes.length > IMPORT_MAX_NOTES) {
+      return { failure: rejected(row, `Las notas existentes y los datos nuevos superan ${IMPORT_MAX_NOTES} caracteres`) };
+    }
+    set.notes = notes;
+  }
+  return { set };
+}
+
+/** Lectura por lotes. La muestra usa exclusivamente los datos del archivo. */
+export async function inspectImportRows(organizationId: string, rows: ValidRow[]) {
   const found: OptOutConflict[] = [];
-  for (const batch of chunks([...byPhone.keys()])) {
-    // scoped-ok: importar es de quien ve todo (permiso contacts.import).
-    const hits = await getDb()
-      .select({
-        waIdentity: schema.contact.waIdentity,
-        name: schema.contact.name,
-        phone: schema.contact.phone,
-        since: schema.contact.waConsentAt,
-        source: schema.contact.waConsentSource,
-      })
-      .from(schema.contact)
-      .where(
-        scoped(
-          schema.contact.organizationId,
-          organizationId,
-          eq(schema.contact.channel, "whatsapp"),
-          eq(schema.contact.waConsent, "opt_out"),
-          inArray(schema.contact.waIdentity, batch)
-        )
-      );
-    for (const h of hits) {
-      const row = byPhone.get(h.waIdentity);
-      if (!row) continue;
-      found.push({
-        line: row.line,
-        name: h.name ?? row.name,
-        phone: h.phone ?? h.waIdentity,
-        since: h.since ? h.since.toISOString() : null,
-        source: h.source,
-      });
+  const failures: RowFailure[] = [];
+  const sample: { line: number; name: string; phone: string; state: string }[] = [];
+  let existing = 0, changed = 0, provisional = 0;
+  for (const batch of chunks(rows)) {
+    const hits = await matchingContacts(getDb(), organizationId, batch.map((r) => r.phone));
+    const byIdentity = new Map(hits.map((h) => [h.waIdentity, h]));
+    for (const row of batch) {
+      const h = byIdentity.get(row.phone);
+      let state = "Nuevo";
+      if (h) {
+        const patch = changesFor(row, h);
+        if ("failure" in patch) {
+          failures.push(patch.failure);
+          continue;
+        }
+        existing++;
+        state = "Existente";
+        if (Object.keys(patch.set).length) { changed++; state = "Completar ficha"; }
+        if (h.waConsent === "opt_out") {
+          found.push({
+            line: row.line, name: h.name, phone: h.phone ?? h.waIdentity,
+            since: h.waConsentAt?.toISOString() ?? null, source: h.waConsentSource,
+          });
+        }
+      } else if (row.provisional) {
+        provisional++;
+        state = "Nuevo · sin nombre";
+      }
+      if (sample.length < 6) sample.push({ line: row.line, name: row.name, phone: row.phone, state });
     }
   }
-  found.sort((a, b) => a.line - b.line);
-  return { count: found.length, rows: found.slice(0, OPT_OUT_PREVIEW_MAX) };
+  const optOut: OptOutPreview = { count: found.length, rows: found.slice(0, OPT_OUT_PREVIEW_MAX) };
+  return { optOut, existing, changed, provisional, sample, failures };
+}
+
+export async function findOptOutConflicts(organizationId: string, rows: ValidRow[]): Promise<OptOutPreview> {
+  return (await inspectImportRows(organizationId, rows)).optOut;
 }
 
 /** Un contacto de la importación (nuevo o existente) y su fila del archivo. */
@@ -205,6 +256,8 @@ export async function importValidated(input: {
   let reactivated = 0;
   let toUnknown = 0;
   let updated = 0;
+  let changed = 0;
+  const failures = [...validation.failures];
   const db = getDb();
 
   const imported = await db.transaction(async (tx) => {
@@ -249,24 +302,9 @@ export async function importValidated(input: {
 
     let processed = 0;
     for (const batch of chunks(validation.rows)) {
-      // scoped-ok: importar es de quien ve todo (permiso contacts.import).
-      // FOR UPDATE: una baja (STOP) que llega mientras se importa espera a
-      // esta transacción y no se pisa con lo que se leyó antes.
-      const existing = await tx
-        .select()
-        .from(schema.contact)
-        .where(
-          scoped(
-            schema.contact.organizationId,
-            organizationId,
-            eq(schema.contact.channel, "whatsapp"),
-            inArray(
-              schema.contact.waIdentity,
-              batch.map((r) => r.phone)
-            )
-          )
-        )
-        .for("update");
+      // FOR UPDATE evita pisar una baja recibida durante la carga.
+      const existing = await matchingContacts(tx, organizationId, batch.map((r) => r.phone)).for("update");
+      const updates: (Change & { id: string })[] = [];
       const byIdentity = new Map(existing.map((c) => [c.waIdentity, c]));
 
       const toInsert: (ValidRow & { id: string })[] = [];
@@ -276,12 +314,12 @@ export async function importValidated(input: {
           toInsert.push({ ...row, id: newId("contact") });
           continue;
         }
-        const set: Partial<typeof schema.contact.$inferInsert> = {};
-        if (!current.phone) set.phone = row.phone;
-        // 046: importarlo lo vuelve del CRM (deja de ser privado de un «Mi número»).
-        if (current.privateToNumberId) set.privateToNumberId = null;
-        if (!current.source && row.source) set.source = row.source;
-        if (!current.email && row.email) set.email = row.email;
+        const patch = changesFor(row, current);
+        if ("failure" in patch) {
+          failures.push(patch.failure);
+          continue;
+        }
+        const { set } = patch;
         let next: WaConsent = current.waConsent;
         let nextSource: string | null = null;
         if (current.waConsent === "opt_out") {
@@ -324,15 +362,33 @@ export async function importValidated(input: {
         }
         finalConsent.set(current.id, next);
         if (Object.keys(set).length > 0) {
-          set.updatedAt = now;
-          await tx
-            .update(schema.contact)
-            .set(set)
-            .where(scoped(schema.contact.organizationId, organizationId, eq(schema.contact.id, current.id)));
+          updates.push({ ...set, id: current.id });
+          changed++;
         }
         updated++;
         members.push({ contactId: current.id, row, created: false });
         pushAssignments(assignments, current.id, importTagId, row.tags, tagIdByName, extra?.id ?? null);
+      }
+
+      if (updates.length) {
+        // Una escritura por lote sobre las filas bloqueadas. Los campos
+        // ausentes se conservan, incluida la fecha precisa del consentimiento.
+        const c = schema.contact;
+        await tx.update(schema.contact).set({
+          name: sql`coalesce(p.name, ${c.name})`,
+          nameSource: sql`coalesce(p."nameSource", ${c.nameSource})`,
+          notes: sql`coalesce(p.notes, ${c.notes})`,
+          source: sql`coalesce(p.source, ${c.source})`,
+          phone: sql`coalesce(p.phone, ${c.phone})`,
+          email: sql`coalesce(p.email, ${c.email})`,
+          waConsent: sql`coalesce(p."waConsent", ${c.waConsent})`,
+          waConsentAt: sql`coalesce(p."waConsentAt", ${c.waConsentAt})`,
+          waConsentSource: sql`coalesce(p."waConsentSource", ${c.waConsentSource})`,
+          updatedAt: now,
+        }).from(sql`jsonb_to_recordset(${JSON.stringify(updates)}::jsonb) as p(
+          id text, name text, "nameSource" text, notes text, source text, phone text, email text,
+          "waConsent" text, "waConsentAt" timestamp, "waConsentSource" text)`)
+          .where(scoped(c.organizationId, organizationId, sql`${c.id} = p.id`));
       }
 
       if (toInsert.length > 0) {
@@ -346,8 +402,8 @@ export async function importValidated(input: {
               waIdentity: r.phone,
               phone: r.phone,
               name: r.name,
-              // Lo escribió una persona (en su base): WhatsApp no lo pisa.
-              nameSource: "manual" as const,
+              nameSource: r.provisional ? "perfil" as const : "manual" as const,
+              notes: r.notes || null,
               source: r.source,
               email: r.email,
               waConsent: (consentOf(r) ?? "desconocido") as WaConsent,
@@ -369,12 +425,7 @@ export async function importValidated(input: {
             members.push({ contactId: r.id, row: r, created: true });
             pushAssignments(assignments, r.id, importTagId, r.tags, tagIdByName, extra?.id ?? null);
           } else {
-            warnings.push({
-              line: r.line,
-              name: r.name,
-              phone: r.phone,
-              reason: "El contacto se creó en paralelo (llegó un mensaje suyo): se conservó el existente sin etiquetar",
-            });
+            failures.push(rejected(r, "El contacto se creó en paralelo. Vuelve a revisar esta fila"));
           }
         }
       }
@@ -394,8 +445,8 @@ export async function importValidated(input: {
     const tag = { id: importTagId, name: tagName };
     // Es parte de la misma transacción que las altas. Si una fila ya existía
     // o aparece en varias cargas, limpiar una base no puede llevársela.
-    if (members.length) {
-      const batchId = newId("contactImportBatch");
+    const batchId = members.length ? newId("contactImportBatch") : undefined;
+    if (batchId) {
       await tx.insert(schema.contactImportBatch).values({
         id: batchId, organizationId, fileName: file, memberCount: members.length,
         createdCount: createdIds.length,
@@ -406,8 +457,10 @@ export async function importValidated(input: {
         })));
       }
     }
+    // Audiencias necesita contar también los descartes detectados al escribir.
+    validation.failures = failures;
     if (input.onMembers) await input.onMembers(tx, members, tag, tallyConsent());
-    return { tag, extra };
+    return { tag, extra, batchId };
   });
 
   function tallyConsent(): ImportConsentResult {
@@ -439,12 +492,12 @@ export async function importValidated(input: {
   return {
     totalRows: validation.totalRows,
     created: createdIds.length,
-    updated,
-    failed: validation.failures.length,
+    updated, changed, header: validation.header, batchId: imported.batchId, fileName: file,
+    failed: failures.length,
     emptyRows: validation.emptyRows,
     tag: imported.tag,
     extraTag: imported.extra,
-    failures: validation.failures,
+    failures,
     warnings,
     leadsCreated,
     consent: tallyConsent(),

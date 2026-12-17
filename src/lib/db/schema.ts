@@ -172,10 +172,35 @@ export const member = pgTable("member", {
 }, (t) => [
   // Fase 1 (H20): el equipo de una organización (Ajustes → Equipo, reparto)
   // y la membresía de un usuario dentro de ella.
+  uniqueIndex("member_org_id_uq").on(t.organizationId, t.id),
   index("member_org_user_idx").on(t.organizationId, t.userId),
   // resolveMembership (H4): la sesión busca la membresía del usuario, la
   // más antigua primero, antes de saber su organización.
   index("member_user_created_idx").on(t.userId, t.createdAt),
+]);
+
+/** Bitácora de delegaciones financieras. La última revisión manda, incluso si es una revocación. */
+export const paymentPermissionEvent = pgTable("payment_permission_event", {
+  organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  memberId: text("member_id").notNull(),
+  revision: integer("revision").notNull(),
+  memberRole: text("member_role", { enum: ["coordinador", "asesor"] }).notNull(),
+  permissions: text("permissions").array().notNull(),
+  actor: text("actor").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.organizationId, t.memberId, t.revision] }),
+  foreignKey({
+    name: "payment_permission_member_fk",
+    columns: [t.organizationId, t.memberId],
+    foreignColumns: [member.organizationId, member.id],
+  }).onDelete("cascade"),
+  check("payment_permission_event_revision_check", sql`${t.revision} > 0`),
+  check("payment_permission_event_member_role_check", sql`${t.memberRole} in ('coordinador','asesor')`),
+  check("payment_permission_scope_ck", sql`
+    (cardinality(${t.permissions}) = 0 OR 'payments.read' = ANY(${t.permissions}))
+    AND ${t.permissions} <@ ARRAY['payments.read','payments.create','payments.reconcile','payments.manage','payments.reports']
+    AND (${t.memberRole} <> 'asesor' OR ${t.permissions} <@ ARRAY['payments.read','payments.create'])`),
 ]);
 
 /**
@@ -4955,6 +4980,8 @@ export const stripeCredentials = pgTable(
     secretTag: text("secret_tag").notNull(),
     secretLast4: text("secret_last4").notNull(),
     webhookEndpointId: text("webhook_endpoint_id"),
+    webhookConfiguredAt: timestamp("webhook_configured_at"),
+    webhookReceivedAt: timestamp("webhook_received_at"),
     webhookSecretCipher: text("webhook_secret_cipher"),
     webhookSecretIv: text("webhook_secret_iv"),
     webhookSecretTag: text("webhook_secret_tag"),
@@ -4970,6 +4997,8 @@ export const stripeCredentials = pgTable(
 export const paymentLink = pgTable(
   "payment_link",
   {
+    stripeAccount: text("stripe_account"),
+    stripeLive: boolean("stripe_live"),
     id: text("id").primaryKey(),
     organizationId: text("organization_id")
       .notNull()
@@ -4983,7 +5012,11 @@ export const paymentLink = pgTable(
     conversationId: text("conversation_id"),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     active: boolean("active").notNull().default(true),
-    /** Cuántas veces se abrió el link (cada apertura es un cobro en Stripe). */
+    /** Reserva durable para una única sesión activa de un pago único. */
+    checkoutGeneration: integer("checkout_generation").notNull().default(0),
+    checkoutStartedAt: timestamp("checkout_started_at"),
+    checkoutSessionId: text("checkout_session_id"),
+    /** Sesiones de Stripe distintas (no clics, ni cobros confirmados). */
     opens: integer("opens").notNull().default(0),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
@@ -5017,8 +5050,15 @@ export const paymentCheckout = pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
     linkId: text("link_id").notNull(),
+    stripeAccount: text("stripe_account"),
+    stripeLive: boolean("stripe_live"),
+    intentId: text("intent_id"),
+    fee: integer("fee"),
+    net: integer("net"),
     stripeSessionId: text("stripe_session_id").notNull(),
     stripeUrl: text("stripe_url"),
+    /** Solo Stripe puede comprobar que una sesión vencida no puede liquidarse. */
+    retiredAt: timestamp("retired_at"),
     /** open: abierto · awaiting: ficha OXXO / SPEI emitida · paid · failed · expired. */
     status: text("status", { enum: ["open", "awaiting", "paid", "failed", "expired"] }).notNull().default("open"),
     method: text("method"),
@@ -5046,12 +5086,15 @@ export const paymentCheckout = pgTable(
 export const paymentSubscription = pgTable(
   "payment_subscription",
   {
+    stripeAccount: text("stripe_account"),
+    stripeLive: boolean("stripe_live"),
     id: text("id").primaryKey(),
     organizationId: text("organization_id")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
     linkId: text("link_id"),
     stripeSubscriptionId: text("stripe_subscription_id").notNull(),
+    revision: integer("revision").notNull().default(0),
     status: text("status").notNull(),
     amountCents: integer("amount_cents").notNull(),
     currency: text("currency").notNull().default("MXN"),
@@ -5159,4 +5202,125 @@ export const contactImportJob = pgTable(
     index("contact_import_due_idx").on(t.availableAt).where(sql`${t.status} not in ('done','failed')`),
     index("contact_import_expiry_idx").on(t.expiresAt),
   ]
+);
+
+export const speiProfile = pgTable(
+  "spei_profile",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    accountId: text("account_id").notNull(),
+    livemode: boolean("livemode").notNull(),
+    contactId: text("contact_id").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    customerId: text("customer_id"),
+    tokenHash: text("token_hash"),
+    tokenCipher: text("token_cipher"),
+    tokenIv: text("token_iv"),
+    tokenTag: text("token_tag"),
+    keyVersion: integer("key_version").notNull().default(1),
+    balance: bigint("balance", { mode: "number" }),
+    syncedAt: timestamp("synced_at"),
+    enabled: boolean("enabled").notNull(),
+    creator: text("creator").notNull(),
+  },
+  (t) => [
+    index("spei_profile_contact").on(t.organizationId, t.contactId, t.createdAt),
+    foreignKey({
+      columns: [t.organizationId, t.contactId],
+      foreignColumns: [contact.organizationId, contact.id],
+    }).onDelete("no action"),
+    unique().on(t.organizationId, t.accountId, t.livemode, t.contactId),
+    unique().on(t.tokenHash),
+    unique().on(t.organizationId, t.accountId, t.livemode, t.customerId),
+  ],
+);
+
+export const speiEntry = pgTable(
+  "spei_entry",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    accountId: text("account_id").notNull(),
+    livemode: boolean("livemode").notNull(),
+    contactId: text("contact_id").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    sourceId: text("source_id").notNull(),
+    kind: text("kind").notNull(),
+    amount: bigint("amount", { mode: "number" }).notNull(),
+    intentId: text("intent_id"),
+    transactionAt: timestamp("transaction_at").notNull(),
+  },
+  (t) => [
+    index("spei_entry_contact").on(t.organizationId, t.contactId, t.createdAt),
+    foreignKey({
+      columns: [t.organizationId, t.contactId],
+      foreignColumns: [contact.organizationId, contact.id],
+    }).onDelete("no action"),
+    unique().on(t.organizationId, t.accountId, t.livemode, t.sourceId),
+  ],
+);
+
+export const speiOrder = pgTable(
+  "spei_order",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    accountId: text("account_id").notNull(),
+    livemode: boolean("livemode").notNull(),
+    contactId: text("contact_id").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    reference: text("reference").notNull(),
+    remaining: integer("remaining"),
+    revision: integer("revision").notNull().default(0),
+    amount: integer("amount").notNull(),
+    actor: text("actor").notNull(),
+    intentId: text("intent_id"),
+    status: text("status").notNull(),
+    fee: integer("fee"),
+    net: integer("net"),
+    availableAt: timestamp("available_at"),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("spei_order_contact").on(t.organizationId, t.contactId, t.createdAt),
+    foreignKey({
+      columns: [t.organizationId, t.contactId],
+      foreignColumns: [contact.organizationId, contact.id],
+    }).onDelete("no action"),
+    unique().on(t.organizationId, t.accountId, t.livemode, t.reference),
+    unique().on(t.organizationId, t.accountId, t.livemode, t.intentId),
+    check("spei_order_amount_check", sql`${t.amount} between 1000 and 99999999`),
+  ],
+);
+
+export const speiAudit = pgTable(
+  "spei_audit",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    accountId: text("account_id").notNull(),
+    livemode: boolean("livemode").notNull(),
+    contactId: text("contact_id").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    actor: text("actor").notNull(),
+    action: text("action").notNull(),
+    resource: text("resource").notNull(),
+  },
+  (t) => [
+    index("spei_audit_contact").on(t.organizationId, t.contactId, t.createdAt),
+    foreignKey({
+      columns: [t.organizationId, t.contactId],
+      foreignColumns: [contact.organizationId, contact.id],
+    }).onDelete("no action"),
+  ],
 );

@@ -16,5 +16,5 @@ export default async function PagosPage() {
   if (!session) redirect("/login");
   await requireModulePage("pagos");
   if (!can(session, "payments.read")) redirect("/inbox");
-  return <PaymentsClient canManage={can(session, "payments.manage")} />;
+  return <PaymentsClient canCreate={session.access.seesAll && can(session, "payments.create")} canManage={can(session, "payments.manage")} />;
 }

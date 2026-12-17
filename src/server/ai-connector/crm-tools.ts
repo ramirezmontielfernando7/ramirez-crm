@@ -1,4 +1,4 @@
-import { activeLead } from "@/lib/db/contact-state";
+import { activeProspectContact } from "@/lib/db/contact-state";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { CLIENT_CONTENT_NOTICE } from "@/lib/ai-connector";
@@ -197,7 +197,8 @@ const updateContact: ToolSpec<z.infer<typeof updateContactArgs>> = {
 const listPipelineArgs = z.object({
   stage: z.string().trim().min(1).max(80).optional(),
   limit: z.number().int().min(1).max(200).default(50),
-  offset: z.number().int().min(0).max(100_000).default(0),
+  // Todo next_offset emitido debe ser aceptado, también después de la ficha 100 000.
+  offset: z.number().int().min(0).default(0),
 });
 
 const listPipeline: ToolSpec<z.infer<typeof listPipelineArgs>> = {
@@ -232,25 +233,50 @@ const listPipeline: ToolSpec<z.infer<typeof listPipelineArgs>> = {
       stageId = s.id;
     }
     const onlyStage = stageId ? [eq(schema.lead.stageId, stageId)] : [];
+    // La ficha ya se une a su contacto. Aplicar la visibilidad y el estado
+    // sobre esa misma fila evita buscarla de nuevo por cada lead del embudo.
+    // Como en el tablero, desempata por ID: OFFSET necesita un orden total.
+    const order = [asc(schema.pipelineStage.position), asc(schema.lead.position), asc(schema.lead.id)];
+    const page = db
+      .select({
+        id: schema.lead.id,
+        position: schema.lead.position,
+        stagePosition: sql<number>`${schema.pipelineStage.position}`.as("stage_position"),
+        stage: schema.pipelineStage.name,
+        contactId: schema.lead.contactId,
+        amountCents: schema.lead.amountCents,
+        currency: schema.lead.currency,
+        priority: schema.lead.priority,
+        lastActivityAt: schema.lead.lastActivityAt,
+      })
+      .from(schema.lead)
+      .innerJoin(schema.contact, eq(schema.lead.contactId, schema.contact.id))
+      .innerJoin(schema.pipelineStage, eq(schema.lead.stageId, schema.pipelineStage.id))
+      .where(scopedContacts(schema.lead.organizationId, session.access, schema.contact.id, activeProspectContact(), ...onlyStage))
+      .orderBy(...order)
+      .limit(args.limit + 1)
+      .offset(args.offset)
+      .as("page");
     const [rows, totals, branding] = await Promise.all([
+      // Leer nombre, chat y asesor solo para esta página, incluso al final.
       db
         .select({
-          lead: schema.lead,
-          stage: schema.pipelineStage.name,
-          contactId: schema.contact.id,
+          lead: {
+            amountCents: page.amountCents,
+            currency: page.currency,
+            priority: page.priority,
+            lastActivityAt: page.lastActivityAt,
+          },
+          stage: page.stage,
+          contactId: page.contactId,
           contactName: schema.contact.name,
           conversationId: schema.conversation.id,
           assignee: sql<string | null>`(select u."name" from "user" u where u."id" = ${schema.contact.assignedUserId})`,
         })
-        .from(schema.lead)
-        .innerJoin(schema.contact, eq(schema.lead.contactId, schema.contact.id))
-        .innerJoin(schema.pipelineStage, eq(schema.lead.stageId, schema.pipelineStage.id))
+        .from(page)
+        .innerJoin(schema.contact, eq(page.contactId, schema.contact.id))
         .leftJoin(schema.conversation, and(eq(schema.conversation.contactId, schema.contact.id), companyChat()))
-        .where(scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId, activeLead(), ...onlyStage))
-        // Como en el tablero, desempata por ID: OFFSET necesita un orden total.
-        .orderBy(asc(schema.pipelineStage.position), asc(schema.lead.position), asc(schema.lead.id))
-        .limit(args.limit)
-        .offset(args.offset),
+        .orderBy(asc(page.stagePosition), asc(page.position), asc(page.id)),
       db
         .select({
           stage: schema.pipelineStage.name,
@@ -259,14 +285,17 @@ const listPipeline: ToolSpec<z.infer<typeof listPipelineArgs>> = {
           amountCents: sql<number>`coalesce(sum(${schema.lead.amountCents}), 0)::bigint`,
         })
         .from(schema.lead)
+        .innerJoin(schema.contact, eq(schema.lead.contactId, schema.contact.id))
         .innerJoin(schema.pipelineStage, eq(schema.lead.stageId, schema.pipelineStage.id))
-        .where(scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId, activeLead(), ...onlyStage))
-        .groupBy(schema.pipelineStage.name, schema.pipelineStage.kind, schema.pipelineStage.position)
-        .orderBy(asc(schema.pipelineStage.position)),
+        .where(scopedContacts(schema.lead.organizationId, session.access, schema.contact.id, activeProspectContact(), ...onlyStage))
+        .groupBy(schema.pipelineStage.id)
+        .orderBy(asc(schema.pipelineStage.position), asc(schema.pipelineStage.id)),
       getBranding(session.organizationId),
     ]);
     const totalLeads = totals.reduce((n, t) => n + t.leads, 0);
-    const nextOffset = args.offset + rows.length < totalLeads ? args.offset + rows.length : null;
+    // Un cambio concurrente del total nunca genera un cursor que se repite.
+    const nextOffset = rows.length > args.limit ? args.offset + args.limit : null;
+    if (nextOffset !== null) rows.pop();
     return {
       data: {
         currency: branding.currency,

@@ -32,6 +32,15 @@ import { chromium } from "playwright";
 import postgres from "postgres";
 
 const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
+const dbUrl = process.env.DATABASE_URL_SYSTEM || process.env.DATABASE_URL;
+const loopback = (url) => ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+const base = new URL(BASE);
+const stripeMock = new URL(process.env.STRIPE_API_BASE_URL ?? BASE);
+if (!loopback(base) || !loopback(new URL(dbUrl ?? BASE)) || !dbUrl ||
+    stripeMock.origin !== base.origin ||
+    stripeMock.pathname.replace(/\/$/, "") !== "/api/dev/stripe-mock") {
+  throw new Error("Usa solo una app, Stripe simulado y una base de datos locales de prueba.");
+}
 const SHOTS = process.env.SHOTS_DIR ?? null;
 const RUN = Date.now().toString().slice(-7);
 const ADMIN = { email: "e2e@vocero.test", password: "password-e2e-123", name: "Operador E2E" };
@@ -65,7 +74,7 @@ async function hasta(cond, ms = 15000) {
   }
 }
 
-const sql = postgres(process.env.DATABASE_URL_SYSTEM || process.env.DATABASE_URL, { max: 2, onnotice: () => {} });
+const sql = postgres(dbUrl, { max: 2, onnotice: () => {} });
 const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM } : {});
 
 let ips = 0;
@@ -203,11 +212,20 @@ async function main() {
   ok("en la base la llave está CIFRADA (no en claro) y solo se conocen sus últimos 4", !!cred && !cred.secret_cipher.includes("sk_test") && cred.secret_last4 === GOOD_KEY.slice(-4) && cred.livemode === false, JSON.stringify(cred && { ...cred, secret_cipher: "…" }));
   ok("el secreto del aviso también se guardó cifrado", !!cred?.webhook_secret_cipher && !cred.webhook_secret_cipher.includes("whsec"));
   const st = await mock("_state");
-  ok("Stripe quedó avisando a Dashfort (aviso registrado)", st?.endpoints?.length === 1 && !!st?.secret);
+  ok("Stripe tiene configurado el aviso de Dashfort", st?.endpoints?.length === 1 &&
+    st.endpoints[0].status === "enabled" && st.endpoints[0].url === `${BASE}/api/webhooks/stripe/${orgId}` &&
+    st.endpoints[0].enabled_events.includes("checkout.session.completed") && !!st?.secret);
   const WH = st?.secret;
   await shot(pagos.p, "pagos-2-conectado");
 
   console.log("\n== 3 · Enviar link de pago desde el chat ==");
+  const members = await O.call("GET", "/api/payments/permissions");
+  const member = members.json.members.find((m) => m.name === ASESOR.name);
+  const delegate = (permissions, revision) => O.call("PUT", "/api/payments/permissions", {
+    memberId: member.memberId, role: member.role, permissions, revision,
+  });
+  ok("el propietario delega creación en chats asignados",
+    (await delegate(["payments.read", "payments.create"], member.revision)).status === 200);
   const bandeja = await S.pagina(`/inbox?contact=${chat?.contact}`);
   await abrirDetalles(bandeja.p);
   const boton = bandeja.p.getByTestId("panel-enviar-pago");
@@ -254,6 +272,9 @@ async function main() {
   const [co] = await sql`select status, stripe_session_id from payment_checkout where organization_id = ${orgId} and link_id = ${link?.id}`;
   ok("el cobro quedó «abierto» y el link cuenta 1 apertura", co?.status === "open" && co.stripe_session_id === ses?.id && (await sql`select opens from payment_link where id = ${link?.id}`)[0].opens === 1, JSON.stringify(co));
   await pub.p.close();
+  const vuelveAlMismo = await cliente.call("POST", `/api/pay/${link?.token}`);
+  ok("volver a abrir una venta pendiente reutiliza la misma sesión", vuelveAlMismo.status === 200 &&
+    vuelveAlMismo.json?.url === ses.url && (await mock("_state")).sessions.length === st2.sessions.length);
   // Directo: abrir el link lleva al cobro de Stripe sin pantalla intermedia ni segundo toque.
   const ld = await O.call("POST", "/api/payments/links", { concept: `Directo ${RUN}`, amountCents: 90000 });
   const clienteD = await persona({ width: 390, height: 780 });
@@ -315,7 +336,13 @@ async function main() {
     const body = JSON.stringify(event);
     return O.call("POST", `/api/webhooks/stripe/${orgId}`, body, { "content-type": "application/json", "stripe-signature": firma(body, secret, t) });
   };
-  const evento = (type, obj) => ({ id: `evt_${type}_${Math.random().toString(36).slice(2)}`, type, data: { object: obj } });
+  const evento = (type, obj) => ({
+    created: Math.floor(Date.now() / 1000),
+    livemode: false,
+    id: `evt_${type.replaceAll(".", "_")}_${Math.random().toString(36).slice(2)}`,
+    type,
+    data: { object: obj },
+  });
   const sinFirmar = await O.call("POST", `/api/webhooks/stripe/${orgId}`, JSON.stringify(evento("checkout.session.completed", { id: ses.id, payment_status: "paid" })), { "content-type": "application/json" });
   ok("un aviso SIN firma se rechaza (400) y no cambia nada", sinFirmar.status === 400 && (await sql`select status from payment_checkout where stripe_session_id = ${ses.id}`)[0].status === "open", String(sinFirmar.status));
   const otraFirma = await hook(evento("checkout.session.completed", { id: ses.id, payment_status: "paid" }), "whsec_de_otro");
@@ -324,8 +351,11 @@ async function main() {
   ok("un aviso VIEJO (repetición) se rechaza (400)", vieja.status === 400);
   ok("…el cobro sigue abierto", (await sql`select status from payment_checkout where stripe_session_id = ${ses.id}`)[0].status === "open");
 
+  await mock(`_session/${ses.id}/complete_unpaid`, "POST");
   const oxxo = await hook(evento("checkout.session.completed", { id: ses.id, mode: "payment", payment_status: "unpaid", payment_intent: "pi_mock_oxxo_1", customer_details: { email: "clienta@example.com" } }));
   ok("la ficha de OXXO emitida se acepta (200)", oxxo.status === 200, String(oxxo.status));
+  ok("el aviso se concilia después de confirmar la recepción", await hasta(async () =>
+    (await sql`select status from payment_checkout where stripe_session_id = ${ses.id}`)[0]?.status === "awaiting"));
   const [aw] = await sql`select status, method, customer_email from payment_checkout where stripe_session_id = ${ses.id}`;
   ok("el cobro queda «esperando el pago» con OXXO", aw?.status === "awaiting" && aw.method === "oxxo" && aw.customer_email === "clienta@example.com", JSON.stringify(aw));
 
@@ -338,12 +368,20 @@ async function main() {
   const sesVencida = await hook(evento("checkout.session.expired", { id: ses.id }));
   ok("el «vencimiento» de la sesión no cancela una ficha OXXO ya emitida", sesVencida.status === 200 && (await sql`select status from payment_checkout where stripe_session_id = ${ses.id}`)[0].status === "awaiting");
 
+  await mock(`_session/${ses.id}/complete_paid`, "POST");
   const pagado = evento("checkout.session.async_payment_succeeded", { id: ses.id, mode: "payment", payment_status: "paid", payment_intent: "pi_mock_oxxo_1" });
+  pagado.created -= 120; // La entrega ocurre después del pago.
   ok("el pago confirmado se acepta (200)", (await hook(pagado)).status === 200);
   ok("…y repetirlo no duplica nada (idempotente)", (await hook(pagado)).status === 200 && (await sql`select count(*)::int as n from payment_checkout where link_id = ${link?.id}`)[0].n === 1);
-  const [pd] = await sql`select status, paid_at from payment_checkout where stripe_session_id = ${ses.id}`;
-  ok("el cobro queda «pagado» con fecha", pd?.status === "paid" && !!pd.paid_at, JSON.stringify(pd));
-  ok("…y un aviso tardío de «vencida» ya no lo mueve (monotónico)", (await hook(evento("checkout.session.expired", { id: ses.id }))).status === 200 && (await sql`select status from payment_checkout where stripe_session_id = ${ses.id}`)[0].status === "paid");
+  // Otro aviso (p. ej. expired) puede releer la sesión ya pagada antes
+  // de que se procese la evidencia fechada de async_payment_succeeded.
+  const leerPago = async () => (await sql`select status, paid_at from payment_checkout where stripe_session_id = ${ses.id}`)[0];
+  const confirmado = (p) => p?.status === "paid" && p.paid_at?.getTime() === pagado.created * 1000;
+  ok("el trabajador aplica el aviso de pago con su fecha efectiva", await hasta(async () => confirmado(await leerPago())));
+  const pd = await leerPago();
+  ok("el cobro queda «pagado» con fecha", confirmado(pd), JSON.stringify(pd));
+  ok("…y un aviso tardío de «vencida» no altera el estado ni la fecha",
+    (await hook(evento("checkout.session.expired", { id: ses.id }))).status === 200 && confirmado(await leerPago()));
 
   await pend.p.reload();
   await pend.p.getByTestId("pagos-tab-paid").click();
@@ -365,8 +403,14 @@ async function main() {
   const sesM = (await mock("_state")).sessions.at(-1);
   ok("Dashfort fija la versión de la API de Stripe (la de la cuenta puede ser más nueva y romper Checkout)", /^\d{4}-\d{2}-\d{2}\.\w+$/.test(sesM?.version ?? ""), String(sesM?.version));
   ok("la sesión es una suscripción mensual SOLO con tarjeta", sesM?.form?.mode === "subscription" && sesM.form["line_items[0][price_data][recurring][interval]"] === "month" && sesM.form["payment_method_types[0]"] === "card" && !sesM.form["payment_method_types[1]"] && !sesM.form.customer, JSON.stringify(sesM?.form));
+  await mock(`_session/${sesM.id}/complete_paid`, "POST");
   ok("el aviso de compra la deja «pagada» y crea la suscripción", (await hook(evento("checkout.session.completed", { id: sesM.id, mode: "subscription", payment_status: "paid", subscription: "sub_mock_1", amount_total: 199900, metadata: { link_id: mensual.json.link.id }, customer_details: { email: "suscriptora@example.com" } }))).status === 200);
   ok("el aviso de la suscripción trae su próximo cobro", (await hook(evento("customer.subscription.updated", { id: "sub_mock_1", status: "active", metadata: { link_id: mensual.json.link.id }, items: { data: [{ price: { unit_amount: 199900 }, current_period_end: Math.floor(Date.now() / 1000) + 30 * 86400 }] } }))).status === 200);
+  ok("el trabajador concilia el pago y la suscripción", await hasta(async () => {
+    const [row] = await sql`select status, current_period_end from payment_subscription where organization_id = ${orgId}`;
+    return row?.status === "active" && !!row.current_period_end &&
+      (await sql`select status from payment_checkout where stripe_session_id = ${sesM.id}`)[0]?.status === "paid";
+  }));
   const [sub] = await sql`select status, amount_cents, customer_email, link_id, current_period_end from payment_subscription where organization_id = ${orgId}`;
   ok("la suscripción está activa de $1,999 con su próximo cobro", sub?.status === "active" && sub.amount_cents === 199900 && sub.customer_email === "suscriptora@example.com" && sub.link_id === mensual.json.link.id && !!sub.current_period_end, JSON.stringify(sub));
   await pend.p.reload();
@@ -374,8 +418,31 @@ async function main() {
   await pend.p.getByTestId("pagos-suscripciones").waitFor({ timeout: 90000 });
   ok("«Suscripciones» la muestra «Activa»", (await pend.p.getByTestId("pagos-suscripciones").innerText()).includes("Activa") && (await pend.p.getByTestId("pagos-suscripciones").innerText()).includes(`Dashfort Pro ${RUN}`));
   await shot(pend.p, "pagos-10-suscripciones");
+  await mock(`_cancel`, "POST");
   await hook(evento("customer.subscription.deleted", { id: "sub_mock_1", status: "canceled", metadata: {}, items: { data: [] } }));
-  ok("al cancelarla en Stripe queda «canceled»", (await sql`select status from payment_subscription where organization_id = ${orgId}`)[0].status === "canceled");
+  ok("al cancelarla en Stripe queda «canceled»", await hasta(async () =>
+    (await sql`select status from payment_subscription where organization_id = ${orgId}`)[0]?.status === "canceled"));
+  // La barra inferior móvil no debe interceptar los botones del libro.
+  // Con 51 depósitos, el cambio de página tiene que sustituir las 50 filas.
+  await sql`insert into spei_entry
+    (id, organization_id, account_id, livemode, contact_id, source_id, kind, amount, transaction_at)
+    select ${orgId}::text || '_demo_' || n, ${orgId}, 'acct_mock', false, ${chat.contact},
+      'demo_' || n, 'funded', 100, timestamp '2025-01-02 12:00'
+    from generate_series(1, 51) n`;
+  await pend.p.setViewportSize({ width: 390, height: 844 });
+  await pend.p.getByTestId("pagos-tab-ledger").click();
+  await pend.p.getByLabel("Estado", { exact: true }).selectOption("funded");
+  const resumen = pend.p.getByText("Consultar movimientos · 51", { exact: true });
+  await resumen.waitFor();
+  const paginas = pend.p.getByRole("navigation", { name: "Páginas de movimientos" });
+  const filas = resumen.locator("..").locator("details");
+  for (const width of [390, 320]) {
+    await pend.p.setViewportSize({ width, height: 844 });
+    await paginas.getByRole("button", { name: "Siguiente" }).click();
+    ok(`en ${width}px se accede al último depósito`, await hasta(async () => (await filas.count()) === 1));
+    await paginas.getByRole("button", { name: "Anterior" }).click();
+    ok(`en ${width}px se vuelve a la primera página`, await hasta(async () => (await filas.count()) === 50));
+  }
   await pend.p.close();
 
   console.log("\n== 7 · Permisos en el chat ==");
@@ -397,9 +464,10 @@ async function main() {
   ok("un token mal formado → 404", (await A.call("POST", "/api/pay/loquesea")).status === 404);
   await mock("_no_extra_methods", "POST");
   const unico = await O.call("POST", "/api/payments/links", { concept: `Sin OXXO ${RUN}`, amountCents: 30000 });
-  const conTarjeta = await A.call("POST", `/api/pay/${unico.json?.link?.token}`);
-  const sesT = (await mock("_state")).sessions.at(-1);
-  ok("si la cuenta no tiene OXXO/SPEI activados, el cobro sigue con tarjeta sola", conTarjeta.status === 200 && sesT?.form?.["payment_method_types[0]"] === "card" && !sesT.form["payment_method_types[1]"], JSON.stringify(conTarjeta));
+  const antesSinMetodos = (await mock("_state")).sessions.length;
+  const conMetodosNoDisponibles = await A.call("POST", `/api/pay/${unico.json?.link?.token}`);
+  ok("un intento fijo rechazado no abre una sesión alternativa con otros métodos", conMetodosNoDisponibles.status === 502 &&
+    (await mock("_state")).sessions.length === antesSinMetodos, JSON.stringify(conMetodosNoDisponibles));
   await mock("_fail_sessions", "POST");
   const caido = await A.call("POST", `/api/pay/${tokM}`);
   ok("con Stripe caído: 502 con un mensaje en español, sin romper", caido.status === 502 && /No pude abrir el pago/.test(caido.json?.error?.message ?? ""), JSON.stringify(caido));
@@ -421,6 +489,9 @@ async function main() {
   ok("sin conexión, el chat avisa que falta conectar Stripe", (await S.call("GET", `/api/conversations/${chat?.conv}/payment-link`)).json?.ready === false);
   ok("…y crear un link se rechaza con mensaje", (await S.call("POST", `/api/conversations/${chat?.conv}/payment-link`, { concept: "x", amountCents: 50000 })).status === 422);
 
+  ok("la Propietaria revoca la delegación", (await delegate([], member.revision + 1)).status === 200);
+  ok("la sesión abierta pierde acceso de inmediato", (await S.call("GET", "/api/payments")).status === 403);
+  ok("el chat también queda protegido", (await S.call("GET", `/api/conversations/${chat?.conv}/payment-link`)).status === 403);
   await pagos.p.close();
   console.log(`\n${checks - failures}/${checks} comprobaciones OK`);
 }

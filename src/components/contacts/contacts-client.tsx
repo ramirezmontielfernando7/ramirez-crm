@@ -296,6 +296,7 @@ export function ContactsClient() {
               { value: "coexistence", label: "WhatsApp · Coexistencia" },
               { value: "agenda", label: "Coexistencia · Agenda" },
               { value: "historial", label: "Coexistencia · Historial" },
+              { value: "ambos", label: "Coexistencia · Agenda e historial" },
             ]}
           />
           <FilterChip

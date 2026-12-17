@@ -7,6 +7,7 @@ import { logger } from "@/lib/log";
 import type { DeviceMessage } from "@/lib/direct-inbound";
 import { openFromStorage, sealForStorage } from "@/server/credentials";
 import { beginTask, isShuttingDown, onShutdown } from "@/server/shutdown";
+import type { StripeWebhookPayload } from "@/server/payments/webhook-inbox";
 import type { WebhookPayload } from "@/server/inbox/webhook";
 
 /**
@@ -37,7 +38,7 @@ const FAILED_RETENTION_DAYS = 7;
 const TICK_MS = 15_000;
 const BATCH = 20;
 
-type InboxSource = "whatsapp" | "direct";
+type InboxSource = "whatsapp" | "direct" | "stripe";
 
 /** Lo que guarda el webhook del dispositivo vinculado (ya enrutado a su organización). */
 export type DirectInboxPayload = {
@@ -46,7 +47,7 @@ export type DirectInboxPayload = {
   messages: DeviceMessage[];
 };
 
-type Payloads = { whatsapp: WebhookPayload; direct: DirectInboxPayload };
+type Payloads = { whatsapp: WebhookPayload; direct: DirectInboxPayload; stripe: StripeWebhookPayload };
 
 const log = logger("webhook");
 
@@ -71,6 +72,11 @@ function retryDelayMs(attempts: number): number {
  */
 export async function enqueueWebhookEvent<S extends InboxSource>(source: S, payload: Payloads[S]): Promise<string | null> {
   const json = JSON.stringify(payload);
+  // Stripe firma cada entrega, pero el identificador del evento es estable.
+  const key =
+    source === "stripe"
+      ? (await import("@/server/payments/webhook-inbox")).stripeWebhookIdentity(payload as StripeWebhookPayload)
+      : json;
   const sealed = sealForStorage(json);
   const id = newId("webhookInbox");
   const rows = await sys()
@@ -78,7 +84,7 @@ export async function enqueueWebhookEvent<S extends InboxSource>(source: S, payl
     .values({
       id,
       source,
-      payloadHash: fingerprint(source, json),
+      payloadHash: fingerprint(source, key),
       payloadCipher: sealed.cipher,
       payloadIv: sealed.iv,
       payloadTag: sealed.tag,
@@ -100,6 +106,10 @@ async function handlerFor(source: string): Promise<Handler | null> {
   if (source === "direct") {
     const { processDirectPayload } = await import("@/server/direct-connection/inbound");
     return (p) => processDirectPayload(p as DirectInboxPayload);
+  }
+  if (source === "stripe") {
+    const { processStripeWebhookPayload } = await import("@/server/payments/webhook-inbox");
+    return (p) => processStripeWebhookPayload(p as StripeWebhookPayload);
   }
   return null;
 }

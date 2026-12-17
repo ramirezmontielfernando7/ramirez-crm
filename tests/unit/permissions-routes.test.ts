@@ -51,14 +51,19 @@ const PROTEGIDAS: [string, Method, Permission][] = [
   ["settings/ai-connector", "GET", "settings.manage"],
   ["settings/ai-connector", "PUT", "settings.manage"],
   ["settings/ai-connector/activity", "GET", "settings.manage"],
-  // 051: Pagos con Stripe. Ver la sección y crear links: payments.read (Propietario y
-  // Coordinador); conectar o desconectar la cuenta de Stripe: solo el Propietario.
+  // La creación, administración y lectura se comprueban también en la Bandeja.
+  ["payments/permissions", "GET", "users.manage"],
+  ["payments/permissions", "PUT", "users.manage"],
   ["payments", "GET", "payments.read"],
-  ["payments/links", "POST", "payments.read"],
-  ["payments/refresh", "POST", "payments.read"],
-  ["payments/links/[id]", "PATCH", "payments.read"],
+  ["payments/spei", "GET", "payments.read"],
+  ["payments/spei", "POST", "payments.read"],
+  ["payments/links", "POST", "payments.create"],
+  ["payments/refresh", "POST", "payments.manage"],
+  ["payments/links/[id]", "PATCH", "payments.manage"],
   ["payments/connection", "PUT", "payments.manage"],
   ["payments/connection", "DELETE", "payments.manage"],
+  ["conversations/[id]/payment-link", "GET", "payments.read"],
+  ["conversations/[id]/payment-link", "POST", "payments.create"],
   // 047: el enlace de subida que pide la IA sube a la Biblioteca como la pantalla.
   ["ai-connector/upload-links/[token]/files", "POST", "knowledge.manage"],
   ["ai-connector/upload-links/[token]/close", "POST", "knowledge.manage"],
@@ -316,9 +321,6 @@ const FILTRADAS: [string, Method][] = [
   ["conversations/[id]/messages/template", "POST"],
   // 024: enviar una entrada de Conocimientos = escribir en el chat (getConversation).
   ["conversations/[id]/messages/knowledge", "POST"],
-  // 051: «Enviar link de pago» es escribir en el chat (getConversation).
-  ["conversations/[id]/payment-link", "GET"],
-  ["conversations/[id]/payment-link", "POST"],
   ["contacts", "GET"],
   ["contacts", "POST"],
   // «Número no registrado»: mismo acceso que crear un contacto y que enviar una
@@ -572,7 +574,7 @@ describe("020 — un COORDINADOR recibe 403 en lo que es solo del Propietario", 
   // 025: `team_chat.create_groups` sin la delegación encendida (la sesión de
   // este test no trae grants) también es solo del Propietario.
   const soloOwner = PROTEGIDAS.filter(([, , p]) =>
-    ["settings.manage", "agent.manage", "users.manage", "team_chat.oversee", "team_chat.create_groups"].includes(p)
+    ["payments.create", "payments.manage", "settings.manage", "agent.manage", "users.manage", "team_chat.oversee", "team_chat.create_groups"].includes(p)
   );
   it.each(soloOwner)("%s %s → 403", async (route, method) => {
     como("coordinador");

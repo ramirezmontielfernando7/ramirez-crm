@@ -152,7 +152,16 @@ async function inspect(tx: Db, access: Access, request: BulkRequest, lock: boole
     .innerJoin(batch.members, and(eq(batch.members.organizationId, c.organizationId), eq(batch.members.contactId, c.id)))
     .leftJoin(batch.shared, and(eq(batch.shared.organizationId, c.organizationId), eq(batch.shared.contactId, c.id))) : base)
     .orderBy(asc(c.id)).limit(MAX_ROWS + 1);
+  // Antes del primer autoanálisis tras importar, PostgreSQL puede estimar una
+  // sola ficha para una empresa nueva y volver a recorrer TODA la empresa por
+  // cada miembro y cada lead. Para alcances sin cota pequeña preferimos uniones
+  // de conjuntos en esta consulta. No se cambia el timeout ni el pool.
+  const [plan] = scope.kind === "selection" ? [] :
+    await tx.execute<{ previous: string }>(sql`select current_setting('enable_nestloop') as previous`);
+  if (plan?.previous === "on") await tx.execute(sql`set local enable_nestloop = off`);
   const rows = await (lock ? query.for("update", { of: c }) : query);
+  // Restituir antes de los UPDATE. Si falla la consulta, ROLLBACK deshace SET LOCAL.
+  if (plan?.previous === "on") await tx.execute(sql`set local enable_nestloop = on`);
   if (rows.length > MAX_ROWS) throw new BulkError(422, "Demasiadas filas. Elige una carga o etiqueta de hasta 50,000 contactos.");
   if (selected.expected !== undefined && selected.expected !== rows.length) missing();
 
@@ -208,6 +217,15 @@ export async function applyBulk(access: Access, request: BulkRequest, ticket: Bu
     const actual = Buffer.from(ticket.signature, "hex");
     if (ticket.expires <= Date.now() || actual.length !== expected.length || !timingSafeEqual(actual, expected)) stale();
     if (!ids.length || confirm !== summary.phrase) throw new BulkError(422, "Revisa la cantidad y escribe la confirmación exacta.");
+
+    // READ COMMITTED toma la foto de las relaciones al INICIAR el SELECT.
+    // Mientras FOR UPDATE esperaba, una importación pudo añadir una membresía
+    // sin cambiar updatedAt. Con los contactos ya bloqueados, confirmar también
+    // la foto posterior antes de registrar o modificar una sola fila.
+    if (request.scope.kind !== "history") {
+      const current = await inspect(tx, access, request, false);
+      if (ticket.expires <= Date.now() || current.sign(ticket.id, ticket.expires) !== ticket.signature) stale();
+    }
 
     const inserted = await tx.insert(schema.contactBulkAction).values({
       id: ticket.id, organizationId, actorUserId: userId,
