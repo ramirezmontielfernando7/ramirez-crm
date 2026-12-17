@@ -45,11 +45,11 @@ async function verify(start, interrupt = false) {
       if (interrupt) {
         const file = join(dir, "0093_spei.sql");
         writeFileSync(join(dir, "meta/_journal.json"), JSON.stringify(journal));
-        writeFileSync(file, readFileSync(file, "utf8").replace("CREATE TABLE spei_order",
+        writeFileSync(file, readFileSync(file, "utf8").replace("CREATE TABLE spei_order", () =>
           "DO $$ BEGIN RAISE EXCEPTION 'interrupcion-0093'; END $$;\n--> statement-breakpoint\nCREATE TABLE spei_order"));
         migrate(dir, true);
         assert.deepEqual(await history(), entries.map(e => e.when));
-        assert.equal((await sql`select to_regclass('spei_profile') as t, to_regclass('spei_entry') as e`)[0].t, null);
+        assert.equal((await sql`select to_regclass('spei_profile') as t`)[0].t, null);
         assert.equal((await sql`select to_regclass('spei_entry') as t`)[0].t, null);
       }
     }
