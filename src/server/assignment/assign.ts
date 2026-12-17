@@ -34,6 +34,8 @@ type AssignInput = {
   batchId?: string | null;
   /** «Tomar este chat»: solo si NADIE lo tiene (bajo el mismo candado; el segundo en tomarlo pierde). */
   onlyIfUnassigned?: boolean;
+  /** Si hay transacción exterior, no anunciar cambios hasta su commit. */
+  afterCommit?: (notify: () => void) => void;
 };
 
 type AssignResult =
@@ -166,15 +168,19 @@ export async function assignContacts(input: AssignInput): Promise<AssignResult> 
   // Tras el commit (contrato del bus): la bandeja de quien lo recibe y la de
   // quien lo pierde se refrescan solas.
   if (result.changed.length > 0) {
-    forgetInboxCounts(input.organizationId);
-    publish(input.organizationId, {
-      type: "assignment.changed",
-      data: {
-        contactIds: result.changed,
-        toUserId: input.toUserId,
-        fromUserIds: result.fromUserIds,
-      },
-    });
+    const notify = () => {
+      forgetInboxCounts(input.organizationId);
+      publish(input.organizationId, {
+        type: "assignment.changed",
+        data: {
+          contactIds: result.changed,
+          toUserId: input.toUserId,
+          fromUserIds: result.fromUserIds,
+        },
+      });
+    };
+    if (input.afterCommit) input.afterCommit(notify);
+    else notify();
   }
   return { ok: true, changed: result.changed, batchId: result.batchId };
 }

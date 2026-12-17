@@ -172,10 +172,9 @@ export async function moveLeadToStage(input: MoveInput): Promise<MoveResult> {
  * la ingesta de un mensaje de WhatsApp), y un fallo aquí jamás debe tumbar esa
  * ruta. El lead sin evento aparecería con su fecha de creación de todos modos.
  */
-export async function recordLeadCreated(input: {
+export async function recordLeadsCreated(input: {
   organizationId: string;
-  leadId: string;
-  contactId: string;
+  leads: { id: string; contactId: string }[];
   stageId: string;
   occurredAt?: Date;
   actorUserId?: string | null;
@@ -201,11 +200,11 @@ export async function recordLeadCreated(input: {
   const s = stage[0];
   if (!s) return;
 
-  await db.insert(schema.leadStageEvent).values({
+  await db.insert(schema.leadStageEvent).values(input.leads.map((lead) => ({
     id: newId("leadStageEvent"),
     organizationId: input.organizationId,
-    leadId: input.leadId,
-    contactId: input.contactId,
+    leadId: lead.id,
+    contactId: lead.contactId,
     fromStageId: null,
     fromStageName: null,
     toStageId: s.id,
@@ -219,7 +218,7 @@ export async function recordLeadCreated(input: {
     // con motivo, y aquí nunca hay uno que capturar.
     lossReason: null,
     lossNote: null,
-  });
+  })));
 }
 
 /**

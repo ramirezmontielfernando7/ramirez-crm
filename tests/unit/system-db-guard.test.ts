@@ -91,6 +91,10 @@ const PERMITIDOS: Record<string, { usos: number; motivo: string }> = {
     usos: 1,
     motivo: "Fase 3: el administrador de plataforma da de alta, suspende y borra organizaciones (por encima de ellas)",
   },
+  "src/server/contacts-io/jobs.ts": {
+    usos: 1,
+    motivo: "Descubre solo los IDs de importaciones vencidas o pendientes y su organización; se procesan con RLS.",
+  },
   "src/server/webhooks/inbox.ts": {
     usos: 1,
     motivo: "DF-03: bandeja durable de webhooks (tabla de plataforma webhook_inbox): se guarda ANTES de saber la organización; cada evento se procesa luego a nombre de la suya",

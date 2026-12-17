@@ -19,6 +19,7 @@ import type { TagDto } from "@/lib/tags";
 import { formatMoneyCents, sumable } from "@/lib/money";
 import { cn, initials } from "@/lib/utils";
 import { matchesQuery } from "@/lib/search";
+import { CONTACT_IMPORT_FINISHED } from "@/lib/contact-import";
 import { agoShort } from "@/lib/relative-day";
 import { TagChip } from "@/components/tags/tag-chip";
 import { NewContactDialog } from "@/components/contacts/new-contact-dialog";
@@ -120,9 +121,15 @@ export function PipelineClient() {
     return true;
   }, []);
 
+  const [importRevision, setImportRevision] = useState(0);
+  useEffect(() => {
+    const onImported = () => setImportRevision((n) => n + 1);
+    window.addEventListener(CONTACT_IMPORT_FINISHED, onImported);
+    return () => window.removeEventListener(CONTACT_IMPORT_FINISHED, onImported);
+  }, []);
   useEffect(() => {
     void refetch();
-  }, [refetch]);
+  }, [refetch, importRevision]);
 
   /**
    * V-VENT-01: la búsqueda va al servidor y alcanza TODAS las tarjetas de
@@ -152,7 +159,7 @@ export function PipelineClient() {
       vigente = false;
       clearTimeout(t);
     };
-  }, [q]);
+  }, [q, importRevision]);
 
   /** «Mostrar más» de una columna: la siguiente página, sin recargar todo el tablero. */
   async function showMore(stageId: string) {

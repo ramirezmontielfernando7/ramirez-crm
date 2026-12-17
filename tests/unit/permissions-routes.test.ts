@@ -240,6 +240,7 @@ const PROTEGIDAS: [string, Method, Permission][] = [
   ["contact-tags/[id]/merge", "GET", "tags.manage"],
   ["contact-tags/[id]/merge", "POST", "tags.manage"],
   ["contacts/import", "POST", "contacts.import"],
+  ["contacts/import", "GET", "contacts.import"],
   ["contacts/import/preview", "POST", "contacts.import"],
   ["contacts/export", "GET", "contacts.export"],
   // Campañas v2 (PR 1): salud del número (Propietario y Coordinador).

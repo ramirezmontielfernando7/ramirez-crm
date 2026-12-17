@@ -172,6 +172,8 @@ export async function importValidated(input: {
   createLeads?: boolean;
   consentAnswer?: ConsentAnswer;
   optOutTreatment?: OptOutTreatment;
+  /** Avance de lotes procesados, todavía sin confirmar la transacción. */
+  onProgress?: (processed: number, created: number) => Promise<void>;
   onMembers?: (
     tx: Tx,
     members: ImportedMember[],
@@ -245,6 +247,7 @@ export async function importValidated(input: {
     const assignments: { contactId: string; tagId: string }[] = [];
     const now = new Date();
 
+    let processed = 0;
     for (const batch of chunks(validation.rows)) {
       // scoped-ok: importar es de quien ve todo (permiso contacts.import).
       // FOR UPDATE: una baja (STOP) que llega mientras se importa espera a
@@ -375,6 +378,8 @@ export async function importValidated(input: {
           }
         }
       }
+      processed += batch.length;
+      await input.onProgress?.(processed, createdIds.length);
     }
 
     for (const batch of chunks(assignments)) {

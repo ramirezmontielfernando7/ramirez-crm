@@ -118,6 +118,10 @@ export const TENANT_QUERY_EXCEPTIONS: Record<string, { max: number; motivo: stri
     motivo:
       "036 PR 3b — getCostReport: tokens y costo reportado del mes (ai_usage, todas las filas del periodo) de TODAS las organizaciones en una lectura agrupada. Pool de sistema; solo números; detrás de withPlatformAdmin.",
   },
+  "server/contacts-io/jobs.ts": {
+    max: 1,
+    motivo: "El trabajador descubre los IDs de trabajos vencidos o pendientes de todas las organizaciones; el resto pasa por scoped y RLS.",
+  },
   "server/limits/daily.ts": {
     max: 1,
     motivo:
