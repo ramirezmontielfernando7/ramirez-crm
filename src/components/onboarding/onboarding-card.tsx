@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { Check, ChevronRight } from "lucide-react";
 import {
@@ -8,44 +9,50 @@ import {
   currentStep,
   doneCount,
   type OnboardingState,
+  type OnboardingStepKey,
 } from "@/lib/onboarding";
 import { cn } from "@/lib/utils";
 import { openTour } from "@/lib/tour-dialog";
 
-/**
- * Auditoría UX 2026-11 (paquete A, maqueta A1) — «Primeros pasos»: lo que le
- * falta al Propietario para que su WhatsApp y su agente queden listos. El paso
- * que toca va resaltado con su botón; los demás solo se leen.
- */
+/** Se abre el primer paso pendiente y cada persona puede consultar los demás. */
 export function OnboardingCard({
   state,
   onHide,
   className,
 }: {
   state: OnboardingState;
-  /** Sin él (la guía ya está en Tutoriales) no se ofrecen «Tutoriales» ni «Ocultar guía». */
+  /** Sin él (la guía ya está en Tutoriales) no se ofrecen «Tutoriales» ni «Configurar después». */
   onHide?: () => void;
   className?: string;
 }) {
   const current = currentStep(state);
+  const [selected, setSelected] = useState<OnboardingStepKey | null>();
+  const expanded = selected === undefined ? current : selected;
   const total = state.steps.length;
   const done = doneCount(state);
-  const withAgent = total > 2;
+
 
   return (
     <section
       data-onboarding
       aria-labelledby="onboarding-title"
       className={cn(
-        "w-full max-w-[560px] overflow-hidden rounded-xl border bg-card text-left shadow-sm",
+        "w-full max-w-[560px] shrink-0 overflow-hidden rounded-xl border bg-card text-left shadow-sm",
         className,
       )}
     >
       <div className="space-y-2 px-5 pb-4 pt-5">
-        <p className="text-[11.5px] font-semibold text-brand-ink">
-          <span className="uppercase tracking-wide">Primeros pasos</span> · {done} de {total}{" "}
-          {done === 1 ? "listo" : "listos"}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11.5px] font-semibold text-brand-ink">
+            <span className="uppercase tracking-wide">Primeros pasos</span> · {done} de {total}{" "}
+            {done === 1 ? "listo" : "listos"}
+          </p>
+          {onHide && (
+            <button type="button" onClick={onHide} className="rounded-full border px-3 py-1.5 text-[13px] font-medium hover:bg-subtle">
+              Configurar después
+            </button>
+          )}
+        </div>
         <div
           role="progressbar"
           aria-valuemin={0}
@@ -63,68 +70,51 @@ export function OnboardingCard({
           {current ? "¡Te damos la bienvenida!" : "¡Todo listo para atender!"}
         </h2>
         <p className="text-sm text-text-2">
-          {withAgent
-            ? "En unos minutos tu WhatsApp queda conectado y tu agente de IA listo para contestar."
-            : "En unos minutos tu WhatsApp queda conectado y tus chats llegan aquí."}
+          Abre cualquier paso para ver los detalles. Puedes retomar la guía en Tutoriales.
         </p>
       </div>
 
       <ol className="border-t">
         {state.steps.map((s, i) => {
           const step = ONBOARDING_STEP[s.key];
-          const isCurrent = s.key === current;
+          const open = s.key === expanded;
           return (
             <li
               key={s.key}
               data-onboarding-step={s.key}
               data-done={s.done ? "true" : undefined}
-              className={cn(
-                "flex items-start gap-3 border-b px-4 py-3.5 last:border-b-0",
-                isCurrent && "bg-[var(--accent-wash)]",
-              )}
+              className={cn("border-b last:border-b-0", open && "bg-[var(--accent-wash)]")}
             >
-              {s.done ? (
-                <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-success text-white">
-                  <Check className="h-4 w-4" strokeWidth={2.4} aria-hidden />
-                  <span className="sr-only">Listo:</span>
+              <button
+                type="button"
+                aria-expanded={open}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-black/5"
+                onClick={(event) => {
+                  const row = event.currentTarget.parentElement;
+                  setSelected(open ? null : s.key);
+                  if (!open) requestAnimationFrame(() => row?.scrollIntoView({ block: "nearest" }));
+                }}
+              >
+                <span className={cn(
+                  "grid h-7 w-7 shrink-0 place-items-center rounded-full text-[13px] font-medium",
+                  s.done ? "bg-success text-white" : open ? "border border-primary text-brand-ink" : "border text-text-3",
+                )}>
+                  {s.done ? <><Check className="h-4 w-4" aria-hidden /><span className="sr-only">Listo</span></> : i + 1}
                 </span>
-              ) : (
-                <span
-                  className={cn(
-                    "mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full border text-[13px] font-medium",
-                    isCurrent ? "border-primary text-brand-ink" : "text-text-3",
-                  )}
-                >
-                  {i + 1}
-                </span>
-              )}
-              <div className="min-w-0 flex-1">
-                <div className="flex items-baseline justify-between gap-3">
-                  <p
-                    className={cn(
-                      "text-[14.5px] font-medium",
-                      s.done && "text-text-3 line-through",
-                    )}
-                  >
-                    {step.title}
-                  </p>
-                  {!s.done && !isCurrent && step.minutes && (
-                    <span className="shrink-0 text-[11.5px] text-text-3">{step.minutes} min</span>
+                <span className={cn("flex-1 text-[14.5px] font-medium", s.done && "text-text-3")}>{step.title}</span>
+                {!s.done && step.minutes && <span className="text-xs text-text-3">{step.minutes} min</span>}
+                <ChevronRight aria-hidden className={cn("h-4 w-4 text-text-3", open && "rotate-90")} />
+              </button>
+              {open && (
+                <div className="pb-4 pl-14 pr-4">
+                  <p className="text-[13px] leading-5 text-text-2">{step.body || "Tu cuenta ya está activa."}</p>
+                  {step.cta && step.href && (
+                    <Link href={step.href} className="mt-3 inline-flex min-h-9 items-center rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90">
+                      {s.done ? "Ver configuración" : step.cta}
+                    </Link>
                   )}
                 </div>
-                {!s.done && step.body && (
-                  <p className="mt-0.5 text-[13px] leading-5 text-text-2">{step.body}</p>
-                )}
-                {isCurrent && step.cta && step.href && (
-                  <Link
-                    href={step.href}
-                    className="mt-3 inline-flex h-9 items-center rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {step.cta}
-                    {step.minutes ? ` · ${step.minutes} min` : ""}
-                  </Link>
-                )}
-              </div>
+              )}
             </li>
           );
         })}
@@ -180,11 +170,6 @@ export function OnboardingCard({
           <Link href="/ayuda" className="font-medium text-brand-ink hover:underline">
             Tutoriales
           </Link>
-        )}
-        {onHide && (
-          <button type="button" onClick={onHide} className="ml-auto text-text-3 hover:text-foreground">
-            Ocultar guía
-          </button>
         )}
       </div>
     </section>

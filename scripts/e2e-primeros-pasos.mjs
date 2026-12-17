@@ -153,13 +153,13 @@ async function main() {
     "«Invita a tu equipo» se ve palomeado",
     (await p.locator('[data-onboarding-extra="team"]').getAttribute("data-done")) === "true",
   );
-  ok("y ofrece «Ocultar guía»", await p.getByRole("button", { name: "Ocultar guía" }).isVisible());
+  ok("y ofrece «Configurar después»", await p.getByRole("button", { name: "Configurar después" }).isVisible());
   await shot(p, "1-bandeja-primeros-pasos");
 
   await p.goto(`${BASE}/ayuda`, { timeout: 180000 });
   await p.getByText("Tu avance").waitFor({ timeout: 60000 }).catch(() => {});
   ok("Tutoriales enseña «Tu avance»", await p.getByText("Tu avance").isVisible());
-  ok("sin «Ocultar guía» ahí", (await p.getByRole("button", { name: "Ocultar guía" }).count()) === 0);
+  ok("sin «Configurar después» ahí", (await p.getByRole("button", { name: "Configurar después" }).count()) === 0);
   ok("y el tutorial del número nuevo", await p.locator('[data-testid="tutorial-new-number"]').isVisible());
   ok("y el del conector de IA (la empresa lo tiene)", await p.locator('[data-testid="tutorial-ai-connector"]').isVisible());
   await p.locator('[data-testid="tutorial-new-number"] summary').click();

@@ -825,7 +825,7 @@ export function InboxClient({
           onPatchRow={patchRow}
           onRemoved={onRemoved}
           directDefaultMode={direct && !direct.metaless ? direct.defaultMode : null}
-          topNotice={onboarding && showOnboarding(onboarding) ? <OnboardingStrip state={onboarding} /> : null}
+          topNotice={onboarding && showOnboarding(onboarding) ? <OnboardingStrip state={onboarding} onHide={() => void hideOnboarding()} /> : null}
         />
       </section>
 
@@ -1001,15 +1001,15 @@ export function InboxClient({
             />
           </>
         ) : (
-          <div className="thread-bg flex flex-1 flex-col items-center justify-center gap-2 overflow-y-auto px-6 py-8 text-center">
+          <div className="thread-bg flex min-h-0 flex-1 flex-col items-center gap-2 overflow-y-auto px-6 py-8 text-center">
             {onboarding && showOnboarding(onboarding) ? (
-              <OnboardingCard state={onboarding} onHide={() => void hideOnboarding()} />
+              <OnboardingCard className="my-auto" state={onboarding} onHide={() => void hideOnboarding()} />
             ) : (
               <>
-                <p className="text-[24px] font-semibold leading-tight text-text-2">
+                <p className="mt-auto text-[24px] font-semibold leading-tight text-text-2">
                   Elige un chat para verlo aquí
                 </p>
-                <p className="text-sm text-muted-foreground">Los mensajes nuevos llegan solos, sin recargar.</p>
+                <p className="mb-auto text-sm text-muted-foreground">Los mensajes nuevos llegan solos, sin recargar.</p>
               </>
             )}
           </div>

@@ -10,7 +10,7 @@ import { ONBOARDING_STEP, currentStep, doneCount, type OnboardingState } from "@
  * nunca se ve. Esta franja dice en qué paso va y lleva directo a hacerlo; la
  * guía completa queda en Tutoriales. Solo en pantallas chicas.
  */
-export function OnboardingStrip({ state }: { state: OnboardingState }) {
+export function OnboardingStrip({ state, onHide }: { state: OnboardingState; onHide: () => void }) {
   const key = currentStep(state);
   if (!key) return null;
   const step = ONBOARDING_STEP[key];
@@ -24,6 +24,7 @@ export function OnboardingStrip({ state }: { state: OnboardingState }) {
         </p>
         <p className="text-[13.5px] font-medium leading-snug text-foreground">{step.title}</p>
       </div>
+      <div className="flex flex-col items-center gap-1">
       <Link
         href={step.href ?? "/ayuda"}
         className="inline-flex h-8 shrink-0 items-center gap-0.5 rounded-full bg-primary px-3.5 text-[12.5px] font-semibold text-primary-foreground"
@@ -31,6 +32,8 @@ export function OnboardingStrip({ state }: { state: OnboardingState }) {
         {step.cta ?? "Ver guía"}
         <ChevronRight className="h-3.5 w-3.5" aria-hidden />
       </Link>
+      <button type="button" className="py-1 text-xs font-medium text-brand-ink" onClick={onHide}>Configurar después</button>
+      </div>
     </div>
   );
 }

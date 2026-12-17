@@ -45,7 +45,7 @@ export function chatStyleLabel(style: ChatStyle, brandName?: string | null): str
   return brand ? `${brand} Premium` : CHAT_STYLE_LABELS.premium;
 }
 
-const DEFAULT_CHAT_STYLE: ChatStyle = "classic";
+const DEFAULT_CHAT_STYLE: ChatStyle = "whatsapp";
 
 /**
  * Estilo de interfaz de TODO el CRM (menús, tarjetas, tablas, chat). «Clásico»

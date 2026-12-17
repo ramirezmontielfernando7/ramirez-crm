@@ -98,9 +98,10 @@ describe("Fase D — estilo del chat", () => {
     error: null, aiGenerated: false, origin: "operator", media: null, createdAt: new Date().toISOString(),
   });
 
-  it("hay tres estilos y «Clásico» es el de fábrica", () => {
+  it("hay tres estilos y «WhatsApp» es el de fábrica", () => {
     expect([...CHAT_STYLES]).toEqual(["classic", "whatsapp", "premium"]);
-    expect(DEFAULT_APPEARANCE.chatStyle).toBe("classic");
+    expect(DEFAULT_APPEARANCE.chatStyle).toBe("whatsapp");
+    expect(resolveAppearance(normalizeOrgAppearance({}), readPersonalAppearance({})).chatStyle).toBe("whatsapp");
   });
 
   it("la burbuja lleva los ganchos que el estilo WhatsApp usa (dirección y cola solo en el primero)", () => {
@@ -219,7 +220,7 @@ describe("Fase D — estilo del chat", () => {
 });
 
 describe("Demfort Premium — estilo de interfaz", () => {
-  it("hay dos estilos, «Clásico» es el de fábrica y valores ajenos caen a él", () => {
+  it("hay tres estilos, «Clásico» es el de fábrica y valores ajenos caen a él", () => {
     expect([...UI_STYLES]).toEqual(["classic", "premium", "depth"]);
     expect(UI_STYLE_LABELS.premium).toBe("Demfort Premium");
     expect(UI_STYLE_LABELS.depth).toBe("Demfort Profundo");
