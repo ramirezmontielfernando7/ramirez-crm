@@ -146,11 +146,11 @@ async function inspect(tx: Db, access: Access, request: BulkRequest, lock: boole
     shared: batch ? sql<boolean>`${batch.shared.contactId} is not null` : sql<boolean>`false`,
   }).from(schema.contact)
     .leftJoin(schema.lead, and(eq(schema.lead.organizationId, c.organizationId), eq(schema.lead.contactId, c.id)))
+    .where(scopedContacts(c.organizationId, access, c.id, selected.condition, notLabContact(c.id), isNull(c.waGroupJid)))
     .$dynamic();
   const query = (batch ? base
     .innerJoin(batch.members, and(eq(batch.members.organizationId, c.organizationId), eq(batch.members.contactId, c.id)))
     .leftJoin(batch.shared, and(eq(batch.shared.organizationId, c.organizationId), eq(batch.shared.contactId, c.id))) : base)
-    .where(scopedContacts(c.organizationId, access, c.id, selected.condition, notLabContact(c.id), isNull(c.waGroupJid)))
     .orderBy(asc(c.id)).limit(MAX_ROWS + 1);
   const rows = await (lock ? query.for("update", { of: c }) : query);
   if (rows.length > MAX_ROWS) throw new BulkError(422, "Demasiadas filas. Elige una carga o etiqueta de hasta 50,000 contactos.");
