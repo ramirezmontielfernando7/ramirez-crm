@@ -422,6 +422,27 @@ async function main() {
   await hook(evento("customer.subscription.deleted", { id: "sub_mock_1", status: "canceled", metadata: {}, items: { data: [] } }));
   ok("al cancelarla en Stripe queda «canceled»", await hasta(async () =>
     (await sql`select status from payment_subscription where organization_id = ${orgId}`)[0]?.status === "canceled"));
+  // La barra inferior móvil no debe interceptar los botones del libro.
+  // Con 51 depósitos, el cambio de página tiene que sustituir las 50 filas.
+  await sql`insert into spei_entry
+    (id, organization_id, account_id, livemode, contact_id, source_id, kind, amount, transaction_at)
+    select ${orgId}::text || '_demo_' || n, ${orgId}, 'acct_mock', false, ${chat.contact},
+      'demo_' || n, 'funded', 100, timestamp '2025-01-02 12:00'
+    from generate_series(1, 51) n`;
+  await pend.p.setViewportSize({ width: 390, height: 844 });
+  await pend.p.getByTestId("pagos-tab-ledger").click();
+  await pend.p.getByLabel("Estado", { exact: true }).selectOption("funded");
+  const resumen = pend.p.getByText("Consultar movimientos · 51", { exact: true });
+  await resumen.waitFor();
+  const paginas = pend.p.getByRole("navigation", { name: "Páginas de movimientos" });
+  const filas = resumen.locator("..").locator("details");
+  for (const width of [390, 320]) {
+    await pend.p.setViewportSize({ width, height: 844 });
+    await paginas.getByRole("button", { name: "Siguiente" }).click();
+    ok(`en ${width}px se accede al último depósito`, await hasta(async () => (await filas.count()) === 1));
+    await paginas.getByRole("button", { name: "Anterior" }).click();
+    ok(`en ${width}px se vuelve a la primera página`, await hasta(async () => (await filas.count()) === 50));
+  }
   await pend.p.close();
 
   console.log("\n== 7 · Permisos en el chat ==");

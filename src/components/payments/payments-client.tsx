@@ -178,7 +178,9 @@ export function PaymentsClient({ canManage, canCreate }: { canManage: boolean; c
           ))}
         </div>
       </div>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-6">
+      {/* La barra móvil flota sobre los últimos 78 px. Mantener los controles
+          de paginación dentro del área útil incluso con el indicador de inicio. */}
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 max-lg:mb-[calc(78px+env(safe-area-inset-bottom))] sm:p-6">
         {error && (
           <p role="alert" className="rounded-md border border-danger-soft bg-danger-tint p-3 text-sm text-danger-text">
             {error}
