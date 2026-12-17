@@ -226,6 +226,12 @@ async function main() {
   });
   ok("el propietario delega creación en chats asignados",
     (await delegate(["payments.read", "payments.create"], member.revision)).status === 200);
+  const expireWebhook = () => sql`update stripe_credentials set webhook_configured_at = now() - interval '6 minutes' where organization_id = ${orgId}`;
+  await expireWebhook();
+  ok("el chat revalida Stripe del negocio sin pedir la llave al asesor",
+    (await S.call("GET", `/api/conversations/${chat.conv}/payment-link`)).json?.ready === true);
+  await expireWebhook();
+  ok("Pagos revalida el webhook vencido", (await S.call("GET", "/api/payments")).json?.connection?.webhook === true);
   const bandeja = await S.pagina(`/inbox?contact=${chat?.contact}`);
   await abrirDetalles(bandeja.p);
   const boton = bandeja.p.getByTestId("panel-enviar-pago");
@@ -446,6 +452,18 @@ async function main() {
   await pend.p.close();
 
   console.log("\n== 7 · Permisos en el chat ==");
+  const libre = (contactId) => S.call("POST", "/api/payments/spei", { action: "instructions", contactId });
+  ok("SPEI rechaza otro contacto", (await libre(ajeno.contact)).status === 404);
+  const abierta = await libre(chat.contact);
+  ok("la asesora genera SPEI sin monto", abierta.status === 200 && abierta.json?.url?.startsWith(BASE + "/spei/"));
+  if (abierta.json?.url?.startsWith(BASE + "/spei/")) {
+    const url = abierta.json.url;
+    ok("la liga abierta se reutiliza", (await libre(chat.contact)).json?.url === url);
+    const page = await fetch(url);
+    ok("la liga pública muestra la CLABE sin sesión", page.ok && (await page.text()).includes("CLABE interbancaria"));
+    await O.call("POST", "/api/payments/spei", { action: "revoke", contactId: chat.contact });
+    ok("la liga revocada oculta la CLABE", !(await (await fetch(url)).text()).includes("CLABE interbancaria"));
+  }
   const deAsesora = await S.call("POST", `/api/conversations/${chat?.conv}/payment-link`, { concept: "Otro cobro", amountCents: 50000 });
   ok("la Asesora manda un link desde SU chat (201)", deAsesora.status === 201, JSON.stringify(deAsesora));
   const deAjeno = await S.call("POST", `/api/conversations/${ajeno?.conv}/payment-link`, { concept: "Otro cobro", amountCents: 50000 });

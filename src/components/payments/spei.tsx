@@ -41,7 +41,7 @@ export function BankCard({
 }) {
   const [notice, setNotice] = useState(""),
     [edit, setEdit] = useState(false),
-    [message, setMessage] = useState(() => greeting(bank));
+    [message, setMessage] = useState(() => details ? `${greeting(bank)}\n\nEnlace SPEI de importe libre\n${details.url}` : greeting(bank));
   async function copy(value: string, label: string) {
     try {
       await navigator.clipboard.writeText(value);
@@ -114,6 +114,11 @@ export function BankCard({
           </>
         )}
       </div>
+      {details && (
+        <a className="block break-all text-sm underline" href={details.url} target="_blank" rel="noreferrer">
+          Abrir enlace SPEI de importe libre
+        </a>
+      )}
       {notice && (
         <p role="status" className="text-xs text-text-2">
           {notice}
@@ -460,11 +465,11 @@ export function Transfers({
           <p className="text-xs text-text-3">
             Revisa los saldos sin venta antes de autorizar un cobro. Los depósitos y cargos se muestran por separado.
             Los totales excluyen históricos sin cuenta o modo verificados. Saldo y suscripciones son cifras
-            actuales. La disponibilidad en Stripe y los depósitos a tu banco se consultan en{" "}
+            actuales. {canManage && <>La disponibilidad en Stripe y los depósitos a tu banco se consultan en{" "}
             <a className="underline" href="https://dashboard.stripe.com/balances" target="_blank" rel="noreferrer">
               Saldos de Stripe
             </a>
-            .
+            .</>}
           </p>
           <label className="block font-medium">
             Consultar CLABE de un contacto

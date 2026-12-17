@@ -299,12 +299,13 @@ function ConnectionCard({
               {connection.livemode ? "Cobros reales" : "Modo de prueba"}
             </Badge>
           </p>
-          <p className="text-xs text-text-3">Llave terminada en {connection.last4}.</p>
+          {canManage && <p className="text-xs text-text-3">Llave terminada en {connection.last4}.</p>}
           {!connection.webhook && (
             <p className="mt-1 flex items-start gap-1.5 text-xs text-warning-text">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.8} aria-hidden />
-              No se puede emitir un cobro hasta comprobar los avisos. Usa «Actualizar» para verificar la conexión;
-              si sigue pendiente, vuelve a vincular la llave. Puedes consultar los cobros existentes.
+                {canManage
+                  ? "Usa «Actualizar» para verificar los avisos de Stripe antes de cobrar. Si sigue pendiente, revisa la llave del negocio."
+                  : "No se pudieron verificar los avisos de Stripe del negocio. Reintenta o avisa al administrador."}
             </p>
           )}
           {connection.webhook && (

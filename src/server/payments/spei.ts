@@ -26,7 +26,7 @@ function where(t: typeof p | typeof o | typeof e, x: Scope) {
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 export async function account(organizationId: string): Promise<Account> {
   const c = await getOrgCredentials(organizationId, "stripe", { requireUsable: true });
-  check(c.ok && c.value.accountId, "Conecta Stripe para usar transferencias.");
+  check(c.ok && c.value.accountId, "El administrador debe conectar Stripe para el negocio.");
   const { accountId, livemode, secretKey: key } = c.value;
   check(
     (accountId && key.startsWith(livemode ? "sk_live_" : "sk_test_")) ||

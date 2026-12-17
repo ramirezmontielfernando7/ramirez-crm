@@ -89,6 +89,17 @@ export async function connectionOf(organizationId: string): Promise<PaymentConne
   };
 }
 
+/** Una verificación caducada no significa que el negocio se haya desconectado. */
+export async function billingConnection(organizationId: string): Promise<PaymentConnectionDto> {
+  const current = await connectionOf(organizationId);
+  if (!current.connected || current.status !== "connected" || current.webhook) return current;
+  const creds = await getOrgCredentials(organizationId, "stripe", { requireUsable: true });
+  if (!creds.ok || !creds.value.webhookEndpointId || !creds.value.webhookSecret) return current;
+  await checkStripeWebhook(organizationId, creds.value);
+  // Otra petición puede haber ganado la actualización condicional.
+  return connectionOf(organizationId);
+}
+
 type StripeAccount = {
   id?: string;
   business_profile?: { name?: string | null } | null;
@@ -1109,7 +1120,7 @@ const LIST_LIMIT = 100;
 export async function overview(access: Access): Promise<PaymentsOverviewDto> {
   const org = access.organizationId;
   const db = getDb();
-  const connection = await connectionOf(org);
+  const connection = await billingConnection(org);
   const current = currentMode(connection);
   const links = await db
     .select({ link: schema.paymentLink, contactName: schema.contact.name, contactPhone: schema.contact.phone })

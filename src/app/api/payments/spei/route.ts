@@ -39,11 +39,13 @@ const shape = z
   .strict();
 function failure(err: unknown) {
   if (err instanceof SpeiError || err instanceof PaymentsError) return apiError(409, "spei", err.message);
+  if (err instanceof StripeApiError && (err.status === 401 || err.status === 403))
+    return apiError(502, "stripe_access", "Stripe rechazó el acceso del negocio. Pide al administrador que revise la llave y los permisos de SPEI.");
   return apiError(
     502,
     "stripe",
     err instanceof StripeApiError && err.status === 400
-      ? "Stripe rechazó la solicitud. Verifica SPEI en MXN y los permisos de tu cuenta."
+      ? "Stripe rechazó la solicitud. Pide al administrador que revise SPEI en MXN para el negocio."
       : "No se pudo verificar Stripe. Reintenta con la misma referencia.",
   );
 }
