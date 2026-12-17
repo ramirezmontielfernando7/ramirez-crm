@@ -38,6 +38,7 @@ import { PriorityBadge } from "@/components/pipeline/priority-picker";
 import { useViewer } from "@/components/viewer-context";
 import { TagChip } from "@/components/tags/tag-chip";
 import { ContactTagsCard } from "@/components/tags/contact-tags-card";
+import { CONTACT_IMPORT_FINISHED } from "@/lib/contact-import";
 import { ImportDialog } from "./import-dialog";
 import { NewContactDialog } from "./new-contact-dialog";
 import { StartConversation } from "./start-conversation";
@@ -161,6 +162,15 @@ export function ContactsClient() {
   // debe disparar una consulta con los filtros viejos.
   const refetchRef = useRef(refetch);
   refetchRef.current = refetch;
+
+  useEffect(() => {
+    const refresh = () => {
+      void refetchRef.current();
+      void loadTags();
+    };
+    window.addEventListener(CONTACT_IMPORT_FINISHED, refresh);
+    return () => window.removeEventListener(CONTACT_IMPORT_FINISHED, refresh);
+  }, [loadTags]);
 
   useEffect(() => {
     const t = setTimeout(() => void refetch(), 250);
@@ -577,15 +587,7 @@ export function ContactsClient() {
         />
       )}
 
-      {importando && (
-        <ImportDialog
-          onClose={() => setImportando(false)}
-          onImported={() => {
-            void refetch();
-            void loadTags();
-          }}
-        />
-      )}
+      {importando && <ImportDialog onClose={() => setImportando(false)} />}
 
       {escribiendo && (
         <div

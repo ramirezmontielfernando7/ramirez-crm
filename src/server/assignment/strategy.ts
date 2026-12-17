@@ -31,31 +31,53 @@ const roundRobinStrategy: AssignmentStrategy = {
       .limit(1);
     if (!c[0] || c[0].priv) return null;
 
-    return db.transaction(async (tx) => {
-      const cfg = await tx
-        .select({ cursor: schema.assignmentSettings.cursorUserId })
-        .from(schema.assignmentSettings)
-        .where(scoped(schema.assignmentSettings.organizationId, organizationId))
-        .for("update");
-      if (!cfg[0]) return null;
-      const members = await tx
-        .select({ userId: schema.member.userId })
-        .from(schema.member)
-        .where(scoped(schema.member.organizationId, organizationId, eq(schema.member.role, "asesor")))
-        .orderBy(asc(schema.member.createdAt), asc(schema.member.userId));
-      const next = nextInTurn(
-        members.map((m) => m.userId),
-        cfg[0].cursor
-      );
-      if (!next) return null;
-      await tx
-        .update(schema.assignmentSettings)
-        .set({ cursorUserId: next, updatedAt: new Date() })
-        .where(scoped(schema.assignmentSettings.organizationId, organizationId));
-      return next;
-    });
+    const [turn] = await reserveTurns(organizationId, [contactId]);
+    return turn?.toUserId ?? null;
   },
 };
+
+/** Para los contactos del equipo que acaban de nacer en la misma transacción de importación. */
+export async function reserveImportTurns(organizationId: string, contactIds: string[]) {
+  const groups = new Map<string, string[]>();
+  if (contactIds.length === 0 || (await getAssignmentMode(organizationId)) !== "round_robin") return groups;
+  const turns = await reserveTurns(organizationId, contactIds);
+  for (const { toUserId, contactId } of turns) {
+    const group = groups.get(toUserId) ?? [];
+    group.push(contactId);
+    groups.set(toUserId, group);
+  }
+  return groups;
+}
+
+/** Apartar uno o varios turnos bajo el MISMO candado, sin consultar por cada fila del CSV. */
+async function reserveTurns(organizationId: string, contactIds: string[]) {
+  return getDb().transaction(async (tx) => {
+    const [cfg] = await tx
+      .select({ cursor: schema.assignmentSettings.cursorUserId, mode: schema.assignmentSettings.mode })
+      .from(schema.assignmentSettings)
+      .where(scoped(schema.assignmentSettings.organizationId, organizationId))
+      .for("update");
+    if (cfg?.mode !== "round_robin") return [];
+    const members = await tx
+      .select({ userId: schema.member.userId })
+      .from(schema.member)
+      .where(scoped(schema.member.organizationId, organizationId, eq(schema.member.role, "asesor")))
+      .orderBy(asc(schema.member.createdAt), asc(schema.member.userId));
+    const eligible = members.map((m) => m.userId);
+    if (!eligible.length) return [];
+    let cursor = cfg.cursor;
+    const turns = contactIds.map((contactId) => {
+      const toUserId = nextInTurn(eligible, cursor)!;
+      cursor = toUserId;
+      return { contactId, toUserId };
+    });
+    await tx
+      .update(schema.assignmentSettings)
+      .set({ cursorUserId: cursor, updatedAt: new Date() })
+      .where(scoped(schema.assignmentSettings.organizationId, organizationId));
+    return turns;
+  });
+}
 
 export async function strategyFor(organizationId: string): Promise<AssignmentStrategy> {
   return (await getAssignmentMode(organizationId)) === "round_robin" ? roundRobinStrategy : manualStrategy;

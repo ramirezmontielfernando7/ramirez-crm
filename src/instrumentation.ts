@@ -46,6 +46,9 @@ export async function register(): Promise<void> {
     // medias, una falla de la base): se retoman al arrancar y cada 15 s.
     const { startWebhookInboxWorker } = await import("@/server/webhooks/inbox");
     startWebhookInboxWorker();
+    // Contactos → Importar: retoma también si se cerró el navegador o se reinició el servidor.
+    const { startContactImportWorker } = await import("@/server/contacts-io/jobs");
+    startContactImportWorker();
     // Fase 3: eventos sin organización, 7 días (al arrancar y cada hora).
     const { startUnroutedPurge } = await import("@/server/webhooks/unrouted");
     await startUnroutedPurge();

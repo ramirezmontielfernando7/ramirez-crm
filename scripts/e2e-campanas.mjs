@@ -436,6 +436,32 @@ async function main() {
   });
   ok("fila con opt_out explícito no se reactiva", fila.json?.summary?.consent?.optOut === 1 && fila.json?.summary?.consent?.reactivated === 0, fila.text);
 
+  console.log("== Contactos: cola, sondeo sin datos personales y resumen ==");
+  const fields = { background: "true", requestId: crypto.randomUUID(), consentAnswer: "unknown" };
+  const subir = () => api("/api/contacts/import", {
+    method: "POST",
+    body: csvFile("lote.csv", `nombre,telefono\nSolo prueba,${P.baja2}\nOmitido,xx\n`, "text/csv", fields),
+  });
+  const start = await subir();
+  const jobId = start.json?.job?.id;
+  ok("trabajo aceptado → 202", start.res.status === 202 && !!jobId);
+  if (jobId) {
+    const again = await subir();
+    ok("reenvío devuelve el mismo trabajo", again.res.status === 202 && again.json?.job?.id === jobId);
+    const finished = await hasta(async () => {
+      const poll = await api("/api/contacts/import");
+      const job = poll.json?.job;
+      return job?.id === jobId && job?.status === "done" && job.counts.processed === 1 &&
+        job.counts.omitted === 1 && !poll.text.includes("Solo prueba") &&
+        !("payload" in job) && !("summary" in job) && poll.res.headers.get("cache-control")?.includes("no-store");
+    });
+    ok("termina en el servidor y el sondeo solo devuelve estado y contadores", finished);
+    const detail = await api("/api/contacts/import?result=" + encodeURIComponent(jobId));
+    const result = detail.json?.summary;
+    ok("el resumen recupera la baja sin cambiarla y explica el rechazo",
+      result?.created === 0 && result?.updated === 1 && result?.consent?.optOut === 1 && result?.failures?.length === 1);
+  }
+
   console.log(`\n${checks - failures}/${checks} verificaciones OK`);
   process.exit(failures > 0 ? 1 : 0);
 }

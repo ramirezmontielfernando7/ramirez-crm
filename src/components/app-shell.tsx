@@ -17,6 +17,7 @@ import { CommandPalette } from "@/components/command-palette";
 import { HandoffNotices } from "@/components/handoff-notices";
 import { NumberHealthBanner } from "@/components/number-health";
 import { CampaignPauseBanner } from "@/components/campaigns/campaign-pause-banner";
+import { ImportStatusBanner } from "@/components/contacts/import-status";
 import { UsageAlertBanner } from "@/components/usage-alert-banner";
 import { PlatformNoticeBanner } from "@/components/platform-notice-banner";
 import { UsageDialog } from "@/components/usage/usage-dialog";
@@ -347,6 +348,7 @@ function ShellFrame({
           <CampaignPauseBanner campaigns={campaigns} />
           {/* 036 (PR 3a): avisos de consumo al 80 % y 100 % de los topes (solo el Propietario). */}
           <UsageAlertBanner />
+          <ImportStatusBanner />
           {notices}
           <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
             {children}

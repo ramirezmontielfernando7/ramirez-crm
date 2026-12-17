@@ -1,3 +1,4 @@
+import type { ImportCounts, ImportStatus } from "@/lib/contact-import";
 import {
   bigint,
   boolean,
@@ -5075,5 +5076,30 @@ export const formSubmission = pgTable(
       foreignColumns: [contact.organizationId, contact.id],
     }).onDelete("set null"),
     index("form_submission_form_idx").on(t.organizationId, t.formId, t.createdAt),
+  ]
+);
+
+/** Contactos → Importar. Los datos de cada fila solo viven dentro del sobre AES-GCM. */
+export const contactImportJob = pgTable(
+  "contact_import_job",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    actorUserId: text("actor_user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    requestId: text("request_id").notNull(),
+    status: text("status").$type<ImportStatus>().notNull().default("queued"),
+    counts: jsonb("counts").$type<ImportCounts>().notNull(),
+    payload: jsonb("payload").$type<{ cipher: string; iv: string; tag: string; keyVersion: number }>(),
+    attempt: integer("attempt").notNull().default(0),
+    availableAt: timestamp("available_at").notNull().defaultNow(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    expiresAt: timestamp("expires_at").notNull(),
+  },
+  (t) => [
+    check("contact_import_status_chk", sql`${t.status} in ('queued','contacts','tags','pipeline','retry','done','failed')`),
+    unique("contact_import_request_uq").on(t.organizationId, t.actorUserId, t.requestId),
+    uniqueIndex("contact_import_active_uq").on(t.organizationId, t.actorUserId).where(sql`${t.status} not in ('done','failed')`),
+    index("contact_import_due_idx").on(t.availableAt).where(sql`${t.status} not in ('done','failed')`),
+    index("contact_import_expiry_idx").on(t.expiresAt),
   ]
 );
