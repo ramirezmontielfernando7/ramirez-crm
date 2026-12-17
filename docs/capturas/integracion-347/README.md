@@ -2,9 +2,30 @@
 
 La única rama candidata es [codex/dashfort-integracion-347](https://github.com/ramirezmontielfernando7/ramirez-crm/pull/347). Esta carpeta conserva las pruebas y capturas fuera de la aplicación. La rama de evidencia no requiere fusión.
 
-## Resultado de la validación con Stripe México
+## Cierre de Checkout y HTTPS en eff9fee4
 
-**PENDIENTE DE CORRECCIONES.** Se probó `eff9fee48d432f45e153fea38656173d19155e4a` en una instancia aislada con PostgreSQL y el adaptador real de Dashfort. La API de Stripe confirmó modo de pruebas, MXN y las tres capacidades activas. Las cifras siguientes son pesos mexicanos ficticios. Sin cambios en producción ni en la configuración global de conciliación.
+Se usó la cuenta de pruebas en MXN, con `livemode=false`, la compilación aislada de Dashfort y sesiones nuevas creadas con los servicios `createLink` y `startCheckout` de la candidata. No se modificó la aplicación.
+
+**Diagnóstico de Checkout.** El formulario está en un iframe de otro origen, alojado en `js.stripe.com`. La lectura anterior del documento principal mostraba cero campos. En Chrome for Testing 149.0.7827.55 con Playwright se reprodujo esa lectura y se localizaron los controles dentro del iframe. Los scripts de Stripe, documentos y llamadas a la API respondieron 200. Se observaron advertencias de precarga y de un parámetro beta, y una solicitud de hCaptcha abortada. El pago funcionó sin cambiar recursos, políticas de seguridad ni controles de Stripe. Las sesiones de pago ofrecían tarjeta, OXXO y saldo del cliente. La mensual ofrecía tarjeta. Se verificaron las URLs HTTPS de éxito y cancelación, con el identificador de la sesión en el retorno de éxito.
+
+| Prueba oficial | Stripe y retorno | Resultado en Dashfort |
+| --- | --- | --- |
+| Tarjeta, $25 MXN | Checkout completado y pagado. Retorno automático 200. | Un cobro pagado con tarjeta y confirmación visible. |
+| OXXO, $25 MXN | Checkout completado sin pagar. El mecanismo oficial de prueba inmediata produjo el evento asíncrono de pago tres segundos después. | El aviso actualizó el CRM antes de abrir la URL de éxito. Se abrió esa URL por separado en Chromium y respondió 200 con pago confirmado. No hubo redirección automática desde la ficha. |
+| Mensual, $25 MXN | Checkout completado y pagado. Retorno automático 200. | Una suscripción activa y un pago. Tras cancelar la suscripción ficticia en Stripe, el aviso la dejó cancelada en el CRM. |
+| Expiración y recuperación | Se expiró una cuarta sesión sin cobro. El filtro devolvió intencionalmente 503 después de que el CRM aceptara el aviso. Stripe reintentó unos 15 segundos después y recibió 200. | Una sesión expirada, sin cargo. Otro reenvío oficial al mismo endpoint recibió 200. |
+
+La vista Pagados mostró los tres conceptos una vez cada uno. Los importes y fechas de los tres pagos coincidieron con los eventos de éxito. El total se mantuvo en $75 MXN tras los reenvíos y la cancelación. La cola local quedó vacía.
+
+**HTTPS.** Cloudflare no pudo conectarse desde la instancia. Se utilizó un túnel temporal por WebSocket seguro con Tunnelmole y un filtro que admitía exclusivamente POST al webhook de la organización de prueba y GET de los retornos exactos de las sesiones creadas. La ruta de salud externa devolvió 404. El receptor real validó las firmas. Un aviso con firma inválida obtuvo 400. La conexión de Dashfort registró automáticamente un endpoint habilitado de prueba con 13 eventos y la versión 2025-09-30.clover. El secreto de ese endpoint se almacenó cifrado con IV y etiqueta de autenticación. No se usó el secreto de Stripe CLI ni un reenvío local de CLI. Se usó la orden oficial de reenvío para solicitar a Stripe entregas adicionales al mismo destino HTTPS.
+
+**Alcance de la entrega.** Stripe tenía dos endpoints habilitados en modo de pruebas durante el ejercicio. El contador de cuenta `pending_webhooks` siguió en 1 para los eventos de suscripción inspeccionados, incluso tras retirar el endpoint temporal. Este contador no identifica el destino pendiente. Los dos reenvíos de la sesión mensual dirigidos específicamente al endpoint temporal dieron 200, con el mismo hash del cuerpo, y se confirmó el alta y la baja en el CRM. No se certifica ni se modificó el otro destino.
+
+**Cierre y recomendación.** Aprobación técnica para producción de los dos pendientes solicitados. No se detectó un defecto que requiriese cambiar el código. El problema inicial de visualización fue el alcance del selector de la prueba. Se eliminó exclusivamente el endpoint creado para este ejercicio, verificando el conjunto de endpoints antes y después. Se retiró la conexión de la base aislada, se cerró el túnel y se detuvo el servidor de retorno. Sin fusión ni despliegue. Se mantiene el procedimiento de reversión descrito al final. La prueba previa de reembolso fue de API directa y el mínimo de $1 no se validó para transferencias reales.
+
+## Primera validación con Stripe México, antes del cierre de Checkout y HTTPS
+
+**Resultado histórico.** Se probó `eff9fee48d432f45e153fea38656173d19155e4a` en una instancia aislada con PostgreSQL y el adaptador real de Dashfort. La API de Stripe confirmó modo de pruebas, MXN y las tres capacidades activas. Las cifras siguientes son pesos mexicanos ficticios. Sin cambios en producción ni en la configuración global de conciliación.
 
 ### Stripe oficial y Dashfort
 
@@ -36,13 +57,13 @@ Estos pagos directos no estaban asociados a las sesiones de Checkout de Dashfort
 
 Se recuperaron cinco eventos oficiales y se volvieron a firmar localmente para simular entregas tardías, simultáneas y duplicadas. Diez solicitudes en orden inverso por fecha con seis trabajadores recibieron 200. Se conservaron tres depósitos por $1,110 y dos ventas por $1,010, antes del cuarto depósito de la prueba de interfaz. Una firma de una hora de antigüedad recibió 400. Las pruebas de CI de Checkout usan simulación.
 
-Para aprobar, completar en una instancia de pruebas con HTTPS la verificación del endpoint y el ciclo de Checkout de tarjeta, OXXO y suscripción hasta el registro en Dashfort. Comprobar el efecto del reembolso sobre un pago originado en el CRM. Para ofrecer depósitos de $1 se necesita confirmación de Stripe sobre SPEI México. El simulador no admite ese importe. No se identificó un defecto nuevo reproducible en el código de la candidata.
+El cierre de Checkout y HTTPS figura al inicio. La devolución de un pago vinculado al CRM quedó fuera de ese cierre. Para ofrecer depósitos de $1 se necesita confirmación de Stripe sobre SPEI México. El simulador no admite ese importe. No se identificó un defecto nuevo reproducible en el código de la candidata.
 
 Se volvió a ejecutar la ruta de enlaces sobre el clon de reversión con Pagos desactivado. Se obtuvo 404 al arrancar con caché vacía y después de invalidarla. El procedimiento de reversión al final sigue siendo obligatorio para evitar la reapertura de permisos.
 
 ## Validación de [eff9fee4](https://github.com/ramirezmontielfernando7/ramirez-crm/commit/eff9fee48d432f45e153fea38656173d19155e4a)
 
-**Producción pendiente de aprobación.** La candidata incorpora `main` en `0569f53d`. GitHub indica que no hay conflictos. El PR sigue en borrador. Los 12 trabajos de CI y los tres flujos adicionales de GitHub Actions pasaron en este commit. Ver [CI](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49998978945), [Seguridad](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49998979009), [Imagen](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49998978964), [Revisión extra](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49998978983).
+**Comprobaciones previas.** La candidata incorpora `main` en `0569f53d`. GitHub indica que no hay conflictos. El PR sigue en borrador. Los 12 trabajos de CI y los tres flujos adicionales de GitHub Actions pasaron en este commit. Ver [CI](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49998978945), [Seguridad](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49998979009), [Imagen](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49998978964), [Revisión extra](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49998978983).
 
 ### Panel financiero con escrituras concurrentes
 
