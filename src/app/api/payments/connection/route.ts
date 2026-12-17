@@ -6,7 +6,7 @@ import { connectStripe, disconnectStripe, PaymentsError } from "@/server/payment
 export const dynamic = "force-dynamic";
 
 /**
- * 051 — Conectar la cuenta de Stripe del negocio (solo el Propietario). La
+ * 051 — Conectar la cuenta de Stripe del negocio (permiso de administración de pagos). La
  * llave viaja una vez, se comprueba con Stripe y se guarda cifrada; hacia
  * fuera solo vuelven sus últimos 4.
  */

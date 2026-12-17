@@ -57,6 +57,9 @@ const MATRIZ: Record<Permission, Record<Role, boolean>> = {
   "direct_connection.limits": { owner: true, coordinador: false, asesor: false },
   "mi_numero.manage": { owner: true, coordinador: true, asesor: false },
   // 051 — Pagos con Stripe: el Propietario conecta; el Coordinador ve los cobros.
+  "payments.create": { owner: true, coordinador: false, asesor: false },
+  "payments.reconcile": { owner: true, coordinador: false, asesor: false },
+  "payments.reports": { owner: true, coordinador: false, asesor: false },
   "payments.manage": { owner: true, coordinador: false, asesor: false },
   "payments.read": { owner: true, coordinador: true, asesor: false },
   "forms.manage": { owner: true, coordinador: true, asesor: false },

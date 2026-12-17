@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { apiError, parseBody, withAuth } from "@/lib/api";
+import { apiError, forbidden, parseBody, withAuth } from "@/lib/api";
 import { CONCEPT_MAX } from "@/lib/payments";
 import { moduleOff } from "@/server/modules";
 import { createLink, PaymentsError } from "@/server/payments/store";
@@ -11,6 +11,8 @@ export const POST = withAuth(
   async (session, req: Request) => {
     const off = await moduleOff(session.organizationId, "pagos");
     if (off) return off;
+    // Una liga sin contacto no puede quedar fuera del alcance de quien la crea.
+    if (!session.access.seesAll) return forbidden();
     const body = await parseBody(
       req,
       z
@@ -30,5 +32,5 @@ export const POST = withAuth(
       throw err;
     }
   },
-  { permission: "payments.read" }
+  { permission: "payments.create" }
 );

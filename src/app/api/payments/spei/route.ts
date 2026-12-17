@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { withAuth, parseBody, apiError } from "@/lib/api";
+import { paymentAccess } from "@/lib/auth/payment-access";
 import { can } from "@/lib/auth/permissions";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getContactById } from "@/server/contacts";
@@ -51,12 +52,12 @@ export const GET = withAuth(
     const off = await moduleOff(session.organizationId, "pagos");
     if (off) return off;
     const id = new URL(req.url).searchParams.get("conversation");
-    const chat = id ? await getConversation(session.access, id) : null;
+    const chat = id ? await getConversation(paymentAccess(session.access), id) : null;
     if (id && !chat) return apiError(404, "missing", "Chat no disponible");
     try {
       const x = await account(session.organizationId);
       return Response.json(
-        { ...(await ledger(x, session.access, chat?.contact.id)), contactId: chat?.contact.id },
+        { ...(await ledger(x, paymentAccess(session.access), chat?.contact.id)), contactId: chat?.contact.id },
         { headers: { "Cache-Control": "private, no-store" } },
       );
     } catch (err) {
@@ -72,14 +73,19 @@ export const POST = withAuth(
     const body = await parseBody(req, shape);
     if (!body.ok) return body.response;
     const { action, contactId, amount, reference, confirmed } = body.data;
-    if (
-      (action === "settlement" || action === "apply" || action === "authorize" || action === "revoke") &&
-      !can(session, "payments.manage")
-    )
-      return apiError(403, "forbidden", "Se requiere administrar pagos.");
+    const required = {
+      settlement: ["payments.reports"],
+      instructions: ["payments.create"],
+      revoke: ["payments.manage"],
+      sync: ["payments.reconcile"],
+      apply: ["payments.reconcile"],
+      authorize: ["payments.create", "payments.reconcile"],
+    } as const;
+    if (!required[action].every((permission) => can(session, permission)))
+      return apiError(403, "forbidden", "No tienes permiso para esta operación de pagos.");
     if (!checkRateLimit("spei:" + session.organizationId + ":" + session.userId, { windowMs: 60000, max: 30 }).allowed)
       return apiError(429, "limit", "Espera un minuto.");
-    const ct = await getContactById(session.access, contactId);
+    const ct = await getContactById(paymentAccess(session.access), contactId);
     if (!ct) return apiError(404, "missing", "Contacto no disponible");
     try {
       const x = await account(session.organizationId);
@@ -109,7 +115,7 @@ export const POST = withAuth(
         await applyBalance(x, contactId, session.userId, reference.toUpperCase());
       }
       if (action === "sync") {
-        const { profiles } = await ledger(x, session.access, contactId);
+        const { profiles } = await ledger(x, paymentAccess(session.access), contactId);
         if (profiles[0]) await syncCash(x, profiles[0].customer);
       }
       return Response.json({ ok: true });

@@ -26,7 +26,7 @@ import { UsagePrompt } from "@/components/usage/usage-prompt";
 import { MotionProvider, NAV } from "@/components/motion";
 import { NavModeProvider } from "@/components/nav-mode";
 import { type NavMode } from "@/lib/preferences";
-import type { Permission } from "@/lib/auth/permissions";
+import type { Permission, PaymentPermission } from "@/lib/auth/permissions";
 import type { ModuleKey } from "@/lib/modules/registry";
 import type { NavEntries } from "@/lib/modules/nav-layout";
 
@@ -48,6 +48,7 @@ export function AppShell({
   role,
   userId,
   grants,
+  paymentGrants,
   theme,
   commit,
   campaigns = false,
@@ -68,6 +69,7 @@ export function AppShell({
   userId: string;
   /** 025 — delegaciones de la organización, para lo que se pinta. */
   grants?: readonly Permission[];
+  paymentGrants?: readonly PaymentPermission[];
   theme: ThemePreference;
   /** Commit resuelto en el servidor, con su procedencia (ver `resolveCommit`). */
   commit?: ResolvedCommit;
@@ -107,7 +109,7 @@ export function AppShell({
   // `LazyMotion` arrastra con él a cada `m.*` de la pantalla (ver
   // `MotionProvider`). Medido: 60 filas de la Bandeja por clic.
   return (
-    <ViewerProvider userId={userId} role={role} grants={grants} modules={modules} myNumber={myNumber} teamNumbers={teamNumbers} newChatsBlocked={newChatsBlocked}>
+    <ViewerProvider userId={userId} role={role} grants={grants} paymentGrants={paymentGrants} modules={modules} myNumber={myNumber} teamNumbers={teamNumbers} newChatsBlocked={newChatsBlocked}>
       <MotionProvider>
         <ShellFrame
           branding={branding}

@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useMemo } from "react";
-import { can, roleLabel, type Permission } from "@/lib/auth/permissions";
+import { can, roleLabel, type Permission, type PaymentPermission } from "@/lib/auth/permissions";
 import type { ModuleKey } from "@/lib/modules/registry";
 
 /**
@@ -42,6 +42,7 @@ export function ViewerProvider({
   userId,
   role,
   grants = NO_GRANTS,
+  paymentGrants,
   modules,
   myNumber = false,
   teamNumbers = false,
@@ -52,6 +53,7 @@ export function ViewerProvider({
   role: string;
   /** 025 — delegaciones de la organización (p. ej. el Coordinador crea grupos). */
   grants?: readonly Permission[];
+  paymentGrants?: readonly PaymentPermission[];
   /** 030 (PR 4) — módulos encendidos de la organización; sin la lista, todos. */
   modules?: readonly ModuleKey[];
   /** Mi número (046) — lo decide el servidor (complemento y número vivo). */
@@ -67,13 +69,13 @@ export function ViewerProvider({
       userId,
       role,
       roleLabel: roleLabel(role),
-      can: (permission) => can({ role, grants }, permission),
+      can: (permission) => can({ role, grants, paymentGrants }, permission),
       hasModule: (key) => !modules || modules.includes(key),
       hasMyNumber: myNumber,
       seesTeamNumbers: teamNumbers,
       newChatsBlocked,
     }),
-    [userId, role, grants, modules, myNumber, teamNumbers, newChatsBlocked]
+    [userId, role, grants, paymentGrants, modules, myNumber, teamNumbers, newChatsBlocked]
   );
   return <ViewerContext.Provider value={value}>{children}</ViewerContext.Provider>;
 }
