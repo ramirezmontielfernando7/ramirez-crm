@@ -172,6 +172,7 @@ async function processJob(organizationId: string, id: string, now: Date) {
       await checkPermission(job, input);
       counts.created = summary.created;
       counts.updated = summary.updated;
+      counts.omitted = summary.failed;
       const [finished] = await tx.update(j).set({
         status: "done", counts,
         payload: seal(job, { kind: "summary", value: summary }),
