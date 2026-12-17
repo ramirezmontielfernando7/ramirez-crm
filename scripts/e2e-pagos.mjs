@@ -452,6 +452,9 @@ async function main() {
   await pend.p.close();
 
   console.log("\n== 7 · Permisos en el chat ==");
+  const ligaAsignada = (contactId) => S.call("POST", "/api/payments/links", { contactId, concept: "Liga asignada", amountCents: 50000 });
+  ok("desde Pagos la asesora puede crear una liga para su contacto", (await ligaAsignada(chat.contact)).status === 201);
+  ok("desde Pagos la asesora no puede crear una liga ajena", (await ligaAsignada(ajeno.contact)).status === 404);
   const libre = (contactId) => S.call("POST", "/api/payments/spei", { action: "instructions", contactId });
   ok("SPEI rechaza otro contacto", (await libre(ajeno.contact)).status === 404);
   const abierta = await libre(chat.contact);
@@ -469,7 +472,7 @@ async function main() {
   const deAjeno = await S.call("POST", `/api/conversations/${ajeno?.conv}/payment-link`, { concept: "Otro cobro", amountCents: 50000 });
   ok("…y desde un chat ajeno recibe 404", deAjeno.status === 404);
   ok("monto de $5 → 422 con mensaje", (await S.call("POST", `/api/conversations/${chat?.conv}/payment-link`, { concept: "x", amountCents: 500 })).status === 422);
-  ok("la Asesora no puede crear links desde Pagos (403)", (await S.call("POST", "/api/payments/links", { concept: "x", amountCents: 50000 })).status === 403);
+  ok("la Asesora no puede crear links sin contacto desde Pagos (403)", (await S.call("POST", "/api/payments/links", { concept: "x", amountCents: 50000 })).status === 403);
 
   console.log("\n== 8 · Camino infeliz ==");
   const tokOff = deAsesora.json?.url?.split("/pagar/")[1];

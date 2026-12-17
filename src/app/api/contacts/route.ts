@@ -14,10 +14,13 @@ import {
 } from "@/server/contact-filter";
 import { tagsForContacts } from "@/server/tags/tags";
 
+import { paymentAccess } from "@/lib/auth/payment-access";
+
 export const dynamic = "force-dynamic";
 
 export const GET = withAuth(async (session, req: Request) => {
   const url = new URL(req.url);
+  const scope = url.searchParams.get("payments") === "1" ? paymentAccess(session.access) : session.access;
   const q = url.searchParams.get("q")?.trim();
   const stage = url.searchParams.get("stage")?.trim();
   const includeArchived = url.searchParams.get("archived") === "true";
@@ -86,7 +89,7 @@ export const GET = withAuth(async (session, req: Request) => {
       })
       .from(schema.contact)
       .where(
-        scopedContacts(schema.contact.organizationId, session.access, schema.contact.id, ...conditions)
+        scopedContacts(schema.contact.organizationId, scope, schema.contact.id, ...conditions)
       )
       .orderBy(desc(schema.contact.updatedAt), desc(schema.contact.id))
       .limit(pageSize)
@@ -95,7 +98,7 @@ export const GET = withAuth(async (session, req: Request) => {
       .select({ n: count() })
       .from(schema.contact)
       .where(
-        scopedContacts(schema.contact.organizationId, session.access, schema.contact.id, ...conditions)
+        scopedContacts(schema.contact.organizationId, scope, schema.contact.id, ...conditions)
       ),
   ]);
   const total = Number(totals[0]?.n ?? 0);
@@ -125,7 +128,7 @@ export const GET = withAuth(async (session, req: Request) => {
           .where(
             scopedContacts(
               schema.lead.organizationId,
-              session.access,
+              scope,
               schema.lead.contactId,
               activeLead(),
               inArray(schema.lead.contactId, visibleIds)
