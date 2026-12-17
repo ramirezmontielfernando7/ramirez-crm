@@ -29,6 +29,8 @@ export type SourceFilter = (typeof SOURCE_FILTER_VALUES)[number];
 export type ContactFilter = {
   /** El contacto lleva AL MENOS UNA de estas etiquetas. */
   tagIds?: string[];
+  /** Sin etiquetas visibles; las marcas automáticas de carga no cuentan. */
+  untagged?: boolean;
   source?: SourceFilter;
   consent?: WaConsent;
   /** Quién lo atiende: un `user.id`, o `"none"` = sin asignar. */
@@ -42,6 +44,13 @@ export function filterFromSearchParams(params: URLSearchParams): ContactFilter |
     .flatMap((t) => t.split(","))
     .map((t) => t.trim())
     .filter(Boolean);
+  const untagged = params.get("untagged");
+  if (params.getAll("untagged").length > 1 || (untagged !== null && untagged !== "true" && untagged !== "false")) {
+    return { error: "Filtro de etiquetas no válido" };
+  }
+  if (untagged === "true" && tagIds.length) {
+    return { error: "Elige una etiqueta o Sin etiquetas, no ambas" };
+  }
   const source = params.get("source")?.trim() || undefined;
   const consent = params.get("consent")?.trim() || undefined;
   const assignee = params.get("assignee")?.trim() || undefined;
@@ -54,6 +63,7 @@ export function filterFromSearchParams(params: URLSearchParams): ContactFilter |
   }
   return {
     tagIds: tagIds.length ? tagIds.slice(0, 50) : undefined,
+    ...(untagged === "true" ? { untagged: true } : {}),
     source: source as SourceFilter | undefined,
     consent: consent as WaConsent | undefined,
     assignee,
@@ -75,6 +85,17 @@ function llegoPorAnuncio(): SQL {
 
 export function contactFilterConditions(filter: ContactFilter): SQL[] {
   const out: SQL[] = [];
+  if (filter.untagged) {
+    // Igual que tagsForContacts: solo cuentan las etiquetas visibles y de la
+    // misma organización. El nombre «Import: …» no implica que sea de sistema.
+    out.push(sql`not exists (
+      select 1 from "contact_tag_assignment" a
+      join "contact_tag" t on t."organization_id" = a."organization_id" and t."id" = a."tag_id"
+      where a."organization_id" = "contact"."organization_id"
+        and a."contact_id" = "contact"."id"
+        and t."system_origin" is null
+    )`);
+  }
   if (filter.tagIds && filter.tagIds.length > 0) {
     out.push(sql`exists (
       select 1 from "contact_tag_assignment" f_tag
