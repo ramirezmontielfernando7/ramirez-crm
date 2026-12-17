@@ -1,3 +1,4 @@
+import { activeLead } from "@/lib/db/contact-state";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scopedContacts, type Access } from "@/lib/db/tenant";
@@ -38,7 +39,7 @@ export async function updateLeadFields(access: Access, leadId: string, extra: Re
   const [row] = await getDb()
     .update(schema.lead)
     .set({ ...extra, updatedAt: new Date() })
-    .where(scopedContacts(schema.lead.organizationId, access, schema.lead.contactId, eq(schema.lead.id, leadId)))
+    .where(scopedContacts(schema.lead.organizationId, access, schema.lead.contactId, activeLead(), eq(schema.lead.id, leadId)))
     .returning();
   return row ?? null;
 }

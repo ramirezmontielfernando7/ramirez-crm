@@ -1,0 +1,206 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { BULK_ACTIONS, BULK_LABELS, type BulkAction, type BulkOptions, type BulkPreview, type BulkRequest, type BulkTicket } from "@/lib/contact-bulk";
+import { getDb, schema, withTenant, type Db } from "@/lib/db";
+import { newId } from "@/lib/db/ids";
+import { scoped, scopedContacts, type Access } from "@/lib/db/tenant";
+import { getEnv } from "@/lib/env";
+import { notLabContact } from "@/server/analytics/shared";
+import { forgetInboxCounts } from "@/server/inbox/counts-memo";
+
+const TTL_MS = 10 * 60_000;
+const MAX_ROWS = 50_000;
+const markers = {
+  pause: "prospectPausedByAction",
+  trashLead: "prospectTrashedByAction",
+  trashContact: "trashedByAction",
+} as const;
+
+export class BulkError extends Error {
+  constructor(readonly status: 403 | 404 | 409 | 422, message: string) {
+    super(message);
+  }
+}
+function missing(): never {
+  throw new BulkError(404, "No se encontró esa selección. Actualiza la lista.");
+}
+function stale(): never {
+  throw new BulkError(409, "La lista cambió o la vista previa venció. Vuelve a revisar antes de confirmar.");
+}
+function guard(access: Access) {
+  if (!access.seesAll || !access.userId) throw new BulkError(403, "Sin permiso para gestionar la base.");
+}
+
+/** No se ofrecen etiquetas automáticas: se reutilizan y no certifican qué filas nacieron ahí. */
+export async function getBulkOptions(access: Access): Promise<BulkOptions> {
+  guard(access);
+  const { organizationId: org } = access;
+  const db = getDb();
+  const [batches, tags, history] = await Promise.all([
+    db.select().from(schema.contactImportBatch)
+      .where(scoped(schema.contactImportBatch.organizationId, org))
+      .orderBy(desc(schema.contactImportBatch.createdAt), desc(schema.contactImportBatch.id)),
+    db.select({ id: schema.contactTag.id, name: schema.contactTag.name }).from(schema.contactTag)
+      .where(scoped(schema.contactTag.organizationId, org, isNull(schema.contactTag.systemOrigin)))
+      .orderBy(asc(schema.contactTag.name)),
+    db.select().from(schema.contactBulkAction)
+      .where(scoped(schema.contactBulkAction.organizationId, org,
+        inArray(schema.contactBulkAction.action, [...BULK_ACTIONS]),
+        // No se pierde la posibilidad de recuperar una baja antigua ni se
+        // ofrece una acción que ya se deshizo por completo.
+        sql`exists (select 1 from "contact" c
+          where c.organization_id = ${schema.contactBulkAction.organizationId}
+            and c.private_to_number_id is null
+            and ${schema.contactBulkAction.id} in
+              (c.trashed_by_action, c.prospect_trashed_by_action, c.prospect_paused_by_action))`
+      ))
+      .orderBy(desc(schema.contactBulkAction.createdAt), desc(schema.contactBulkAction.id)),
+  ]);
+  return {
+    batches: batches.map((b) => ({
+      id: b.id, fileName: b.fileName, createdAt: b.createdAt.toISOString(),
+      memberCount: b.memberCount, createdCount: b.createdCount,
+    })),
+    tags,
+    history: history.map((h) => ({
+      id: h.id, action: h.action as BulkAction, label: h.scopeLabel,
+      createdAt: h.createdAt.toISOString(), affected: h.affected,
+    })),
+  };
+}
+
+async function resolveScope(tx: Db, access: Access, { scope, action }: BulkRequest) {
+  const org = access.organizationId;
+  const c = schema.contact;
+  if (scope.kind === "selection") {
+    const ids = [...new Set(scope.ids)];
+    if (!ids.length) missing();
+    return { label: "Selección manual", condition: inArray(c.id, ids), expected: ids.length };
+  }
+  if (scope.kind === "tag") {
+    const [tag] = await tx.select({ name: schema.contactTag.name }).from(schema.contactTag)
+      .where(scoped(schema.contactTag.organizationId, org, eq(schema.contactTag.id, scope.id), isNull(schema.contactTag.systemOrigin)));
+    if (!tag) missing();
+    return {
+      label: `Etiqueta: ${tag.name}`,
+      condition: sql`exists (select 1 from "contact_tag_assignment" t
+        where t.organization_id = ${c.organizationId} and t.contact_id = ${c.id} and t.tag_id = ${scope.id})`,
+    };
+  }
+  if (scope.kind === "batch") {
+    const [batch] = await tx.select().from(schema.contactImportBatch)
+      .where(scoped(schema.contactImportBatch.organizationId, org, eq(schema.contactImportBatch.id, scope.id)));
+    if (!batch) missing();
+    return {
+      label: `Carga: ${batch.fileName} · ${batch.id.slice(-6)}`,
+      condition: sql`exists (select 1 from "contact_import_member" m
+        where m.organization_id = ${c.organizationId} and m.contact_id = ${c.id} and m.batch_id = ${batch.id})`,
+    };
+  }
+  const [history] = await tx.select().from(schema.contactBulkAction)
+    .where(scoped(schema.contactBulkAction.organizationId, org,
+      eq(schema.contactBulkAction.id, scope.id), eq(schema.contactBulkAction.action, action)));
+  if (!history) missing();
+  return { label: history.scopeLabel, condition: eq(c[markers[action]], history.id) };
+}
+
+/** Una fila por contacto, sin multiplicar por etiquetas, mensajes o cargas.
+ * Para confirmar bloqueamos las filas en orden estable ANTES de volver a
+ * calcular la huella. El UPDATE usa solo estos IDs, nunca repite el filtro. */
+async function inspect(tx: Db, access: Access, request: BulkRequest, lock: boolean) {
+  const { scope, action } = request;
+  const c = schema.contact;
+  const selected = await resolveScope(tx, access, request);
+  const query = tx.select({
+    id: c.id, name: c.name, last4: sql<string | null>`right(${c.phone}, 4)`,
+    changed: c.updatedAt, trashed: c.trashedByAction, paused: c.prospectPausedByAction,
+    leadTrashed: c.prospectTrashedByAction, leadId: schema.lead.id,
+    created: scope.kind === "batch" ? sql<boolean>`exists (select 1 from "contact_import_member" m
+      where m.organization_id = ${c.organizationId} and m.contact_id = ${c.id}
+        and m.batch_id = ${scope.id} and m.was_created)` : sql<boolean>`true`,
+    shared: scope.kind === "batch" ? sql<boolean>`exists (select 1 from "contact_import_member" m
+      where m.organization_id = ${c.organizationId} and m.contact_id = ${c.id}
+        and m.batch_id <> ${scope.id})` : sql<boolean>`false`,
+  }).from(schema.contact)
+    .leftJoin(schema.lead, and(eq(schema.lead.organizationId, c.organizationId), eq(schema.lead.contactId, c.id)))
+    .where(scopedContacts(c.organizationId, access, c.id, selected.condition, notLabContact(c.id), isNull(c.waGroupJid)))
+    .orderBy(asc(c.id)).limit(MAX_ROWS + 1);
+  const rows = await (lock ? query.for("update", { of: c }) : query);
+  if (rows.length > MAX_ROWS) throw new BulkError(422, "Demasiadas filas. Elige una carga o etiqueta de hasta 50,000 contactos.");
+  if (selected.expected !== undefined && selected.expected !== rows.length) missing();
+
+  const ids: string[] = [];
+  const sample: string[] = [];
+  let existing = 0, shared = 0, noLead = 0, unchanged = 0, leads = 0;
+  for (const row of rows) {
+    if (!row.created) { existing++; continue; }
+    if (row.shared) { shared++; continue; }
+    if (scope.kind !== "history") {
+      if (row.trashed) { unchanged++; continue; }
+      if (action !== "trashContact") {
+        if (!row.leadId) { noLead++; continue; }
+        if (row.leadTrashed || (action === "pause" && row.paused)) { unchanged++; continue; }
+      }
+    }
+    ids.push(row.id);
+    if (row.leadId) leads++;
+    if (sample.length < 4) sample.push([row.name || "Sin nombre", row.last4 && `•••• ${row.last4}`].filter(Boolean).join(" · "));
+  }
+  const label = selected.label;
+  const verb = scope.kind === "history" ? "RESTAURAR" : BULK_LABELS[action].verb;
+  const summary = {
+    label, matched: rows.length, eligible: ids.length, existing, shared, noLead, unchanged, leads, sample,
+    phrase: `${verb} ${ids.length}`,
+  };
+  // Una selección distinta con IGUAL cantidad también invalida la confirmación.
+  const sign = (id: string, expires: number) => createHmac("sha256", getEnv().BETTER_AUTH_SECRET)
+    .update("dashfort:contacts:bulk:v1\0")
+    .update(JSON.stringify([access.organizationId, access.userId, id, expires, action, scope, label, rows]))
+    .digest("hex");
+  return { summary, ids, sign };
+}
+
+export async function previewBulk(access: Access, request: BulkRequest): Promise<BulkPreview> {
+  guard(access);
+  return withTenant(access.organizationId, async (tx) => {
+    const { summary, sign } = await inspect(tx, access, request, false);
+    const id = newId("contactBulkAction");
+    const expires = Date.now() + TTL_MS;
+    return { ...summary, ticket: { id, expires, signature: sign(id, expires) } };
+  });
+}
+
+export async function applyBulk(access: Access, request: BulkRequest, ticket: BulkTicket, confirm: string) {
+  guard(access);
+  const { organizationId, userId } = access;
+  const undo = request.scope.kind === "history";
+  const result = await withTenant(organizationId, async (tx) => {
+    if (ticket.expires <= Date.now()) stale();
+    const { summary, ids, sign } = await inspect(tx, access, request, true);
+    const expected = Buffer.from(sign(ticket.id, ticket.expires), "hex");
+    const actual = Buffer.from(ticket.signature, "hex");
+    if (ticket.expires <= Date.now() || actual.length !== expected.length || !timingSafeEqual(actual, expected)) stale();
+    if (!ids.length || confirm !== summary.phrase) throw new BulkError(422, "Revisa la cantidad y escribe la confirmación exacta.");
+
+    const inserted = await tx.insert(schema.contactBulkAction).values({
+      id: ticket.id, organizationId, actorUserId: userId,
+      action: undo ? `undo:${request.action}` : request.action,
+      scopeLabel: summary.label, affected: ids.length,
+    }).onConflictDoNothing().returning({ id: schema.contactBulkAction.id });
+    if (!inserted.length) stale();
+    const marker = markers[request.action];
+    let changed = 0;
+    for (let i = 0; i < ids.length; i += 1000) {
+      const updates = await tx.update(schema.contact)
+        .set({ [marker]: undo ? null : ticket.id, updatedAt: new Date() })
+        .where(scopedContacts(schema.contact.organizationId, access, schema.contact.id,
+          inArray(schema.contact.id, ids.slice(i, i + 1000))))
+        .returning({ id: schema.contact.id });
+      changed += updates.length;
+    }
+    if (changed !== ids.length) stale();
+    return { affected: changed };
+  });
+  forgetInboxCounts(organizationId);
+  return result;
+}

@@ -1,3 +1,4 @@
+import { activeProspectContact } from "@/lib/db/contact-state";
 import { and, eq, gt, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { getDb, getSystemDb, schema } from "@/lib/db";
 import { companyChat, scoped } from "@/lib/db/tenant";
@@ -62,6 +63,7 @@ async function runForgottenChatsForOrg(organizationId: string, now = new Date())
           eq(schema.conversation.channel, "whatsapp"),
           isNull(schema.conversation.archivedAt),
           isNull(schema.contact.archivedAt),
+          activeProspectContact(),
           isNotNull(schema.conversation.lastInboundAt),
           lt(schema.conversation.lastInboundAt, waitedEnough),
           gt(schema.conversation.lastInboundAt, tooOld),

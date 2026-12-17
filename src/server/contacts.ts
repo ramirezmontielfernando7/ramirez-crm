@@ -1,3 +1,4 @@
+import { activeLead } from "@/lib/db/contact-state";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -24,6 +25,7 @@ export function serializeContact(
     notes: c.notes,
     stageName,
     archivedAt: c.archivedAt?.toISOString() ?? null,
+    prospectStatus: c.prospectTrashedByAction ? "trashed" : c.prospectPausedByAction ? "disabled" : null,
     source: effectiveSource(c.source, llegoPorAnuncio),
     priority,
     /** 020: quién lo atiende; null = sin asignar. */
@@ -74,6 +76,7 @@ export async function getContactStage(access: Access, contactId: string) {
         schema.lead.organizationId,
         access,
         schema.lead.contactId,
+        activeLead(),
         eq(schema.lead.contactId, contactId)
       )
     )

@@ -1,3 +1,4 @@
+import { activeProspectContact } from "@/lib/db/contact-state";
 import { and, asc, desc, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { companyChat, scopedContacts, scopedConversations, type Access } from "@/lib/db/tenant";
@@ -101,6 +102,7 @@ async function leadsEnSilencio(scope: Access, businessCurrency: string, now: Dat
         schema.lead.contactId,
         eq(schema.pipelineStage.kind, "open"),
         isNull(schema.contact.archivedAt),
+        activeProspectContact(),
         notLabContact(schema.lead.contactId),
         // El instante va como texto con cast explícito: dentro de un
         // `coalesce` el tipo del parámetro es desconocido y el driver no sabe

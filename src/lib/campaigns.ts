@@ -71,7 +71,7 @@ export const EXCLUSION_LABEL: Record<ExclusionReason, string> = {
   optOut: "Pidieron no recibir mensajes (opt_out)",
   invalid: "Número inválido",
   duplicate: "Duplicados",
-  archived: "Archivados",
+  archived: "Archivados, en papelera o deshabilitados",
   missingVariable: "Sin valor para una variable",
   marketingOptOut: "Dejaron de recibir promociones en WhatsApp (131050)",
   recentMarketing: "Recibieron otra campaña de marketing hace poco",

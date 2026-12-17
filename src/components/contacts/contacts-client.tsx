@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  ListChecks,
   MessageSquareText,
   Pencil,
   Plus,
@@ -40,6 +41,7 @@ import { TagChip } from "@/components/tags/tag-chip";
 import { ContactTagsCard } from "@/components/tags/contact-tags-card";
 import { CONTACT_IMPORT_FINISHED } from "@/lib/contact-import";
 import { ImportDialog } from "./import-dialog";
+import { BulkDialog } from "./bulk-dialog";
 import { NewContactDialog } from "./new-contact-dialog";
 import { StartConversation } from "./start-conversation";
 import { PageShell } from "@/components/ui/page-shell";
@@ -58,6 +60,7 @@ export function ContactsClient() {
   const [stage, setStage] = useState("all");
   const [stages, setStages] = useState<string[]>([]);
   const [showArchived, setShowArchived] = useState(false);
+  const [managing, setManaging] = useState(false);
   const [editing, setEditing] = useState<ContactDto | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const toggle = (id: string) =>
@@ -303,6 +306,11 @@ export function ContactsClient() {
             {showArchived ? "Con archivados" : "+ Archivados"}
           </button>
         </div>
+        {viewer.can("contacts.bulk") && (
+          <Button size="sm" variant="outline" onClick={() => setManaging(true)}>
+            <ListChecks className="mr-1.5 h-4 w-4" aria-hidden /> Gestión masiva
+          </Button>
+        )}
         <span data-pm="total" className="ml-auto text-[12.5px] tabular-nums text-text-3">
           {total.toLocaleString("es-MX")} {total === 1 ? "contacto" : "contactos"}
         </span>
@@ -450,6 +458,9 @@ export function ContactsClient() {
                     <div className="min-w-0">
                       <span className="block truncate text-sm font-semibold">{c.name}</span>
                       {c.archivedAt && <Badge variant="secondary">Archivado</Badge>}
+                      {c.prospectStatus && <Badge variant="secondary">
+                        {c.prospectStatus === "trashed" ? "Prospecto en papelera" : "Prospecto deshabilitado"}
+                      </Badge>}
                     </div>
                     {c.priority && <PriorityBadge value={c.priority} />}
                   </div>
@@ -570,6 +581,19 @@ export function ContactsClient() {
           </nav>
         )}
       </div>
+
+      {managing && viewer.can("contacts.bulk") && (
+        <BulkDialog
+          selected={[...selected]}
+          initialTag={tagFilter === "all" ? "" : tagFilter}
+          onClose={() => setManaging(false)}
+          onSaved={() => {
+            setSelected(new Set());
+            setPage(1);
+            if (page === 1) void refetchRef.current();
+          }}
+        />
+      )}
 
       {editing && (
         <EditDialog

@@ -1,3 +1,4 @@
+import { activeLead, activeProspectContact } from "@/lib/db/contact-state";
 import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { MAX_QUERIES_PER_QUESTION, quarantineString, type Masker } from "@/lib/assistant-engine";
@@ -243,7 +244,7 @@ const QUERIES = [
       const asignados = await db
         .select({ userId: schema.contact.assignedUserId, n: count() })
         .from(schema.contact)
-        .where(scopedContacts(schema.contact.organizationId, ctx.access, schema.contact.id, notLabContact(schema.contact.id)))
+        .where(scopedContacts(schema.contact.organizationId, ctx.access, schema.contact.id, isNull(schema.contact.trashedByAction), notLabContact(schema.contact.id)))
         .groupBy(schema.contact.assignedUserId);
       const porPersona = new Map(asignados.map((a) => [a.userId, Number(a.n)]));
       const fila = (m: (typeof miembros)[number], nombre: string | null) => ({
@@ -308,7 +309,7 @@ const QUERIES = [
       const leads = await db
         .select({ stageId: schema.lead.stageId, n: count() })
         .from(schema.lead)
-        .where(scopedContacts(schema.lead.organizationId, ctx.access, schema.lead.contactId, notLabContact(schema.lead.contactId)))
+        .where(scopedContacts(schema.lead.organizationId, ctx.access, schema.lead.contactId, activeLead(), notLabContact(schema.lead.contactId)))
         .groupBy(schema.lead.stageId);
       const porEtapa = new Map(leads.map((l) => [l.stageId, Number(l.n)]));
       const TIPO = { open: "abierta", won: "ganada", lost: "perdida" } as const;
@@ -341,7 +342,7 @@ const QUERIES = [
       )`;
       const etapa = sql<string | null>`(
         select s.name from lead l join pipeline_stage s on s.id = l.stage_id
-        where l.contact_id = ${schema.contact.id} limit 1
+        where l.contact_id = ${schema.contact.id} and ${activeProspectContact()} limit 1
       )`;
       const asignado = sql<string | null>`(
         select u.name from "user" u where u.id = ${schema.contact.assignedUserId}

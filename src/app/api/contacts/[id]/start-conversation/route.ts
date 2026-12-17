@@ -34,7 +34,7 @@ const bodySchema = z.object({
 export const POST = withAuth(async (session, req: Request, ctx: Params) => {
   const { id } = await ctx.params;
   const contact = await getContactById(session.access, id);
-  if (!contact) return apiError(404, "not_found", "Contacto no encontrado");
+  if (!contact || contact.trashedByAction) return apiError(404, "not_found", "Contacto no encontrado");
   if (!contact.phone && !contact.waIdentity) {
     return apiError(422, "no_identity", "Este contacto no tiene a dónde escribir");
   }

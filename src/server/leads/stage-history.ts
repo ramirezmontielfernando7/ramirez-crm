@@ -1,4 +1,5 @@
 ﻿import { asc, eq } from "drizzle-orm";
+import { activeLead } from "@/lib/db/contact-state";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
@@ -71,6 +72,7 @@ export async function moveLeadToStage(input: MoveInput): Promise<MoveResult> {
         scoped(
           schema.lead.organizationId,
           input.organizationId,
+          activeLead(),
           eq(schema.lead.id, input.leadId)
         )
       )
@@ -115,6 +117,7 @@ export async function moveLeadToStage(input: MoveInput): Promise<MoveResult> {
         scoped(
           schema.lead.organizationId,
           input.organizationId,
+          activeLead(),
           eq(schema.lead.id, input.leadId)
         )
       )
