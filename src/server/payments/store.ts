@@ -1,4 +1,5 @@
 import { account, customer, syncCash, type Intent } from "./spei";
+import { chargeEvidence, stripeDate } from "./payment-evidence";
 import { randomBytes } from "node:crypto";
 import { count, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { getDb, schema, withTenant } from "@/lib/db";
@@ -583,7 +584,7 @@ export async function startCheckout(organizationId: string, token: string, attem
       if (reservation || !(first instanceof StripeApiError) || first.status !== 400 || methods.length === 1) throw first;
       log.warn("Stripe rechazó los métodos; se reintenta con tarjeta", {
         org: organizationId,
-        detail: first.message.slice(0, 200),
+        code: first.code,
       });
       const { payment_method_options: _omit, ...rest } = params;
       void _omit;
@@ -603,7 +604,6 @@ export async function startCheckout(organizationId: string, token: string, attem
     log.warn("Stripe no creó el cobro", {
       org: organizationId,
       code: err instanceof StripeApiError ? err.code : "error",
-      detail: err instanceof StripeApiError ? err.message.slice(0, 200) : undefined,
     });
     throw new PaymentsError("stripe_failed", "No pude abrir el pago en este momento. Inténtalo de nuevo en un minuto.");
   }
@@ -648,6 +648,7 @@ export async function startCheckout(organizationId: string, token: string, attem
 /* ------------------------------ webhooks ------------------------------- */
 
 type StripeEvent = {
+  created?: number;
   id: string;
   type: string;
   data: { object: Record<string, unknown> };
@@ -707,7 +708,7 @@ async function moveCheckout(
   // Monotónico: un cobro pagado no vuelve atrás; uno que falló o venció sí
   // puede pagarse después (un OXXO tardío).
   if (RANK[to] < RANK[row.status]) return;
-  if (row.status === "paid" && row.net !== null && row.fee !== null) return;
+  if (row.status === "paid" && row.net !== null && row.fee !== null && row.paidAt) return;
   if (row.intentId && extra.intentId && row.intentId !== extra.intentId)
     throw new Error("Intento de pago incompatible");
   if (to === "expired" && RANK[row.status] >= RANK.awaiting && row.status === "awaiting") {
@@ -720,11 +721,13 @@ async function moveCheckout(
     .set({
       status: to,
       intentId: extra.intentId ?? row.intentId,
-      fee: extra.fee ?? row.fee,
-      net: extra.net ?? row.net,
+      fee: extra.fee ?? sql`${schema.paymentCheckout.fee}`,
+      net: extra.net ?? sql`${schema.paymentCheckout.net}`,
       method: extra.method ?? row.method,
       customerEmail: extra.email ?? row.customerEmail,
-      paidAt: row.paidAt ?? (to === "paid" ? (extra.paidAt ?? new Date()) : null),
+      paidAt: to === "paid"
+        ? sql`coalesce(${schema.paymentCheckout.paidAt}, ${extra.paidAt?.toISOString() ?? null}::timestamp)`
+        : row.paidAt,
       updatedAt: new Date(),
     })
     .where(
@@ -815,7 +818,9 @@ export async function applyStripeEvent(
   ) {
     const cus = asString(obj.customer);
     if (!cus || !/^cus_[A-Za-z0-9_]+$/.test(cus)) return;
-    const found = await syncCash(x, cus, event.type.startsWith("payment_intent.") ? (asString(obj.id) ?? undefined) : undefined);
+    const intentId = event.type.startsWith("payment_intent.") ? asString(obj.id) : null;
+    const confirmedAt = intentId && event.type === "payment_intent.succeeded" ? stripeDate(event.created) : null;
+    const found = await syncCash(x, cus, intentId ?? undefined, confirmedAt ?? undefined);
     if (found) return;
     const meta = obj.metadata as Record<string, unknown> | undefined;
     if (meta?.organization_id === organizationId && meta.dashfort_order) {
@@ -876,8 +881,9 @@ export async function applyStripeEvent(
       // El medio se averigua con el PaymentIntent (fuera de cualquier transacción).
       let method: string | null = obj.mode === "subscription" ? "card" : null;
       const piId = asString(obj.payment_intent);
-      let fee = null,
-        net = null;
+      let fee = null, net = null;
+      let paidAt = paidNow ? stripeDate(event.created) : null;
+      if (paidNow && obj.mode === "payment" && !piId) throw new Error("Falta el PaymentIntent del cobro");
       if (piId) {
         const pi = await stripeCall<Intent>(x.key, "GET", "/v1/payment_intents/" + encodeURIComponent(piId), {
           expand: ["latest_charge.balance_transaction"],
@@ -891,10 +897,8 @@ export async function applyStripeEvent(
         )
           throw new Error("Importe de pago incompatible");
         method = methodFromIntent(pi);
-        const bt = pi.latest_charge?.balance_transaction;
-        if (bt?.currency === "mxn") {
-          fee = bt.fee;
-          net = bt.net;
+        if (paidNow) {
+          ({ fee, net, paidAt } = chargeEvidence(local.c.amountCents, pi.latest_charge?.balance_transaction, paidAt));
         }
       }
       const subscription = asString(obj.subscription);
@@ -905,6 +909,7 @@ export async function applyStripeEvent(
         method,
         email,
         intentId: piId,
+        paidAt,
         fee,
         net,
       });
@@ -960,7 +965,8 @@ export async function syncPendingCheckouts(organizationId: string, linkIds?: str
         eq(schema.paymentCheckout.stripeAccount, scope.accountId),
         eq(schema.paymentCheckout.stripeLive, scope.livemode),
         or(inArray(schema.paymentCheckout.status, ["open", "awaiting"]),
-          sql`(${schema.paymentCheckout.status} = 'paid' and ${schema.paymentCheckout.net} is null)`),
+          sql`(${schema.paymentCheckout.status} = 'paid' and
+            (${schema.paymentCheckout.net} is null or ${schema.paymentCheckout.paidAt} is null))`),
         linkIds ? inArray(schema.paymentCheckout.linkId, linkIds) : undefined,
       ),
     )

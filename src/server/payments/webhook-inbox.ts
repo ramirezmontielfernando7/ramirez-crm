@@ -5,6 +5,7 @@ import { runWithOrganization } from "@/lib/request-context";
 import { orgHasPagos } from "@/server/modules";
 import { isOrgActive } from "@/server/platform-admin/org-status";
 import { applyStripeEvent } from "./store";
+import { stripeDate } from "./payment-evidence";
 import { WEBHOOK_EVENTS } from "./stripe-api";
 
 export type StripeWebhookScope = {
@@ -20,7 +21,7 @@ type StripeObjectReference = Record<string, unknown> & {
 };
 
 export type StripeWebhookPayload = StripeWebhookScope & {
-  event: { id: string; type: (typeof WEBHOOK_EVENTS)[number]; data: { object: StripeObjectReference } };
+  event: { id: string; created?: number; type: (typeof WEBHOOK_EVENTS)[number]; data: { object: StripeObjectReference } };
 };
 
 const supportedTypes = new Set<string>(WEBHOOK_EVENTS);
@@ -57,6 +58,11 @@ export function stripeWebhookReference(
     return { ok: true, payload: null };
   }
 
+  // La fecha de una sesión completada pero aún sin pagar no acredita un ingreso.
+  const confirmsPayment = event.type === "payment_intent.succeeded" ||
+    event.type === "checkout.session.async_payment_succeeded" ||
+    (event.type === "checkout.session.completed" && object.payment_status === "paid");
+  const confirmation = confirmsPayment && stripeDate(event.created) ? { created: Number(event.created) } : {};
   const ref: StripeObjectReference = {};
   if (objectId) ref.id = objectId;
   if (customer) ref.customer = customer;
@@ -71,7 +77,7 @@ export function stripeWebhookReference(
     ok: true,
     payload: {
       ...scope,
-      event: { id, type: event.type as StripeWebhookPayload["event"]["type"], data: { object: ref } },
+      event: { id, ...confirmation, type: event.type as StripeWebhookPayload["event"]["type"], data: { object: ref } },
     },
   };
 }
