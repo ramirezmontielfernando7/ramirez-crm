@@ -6,6 +6,7 @@ import { BULK_ACTIONS, BULK_LABELS, type BulkAction, type BulkOptions, type Bulk
 import { fetchJson, jsonInit } from "@/lib/fetch-json";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { BulkAssign, type Distribution } from "./bulk-assign";
 import { Input } from "@/components/ui/input";
 
 const names = { batch: "Carga", tag: "Etiqueta", selection: "Selección", history: "Recuperar" };
@@ -13,12 +14,14 @@ const icons = { pause: CirclePause, trashLead: Trash2, trashContact: ContactRoun
 const fmt = (n: number) => n.toLocaleString("es-MX");
 const date = (v: string) => new Date(v).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" });
 
-export function BulkDialog({ selected, initialTag, onClose, onSaved }: {
+export function BulkDialog({ selected, initialTag, onClose, onSaved, distribution }: {
+  distribution?: Distribution;
   selected: string[];
   initialTag: string;
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const [assigning, setAssigning] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const [options, setOptions] = useState<BulkOptions | null>(null);
   const [mode, setMode] = useState<BulkScope["kind"]>(selected.length ? "selection" : initialTag ? "tag" : "batch");
@@ -91,7 +94,13 @@ export function BulkDialog({ selected, initialTag, onClose, onSaved }: {
       </div>
       <div className="space-y-4 p-4 text-sm sm:p-6">
         {error && <p role="alert" className="rounded-lg bg-danger-tint p-3 text-danger-text">{error}</p>}
-        {result !== null ? (
+        {distribution && options && result === null && !preview && !assigning && (
+          <Button className="w-full" onClick={() => { setError(""); setAssigning(true); }}>Asignar a asesores</Button>
+        )}
+        {assigning && distribution && options ? (
+          <BulkAssign {...distribution} options={options} selected={selected} busy={busy} setBusy={setBusy}
+            onBack={() => setAssigning(false)} onSaved={onSaved} onClose={onClose} />
+        ) : result !== null ? (
           <div role="status" className="space-y-3">
             <div className="flex items-center gap-2 font-semibold text-brand-text"><Check className="h-5 w-5" /> {fmt(result)} registros actualizados</div>
             <p className="text-muted-foreground">{undo ? "Se revirtió esta acción. Otras pausas, archivos y bajas se conservan." : "Puedes deshacerlo en Gestión masiva → Recuperar, aunque cambien las etiquetas."}</p>
@@ -173,7 +182,7 @@ export function BulkDialog({ selected, initialTag, onClose, onSaved }: {
           </>
         ) : !error ? <p role="status">Cargando opciones…</p> : null}
       </div>
-      <div className="flex flex-wrap items-center justify-end gap-2 border-t px-4 py-3 sm:px-6">
+      {!assigning && <div className="flex flex-wrap items-center justify-end gap-2 border-t px-4 py-3 sm:px-6">
         {result !== null ? <Button onClick={onClose}>Listo</Button> : preview ? (
           <>
             <Button variant="outline" disabled={busy} onClick={back}><ArrowLeft className="mr-1.5 h-4 w-4" />Volver</Button>
@@ -189,7 +198,7 @@ export function BulkDialog({ selected, initialTag, onClose, onSaved }: {
               onClick={() => void inspect()}>{busy ? "Revisando…" : "Ver resumen"}</Button>
           </>
         )}
-      </div>
+      </div>}
     </dialog>
   );
 }

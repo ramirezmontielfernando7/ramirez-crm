@@ -687,6 +687,40 @@ async function main() {
   });
   ok("la validación sigue siendo 422 normal", altaInexistente.status === 422);
 
+  if (esPlataformaA) {
+    const distribute = (actor, payload) => actor.api("/api/contacts/bulk/assign", { method: "POST", body: JSON.stringify(payload) });
+    const marker = "dist_" + RUN + "_";
+    const tagId = "tag_" + marker;
+    await sql`insert into contact_tag(id, organization_id, name) values (${tagId}, ${orgA}, ${marker})`;
+    try {
+      await sql`insert into contact (id, organization_id, wa_identity, name, source, wa_agenda_synced_at)
+        select ${marker}::text || n, ${orgA}, ${marker}::text || n, ${marker}, 'referido',
+        case when n <= 13001 then now() end from generate_series(1,13002) n`;
+      await sql`insert into contact_tag_assignment(organization_id, contact_id, tag_id)
+        select ${orgA}, id, ${tagId} from contact where organization_id = ${orgA} and name = ${marker}`;
+      const plan = { filters: "tag=" + tagId + "&source=referido&origin=agenda", users: [uid.asesorA, uid.coordA], reassign: false };
+      ok("un asesor no puede distribuir", (await distribute(asesorA, plan)).status === 403);
+      ok("rechaza destinatario ajeno", (await distribute(ownerA, { ...plan, users: [uid.asesorB] })).status === 422);
+      const preview = await distribute(ownerA, plan);
+      ok("etiqueta, fuente y origen reparten 13,001 sin paginar", preview.json?.counts?.join() === "6501,6500", preview.text.slice(0,180));
+      if (preview.status === 200) {
+        const approval = { expires: preview.json.expires, signature: preview.json.signature, confirm: "ASIGNAR 13001" };
+        ok("rechaza un cambio de destinatario", (await distribute(ownerA, { ...plan, users: [uid.coordA], approval })).status === 409);
+        const applied = await distribute(ownerA, { ...plan, approval });
+        ok("reparto confirmado", applied.json?.changed === 13001, applied.text.slice(0,180));
+        ok("no repite asignaciones", (await distribute(ownerA, { ...plan, approval })).status === 409);
+        ok("protege asignaciones existentes", (await distribute(ownerA, plan)).json?.changed === 0);
+        const [audit] = await sql`select count(*)::int as n, count(distinct e.batch_id)::int as batches
+          from contact_assignment_event e join contact c on c.id = e.contact_id
+          where e.organization_id = ${orgA} and c.name = ${marker} and c.assigned_user_id = e.to_user_id`;
+        ok("cada cambio tiene historial en un solo lote", audit.n === 13001 && audit.batches === 1);
+      }
+    } finally {
+      await sql`delete from contact where organization_id = ${orgA} and name = ${marker} and starts_with(id, ${marker})`;
+      await sql`delete from contact_tag where organization_id = ${orgA} and id = ${tagId}`;
+    }
+  }
+
   console.log(`\n${checks - failures}/${checks} checks OK`);
   if (failures > 0) {
     console.log("Fallaron:\n" + fallas.map((f) => `  · ${f}`).join("\n"));

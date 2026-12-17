@@ -9,6 +9,10 @@ import { getEnv } from "@/lib/env";
 import { notLabContact } from "@/server/analytics/shared";
 import { forgetInboxCounts } from "@/server/inbox/counts-memo";
 
+import { assignContacts } from "@/server/assignment/assign";
+import { activeProspectContact } from "@/lib/db/contact-state";
+import { contactFilterConditions, contactSearchCondition, filterFromSearchParams } from "@/server/contact-filter";
+
 const TTL_MS = 10 * 60_000;
 const MAX_ROWS = 50_000;
 const markers = {
@@ -247,5 +251,91 @@ export async function applyBulk(access: Access, request: BulkRequest, ticket: Bu
     return { affected: changed };
   });
   forgetInboxCounts(organizationId);
+  return result;
+}
+
+/** Reparto estable, firmado y atómico. Nunca usa la paginación del navegador. */
+export async function distributeContacts(access: Access, input: {
+  users: string[]; filters: string; reassign: boolean; ids?: string[]; batch?: string;
+  approval?: { signature: string; expires: number; confirm: string };
+}) {
+  guard(access);
+  const { organizationId: org, userId } = access;
+  const { approval, ...plan } = input;
+  const { users, ids, batch } = plan;
+  const params = new URLSearchParams(plan.filters);
+  const filter = filterFromSearchParams(params);
+  const keys = ["q", "stage", "tag", "untagged", "source", "origin", "consent", "assignee"];
+  if ("error" in filter || [...params.keys()].some(k => !keys.includes(k)) ||
+      params.getAll("tag").flatMap(t => t.split(",")).length > 50 ||
+      !users.length || new Set(users).size !== users.length)
+    throw new BulkError(422, "Revisa los filtros y los destinatarios.");
+  const stage = params.get("stage");
+  const notify: (() => void)[] = [];
+  const result = await withTenant(org, async (tx) => {
+    const m = schema.member, c = schema.contact;
+    const team = await tx.select({ id: m.userId }).from(schema.member)
+      .where(scoped(m.organizationId, org, inArray(m.userId, users))).orderBy(asc(m.userId)).for("share");
+    if (team.length !== users.length) throw new BulkError(422, "El equipo cambió. Actualiza la página.");
+    const read = async (lock: boolean) => {
+      const query = tx.select({ id: c.id, owner: c.assignedUserId }).from(schema.contact)
+        .where(scopedContacts(c.organizationId, access, c.id, notLabContact(c.id), isNull(c.waGroupJid),
+          isNull(c.trashedByAction), isNull(c.archivedAt),
+          ids ? inArray(c.id, ids) : undefined,
+          batch ? sql`exists (select 1 from "contact_import_member" bm where bm.organization_id = ${c.organizationId}
+            and bm.batch_id = ${batch} and bm.contact_id = ${c.id})` : undefined,
+          contactSearchCondition(params.get("q")?.trim()), ...contactFilterConditions(filter),
+          stage ? activeProspectContact() : undefined,
+          stage ? sql`exists (select 1 from "lead" l join "pipeline_stage" ps
+            on ps.organization_id = l.organization_id and ps.id = l.stage_id
+            where l.organization_id = ${org} and l.contact_id = ${c.id} and ps.name = ${stage})` : undefined))
+        .orderBy(asc(c.id)).limit(MAX_ROWS + 1);
+      // Una carga reciente puede tener estadísticas atrasadas. Evitar recorrer las
+      // etiquetas o la carga completa una vez por contacto antes del autoanálisis.
+      const [settings] = ids ? [] : await tx.execute<{ previous: string }>(
+        sql`select current_setting('enable_nestloop') as previous`);
+      if (settings?.previous === "on") await tx.execute(sql`set local enable_nestloop = off`);
+      const matches = await (lock ? query.for("update", { of: c }) : query);
+      if (settings?.previous === "on") await tx.execute(sql`set local enable_nestloop = on`);
+      return matches;
+    };
+    const rows = await read(!!approval);
+    if (rows.length > MAX_ROWS) throw new BulkError(422, "Afina los filtros hasta 50,000 contactos por reparto.");
+    const expires = approval?.expires ?? Date.now() + TTL_MS;
+    const sign = (data: typeof rows) => createHmac("sha256", getEnv().BETTER_AUTH_SECRET)
+      .update("dashfort:distribution:v1").update(JSON.stringify([org, userId, plan, expires, data])).digest("hex");
+    const signature = sign(rows);
+    const groups = users.map(() => [] as string[]);
+    let included = 0, previous = 0;
+    for (const row of rows) {
+      if (row.owner && !plan.reassign) continue;
+      const index = included++ % users.length;
+      if (row.owner === users[index]) continue;
+      if (row.owner) previous++;
+      groups[index]!.push(row.id);
+    }
+    const counts = groups.map(group => group.length);
+    const changed = counts.reduce((a, b) => a + b, 0);
+    const summary = { matched: rows.length, changed, previous, counts, expires, signature };
+    if (!approval) return summary;
+    if (expires <= Date.now() || !timingSafeEqual(Buffer.from(signature), Buffer.from(approval.signature)) ||
+        sign(await read(false)) !== signature) stale();
+    if (!changed || approval.confirm !== "ASIGNAR " + changed)
+      throw new BulkError(422, "Confirma la cantidad exacta.");
+    const batchId = newId("assignmentBatch");
+    for (const [i, group] of groups.entries()) {
+      for (let start = 0; start < group.length; start += 500) {
+        const contactIds = group.slice(start, start + 500);
+        const assigned = await assignContacts({
+          organizationId: org, actorUserId: userId, toUserId: users[i]!, source: "lote",
+          batchId, contactIds, reason: "Gestión masiva", onlyIfUnassigned: !plan.reassign,
+          afterCommit: fn => notify.push(fn),
+        });
+        if (!assigned.ok || assigned.changed.length !== contactIds.length) stale();
+      }
+    }
+    return summary;
+  });
+  for (const fn of notify) fn();
   return result;
 }
