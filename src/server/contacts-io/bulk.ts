@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { BULK_ACTIONS, BULK_LABELS, type BulkAction, type BulkOptions, type BulkPreview, type BulkRequest, type BulkTicket } from "@/lib/contact-bulk";
 import { getDb, schema, withTenant, type Db } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -69,7 +70,11 @@ export async function getBulkOptions(access: Access): Promise<BulkOptions> {
   };
 }
 
-async function resolveScope(tx: Db, access: Access, { scope, action }: BulkRequest) {
+type ResolvedScope = { label: string; expected?: number } & (
+  { batchId: string; condition?: never } | { batchId?: never; condition: SQL }
+);
+
+async function resolveScope(tx: Db, access: Access, { scope, action }: BulkRequest): Promise<ResolvedScope> {
   const org = access.organizationId;
   const c = schema.contact;
   if (scope.kind === "selection") {
@@ -93,8 +98,7 @@ async function resolveScope(tx: Db, access: Access, { scope, action }: BulkReque
     if (!batch) missing();
     return {
       label: `Carga: ${batch.fileName} · ${batch.id.slice(-6)}`,
-      condition: sql`exists (select 1 from "contact_import_member" m
-        where m.organization_id = ${c.organizationId} and m.contact_id = ${c.id} and m.batch_id = ${batch.id})`,
+      batchId: batch.id,
     };
   }
   const [history] = await tx.select().from(schema.contactBulkAction)
@@ -104,6 +108,27 @@ async function resolveScope(tx: Db, access: Access, { scope, action }: BulkReque
   return { label: history.scopeLabel, condition: eq(c[markers[action]], history.id) };
 }
 
+/**
+ * Resuelve una carga como conjuntos acotados por organización. La membresía
+ * principal es única por (organización, carga, contacto); la compartida
+ * devuelve solo un registro por contacto, por muchas cargas que lo tengan.
+ * Evita reevaluar subconsultas de membresía por cada ficha de una base grande.
+ */
+function batchRelations(tx: Db, org: string, batchId: string) {
+  const m = schema.contactImportMember;
+  const members = tx.$with("bulk_batch_members").as(tx
+    .select({ organizationId: m.organizationId, contactId: m.contactId, wasCreated: m.wasCreated })
+    .from(m)
+    .where(scoped(m.organizationId, org, eq(m.batchId, batchId))));
+  const other = alias(schema.contactImportMember, "bulk_other_members");
+  const shared = tx.$with("bulk_shared_members").as(tx
+    .selectDistinct({ organizationId: other.organizationId, contactId: other.contactId })
+    .from(other)
+    .innerJoin(members, and(eq(other.organizationId, members.organizationId), eq(other.contactId, members.contactId)))
+    .where(scoped(other.organizationId, org, ne(other.batchId, batchId))));
+  return { members, shared };
+}
+
 /** Una fila por contacto, sin multiplicar por etiquetas, mensajes o cargas.
  * Para confirmar bloqueamos las filas en orden estable ANTES de volver a
  * calcular la huella. El UPDATE usa solo estos IDs, nunca repite el filtro. */
@@ -111,19 +136,21 @@ async function inspect(tx: Db, access: Access, request: BulkRequest, lock: boole
   const { scope, action } = request;
   const c = schema.contact;
   const selected = await resolveScope(tx, access, request);
-  const query = tx.select({
+  const batch = selected.batchId ? batchRelations(tx, access.organizationId, selected.batchId) : null;
+  const db = batch ? tx.with(batch.members, batch.shared) : tx;
+  const base = db.select({
     id: c.id, name: c.name, last4: sql<string | null>`right(${c.phone}, 4)`,
     changed: c.updatedAt, trashed: c.trashedByAction, paused: c.prospectPausedByAction,
     leadTrashed: c.prospectTrashedByAction, leadId: schema.lead.id,
-    created: scope.kind === "batch" ? sql<boolean>`exists (select 1 from "contact_import_member" m
-      where m.organization_id = ${c.organizationId} and m.contact_id = ${c.id}
-        and m.batch_id = ${scope.id} and m.was_created)` : sql<boolean>`true`,
-    shared: scope.kind === "batch" ? sql<boolean>`exists (select 1 from "contact_import_member" m
-      where m.organization_id = ${c.organizationId} and m.contact_id = ${c.id}
-        and m.batch_id <> ${scope.id})` : sql<boolean>`false`,
+    created: batch ? sql<boolean>`${batch.members.wasCreated}` : sql<boolean>`true`,
+    shared: batch ? sql<boolean>`${batch.shared.contactId} is not null` : sql<boolean>`false`,
   }).from(schema.contact)
     .leftJoin(schema.lead, and(eq(schema.lead.organizationId, c.organizationId), eq(schema.lead.contactId, c.id)))
     .where(scopedContacts(c.organizationId, access, c.id, selected.condition, notLabContact(c.id), isNull(c.waGroupJid)))
+    .$dynamic();
+  const query = (batch ? base
+    .innerJoin(batch.members, and(eq(batch.members.organizationId, c.organizationId), eq(batch.members.contactId, c.id)))
+    .leftJoin(batch.shared, and(eq(batch.shared.organizationId, c.organizationId), eq(batch.shared.contactId, c.id))) : base)
     .orderBy(asc(c.id)).limit(MAX_ROWS + 1);
   const rows = await (lock ? query.for("update", { of: c }) : query);
   if (rows.length > MAX_ROWS) throw new BulkError(422, "Demasiadas filas. Elige una carga o etiqueta de hasta 50,000 contactos.");

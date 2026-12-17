@@ -40,7 +40,7 @@ async function persona(orgId: string, role: Role, name: string): Promise<string>
   return id;
 }
 
-async function chat(orgId: string, asignadoA: string) {
+async function chat(orgId: string, asignadoA: string, leadId = newId("lead")) {
   const contactId = newId("contact");
   const tel = `52155${Math.floor(Math.random() * 1e8).toString().padStart(8, "0")}`;
   await sys()
@@ -50,7 +50,7 @@ async function chat(orgId: string, asignadoA: string) {
     .select()
     .from(schema.pipelineStage)
     .where(and(eq(schema.pipelineStage.organizationId, orgId), eq(schema.pipelineStage.position, 0)));
-  await sys().insert(schema.lead).values({ id: newId("lead"), organizationId: orgId, contactId, stageId: stage!.id });
+  await sys().insert(schema.lead).values({ id: leadId, organizationId: orgId, contactId, stageId: stage!.id, position: 0 });
   const conversationId = newId("conversation");
   await sys()
     .insert(schema.conversation)
@@ -88,8 +88,9 @@ beforeAll(async () => {
   u.owner = await persona(A.id, "owner", "Dueña");
   u.ana = await persona(A.id, "asesor", "Ana Pérez");
   u.beto = await persona(A.id, "asesor", "Beto Ruiz");
-  Object.assign(deAna, await chat(A.id, u.ana));
-  Object.assign(deBeto, await chat(A.id, u.beto));
+  // Empatan en la etapa y la posición, y se insertan en orden opuesto al ID.
+  Object.assign(deAna, await chat(A.id, u.ana, `ld_z_${A.id}`));
+  Object.assign(deBeto, await chat(A.id, u.beto, `ld_a_${A.id}`));
   await sys()
     .insert(schema.organizationModule)
     .values({ organizationId: A.id, conectorIa: true, trabajo: true })
@@ -138,15 +139,18 @@ describe("047 — ficha, embudo, tareas y notas", () => {
     const ana = await herramienta(k.ana, "list_pipeline");
     expect(ana.structuredContent.leads.map((l: any) => l.contact.id)).toEqual([deAna.contactId]);
     const owner = await herramienta(k.owner, "list_pipeline");
-    expect(owner.structuredContent.leads).toHaveLength(2);
+    const orden = [deBeto.contactId, deAna.contactId];
+    expect(owner.structuredContent.leads.map((l: any) => l.contact.id)).toEqual(orden);
     expect(owner.structuredContent.stages[0].leads).toBe(2);
     expect((await herramienta(k.owner, "list_pipeline", { stage: "No existe" })).isError).toBe(true);
     // Paginación y etapa por id: total_leads / returned / next_offset.
-    const pag1 = await herramienta(k.owner, "list_pipeline", { limit: 1 });
-    expect(pag1.structuredContent).toMatchObject({ total_leads: 2, returned: 1, next_offset: 1 });
-    const pag2 = await herramienta(k.owner, "list_pipeline", { limit: 1, offset: 1 });
-    expect(pag2.structuredContent).toMatchObject({ returned: 1, next_offset: null });
-    expect(pag2.structuredContent.leads[0].contact.id).not.toBe(pag1.structuredContent.leads[0].contact.id);
+    for (let i = 0; i < 3; i++) {
+      const pag1 = await herramienta(k.owner, "list_pipeline", { limit: 1 });
+      expect(pag1.structuredContent).toMatchObject({ total_leads: 2, returned: 1, next_offset: 1 });
+      const pag2 = await herramienta(k.owner, "list_pipeline", { limit: 1, offset: 1 });
+      expect(pag2.structuredContent).toMatchObject({ returned: 1, next_offset: null });
+      expect([pag1.structuredContent.leads[0].contact.id, pag2.structuredContent.leads[0].contact.id]).toEqual(orden);
+    }
     const [primera] = await sys().select().from(schema.pipelineStage).where(and(eq(schema.pipelineStage.organizationId, A.id), eq(schema.pipelineStage.position, 0)));
     expect((await herramienta(k.owner, "list_pipeline", { stage: primera!.id })).structuredContent.total_leads).toBe(2);
 
