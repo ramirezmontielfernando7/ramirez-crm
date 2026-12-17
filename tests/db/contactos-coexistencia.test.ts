@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { getSystemDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { sessionContext, type SessionContext } from "@/lib/auth/session";
-import { GET } from "@/app/api/contacts/route";
+import { GET, POST } from "@/app/api/contacts/route";
 import { GET as exportar } from "@/app/api/contacts/export/route";
 import { processWhatsAppPayload } from "@/server/inbox/process-payload";
 import { processHistoryValue, processStateSyncValue } from "@/server/whatsapp/coexistence";
@@ -104,6 +104,12 @@ describe("Origen confirmado de WhatsApp por Coexistencia", () => {
     });
     expect((await lista("origin=agenda")).contacts.map((r) => r.phone).sort()).toEqual([agenda, ambos]);
     expect((await lista("origin=historial")).contacts.map((r) => r.phone).sort()).toEqual([historial, ambos]);
+    expect(await lista("origin=ambos&untagged=true")).toMatchObject({
+      total: 1, contacts: [{ phone: ambos, coexistence: "ambos" }],
+    });
+    expect((await lista("origin=ambos", "asesor")).total).toBe(0);
+    const pages = await Promise.all([1, 2, 3].map((page) => lista('origin=coexistence&pageSize=1&page=' + page)));
+    expect(pages.flatMap((p) => p.contacts.map((c) => c.phone)).sort()).toEqual([agenda, historial, ambos]);
     expect(await lista("origin=agenda&source=referido&consent=opt_out")).toMatchObject({ total: 1, contacts: [{ phone: agenda }] });
     expect((await lista("origin=coexistence&pageSize=1&page=2")).total).toBe(3);
   });
@@ -138,9 +144,59 @@ describe("Origen confirmado de WhatsApp por Coexistencia", () => {
     expect(content).toContain(historial);
     expect(content).toContain(ambos);
     for (const phone of [agenda, previo, archivado, oculto, normal]) expect(content).not.toContain(phone);
+    const both = await exportar(new Request("http://localhost/api/contacts/export?origin=ambos&untagged=true"));
+    expect(both.status).toBe(200);
+    const subset = await both.text();
+    expect(subset).toContain(ambos);
+    for (const phone of [historial, agenda]) expect(subset).not.toContain(phone);
     for (const q of ["origin=todo", "origin=agenda&origin=historial"]) {
       expect((await GET(new Request("http://localhost/api/contacts?" + q))).status).toBe(422);
       expect((await exportar(new Request("http://localhost/api/contacts/export?" + q))).status).toBe(422);
+    }
+  });
+
+  it("la agenda conserva el nombre de un alta manual y otro anterior sin procedencia fiable", async () => {
+    const created = "525515550008", legacy = "525515550009";
+    h.session = sessionContext(owner, a.id, "owner");
+    const response = await POST(new Request("http://localhost/api/contacts", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Nombre del CRM", phone: created, source: "referido" }),
+    }));
+    expect(response.status).toBe(201);
+    await db().insert(schema.contact).values({
+      id: newId("contact"), organizationId: a.id, phone: legacy, waIdentity: legacy,
+      name: "Nombre histórico", nameSource: "perfil", waConsent: "opt_out",
+    });
+    try {
+      await processStateSyncValue({ metadata: meta(a), state_sync: [add(created), add(legacy)] });
+      expect(await ficha(a, created)).toMatchObject({ name: "Nombre del CRM", nameSource: "manual", source: "referido" });
+      expect(await ficha(a, legacy)).toMatchObject({ name: "Nombre histórico", waConsent: "opt_out" });
+    } finally {
+      for (const phone of [created, legacy]) {
+        await db().delete(schema.contact).where(and(eq(schema.contact.organizationId, a.id), eq(schema.contact.waIdentity, phone)));
+      }
+    }
+  });
+
+  it("agenda e historial simultáneos completan un único contacto y un único mensaje, sin prospectos", async () => {
+    const phone = "525515550010";
+    const metadata = meta(a);
+    const before = await contarDatosDeClientes(a.id);
+    const history = [{ threads: [{ id: phone, messages: [msg("wamid." + newId("message"), phone)] }] }];
+    const state_sync = [add(phone, "Nombre de la agenda")];
+    try {
+      await Promise.all([
+        processHistoryValue({ metadata, history }), processStateSyncValue({ metadata, state_sync }),
+        processHistoryValue({ metadata, history }),
+      ]);
+      expect(await ficha(a, phone)).toMatchObject({
+        name: "Nombre de la agenda", waHistorySyncedAt: expect.any(Date), waAgendaSyncedAt: expect.any(Date),
+      });
+      expect(await contarDatosDeClientes(a.id)).toEqual({
+        contact: before.contact + 1, conversation: before.conversation + 1, message: before.message + 1, lead: before.lead,
+      });
+    } finally {
+      await db().delete(schema.contact).where(and(eq(schema.contact.organizationId, a.id), eq(schema.contact.waIdentity, phone)));
     }
   });
 });
