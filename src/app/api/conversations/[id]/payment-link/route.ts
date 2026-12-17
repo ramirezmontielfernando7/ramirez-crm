@@ -1,3 +1,4 @@
+import { paymentAccess } from "@/lib/auth/payment-access";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { formatMoneyCents } from "@/lib/money";
@@ -22,7 +23,7 @@ export const GET = withAuth(async (session, req: Request, ctx: Params) => {
   const off = await moduleOff(session.organizationId, "pagos");
   if (off) return off;
   const { id } = await ctx.params;
-  if (!(await getConversation(session.access, id))) return apiError(404, "not_found", "Conversación no encontrada");
+  if (!(await getConversation(paymentAccess(session.access), id))) return apiError(404, "not_found", "Conversación no encontrada");
   const connection = await connectionOf(session.organizationId);
   let links = await linksOfConversation(session.organizationId, id);
   const pending = links.filter((l) => l.status === "pending" || l.status === "awaiting");
@@ -34,19 +35,18 @@ export const GET = withAuth(async (session, req: Request, ctx: Params) => {
     }
   }
   return Response.json({ ready: connection.connected && connection.status === "connected" && connection.webhook, links });
-});
+}, { permission: "payments.read" });
 
 /**
  * 051 — Crea un link de pago por el monto y concepto que escribió la persona y
- * lo manda al chat (como cualquier mensaje suyo). Quien ve el chat puede
- * mandarlo: es como escribirle al cliente.
+ * lo manda al chat. Se exige acceso financiero al contacto y permiso de creación.
  */
 export const POST = withAuth(async (session, req: Request, ctx: Params) => {
   const off = await moduleOff(session.organizationId, "pagos");
   if (off) return off;
   const { id } = await ctx.params;
   // 020: un chat ajeno es tan 404 como leerlo.
-  const conversation = await getConversation(session.access, id);
+  const conversation = await getConversation(paymentAccess(session.access), id);
   if (!conversation) return apiError(404, "not_found", "Conversación no encontrada");
   const body = await parseBody(
     req,
@@ -85,4 +85,4 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
     if (err instanceof SendError) return apiError(SEND_ERROR_STATUS[err.code], err.code, err.message);
     throw err;
   }
-});
+}, { permission: "payments.create" });

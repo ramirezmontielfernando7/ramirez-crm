@@ -1,8 +1,9 @@
-import { eq } from "drizzle-orm";
+import { eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { ASSIGNABLE_ROLES, type Role } from "@/lib/auth/permissions";
-import { getDb, schema } from "@/lib/db";
+import { revokeOnRoleChange } from "@/server/payments/permissions";
+import { getDb, schema, withTenant } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { releaseAllFrom } from "@/server/assignment/assign";
 
@@ -42,12 +43,13 @@ export const PATCH = withAuth(
       return apiError(422, "owner_locked", "El rol del propietario no se cambia");
     }
 
-    await getDb()
-      .update(schema.member)
-      .set({ role: body.data.role })
-      .where(
-        scoped(schema.member.organizationId, session.organizationId, eq(schema.member.id, id))
-      );
+    await withTenant(session.organizationId, async (db) => {
+      const [changed] = await db.update(schema.member).set({ role: body.data.role })
+        .where(scoped(schema.member.organizationId, session.organizationId, eq(schema.member.id, id),
+          ne(schema.member.role, "owner"), ne(schema.member.role, body.data.role)))
+        .returning({ id: schema.member.id });
+      if (changed) await revokeOnRoleChange(session.organizationId, id, session.userId, body.data.role);
+    });
     return Response.json({ ok: true, role: body.data.role });
   },
   { permission: "users.manage" }

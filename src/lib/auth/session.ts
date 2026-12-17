@@ -2,7 +2,8 @@ import { cache } from "react";
 import { headers } from "next/headers";
 import { getAuth } from "@/lib/auth";
 import { mobileBearerHeaders } from "@/lib/auth/mobile";
-import { can, type Permission } from "@/lib/auth/permissions";
+import { memberPaymentGrants } from "@/server/payments/permissions";
+import { can, type Permission, type PaymentPermission } from "@/lib/auth/permissions";
 import type { Access } from "@/lib/db/tenant";
 import { resolveMembership } from "@/server/auth/on-signup";
 import { runWithOrganization } from "@/lib/request-context";
@@ -23,6 +24,7 @@ export type SessionContext = {
    * (solo cuentan los que `DELEGABLE` declara; ver `can`).
    */
   grants?: readonly Permission[];
+  paymentGrants?: readonly PaymentPermission[];
 };
 
 export class UnauthorizedError extends Error {
@@ -95,18 +97,23 @@ async function contextOf(session: AuthSession): Promise<SessionContext> {
   if (!(await isOrgActive(membership.organizationId))) {
     throw new UnauthorizedError("Organización suspendida");
   }
+  const [grants, paymentGrants, chatView] = await Promise.all([
+    runWithOrganization(membership.organizationId, () =>
+      delegatedGrants(membership.organizationId, membership.role)
+    ),
+    runWithOrganization(membership.organizationId, () =>
+      memberPaymentGrants(membership.organizationId, session.user.id, membership.role)
+    ),
+    can({ role: membership.role }, "scope.all") ? "own" as const : getChatView(membership.organizationId),
+  ]);
   const context = sessionContext(
     session.user.id,
     membership.organizationId,
     membership.role,
-    // PR 3: la organización ya se sabe; su ajuste se lee a su nombre.
-    await runWithOrganization(membership.organizationId, () =>
-      delegatedGrants(membership.organizationId, membership.role)
-    ),
-    // Qué chats ve un asesor (ajuste de la empresa; los demás roles ya ven todo).
-    can({ role: membership.role }, "scope.all") ? "own" : await getChatView(membership.organizationId)
+    grants,
+    chatView
   );
-  return { ...context, sessionId: session.session.id };
+  return { ...context, paymentGrants, sessionId: session.session.id };
 }
 
 const requireSessionOnce = cache(async (): Promise<SessionContext> => {

@@ -106,11 +106,10 @@ const statements = {
   /**
    * 051 — Pagos con Stripe (solo si la plataforma encendió el complemento).
    * `read`: ver la sección Pagos (links, cobros, suscripciones).
-   * `manage`: conectar o desconectar la cuenta de Stripe del negocio.
-   * Mandar un link de pago desde un chat no pide permiso: lo hace quien ve
-   * ese chat (como escribirle).
+   * Las operaciones, la conciliación, las credenciales y los informes son
+   * independientes. Las delegaciones financieras son por membresía.
    */
-  payments: ["manage", "read"],
+  payments: ["read", "create", "reconcile", "manage", "reports"],
   /**
    * 053 — Formularios web (solo si la plataforma encendió el complemento).
    * `read`: ver los formularios y sus envíos. `manage`: crear, editar, apagar
@@ -143,7 +142,7 @@ const owner = ac.newRole({
   assistant: ["use"],
   direct_connection: ["mode", "link", "limits"],
   mi_numero: ["manage"],
-  payments: ["manage", "read"],
+  payments: ["read", "create", "reconcile", "manage", "reports"],
   forms: ["manage", "read"],
 });
 
@@ -195,6 +194,17 @@ export const ROLE_LABEL: Record<Role, string> = {
 /** Roles que se pueden dar desde Ajustes → Equipo (propietario hay uno). */
 export const ASSIGNABLE_ROLES: readonly Role[] = ["coordinador", "asesor"];
 
+export const PAYMENT_PERMISSIONS = [
+  "payments.read", "payments.create", "payments.reconcile", "payments.manage", "payments.reports",
+] as const;
+export type PaymentPermission = typeof PAYMENT_PERMISSIONS[number];
+
+export function assignablePayments(role: string): readonly PaymentPermission[] {
+  if (role === "coordinador") return PAYMENT_PERMISSIONS;
+  if (role === "asesor") return ["payments.read", "payments.create"];
+  return [];
+}
+
 export type Permission =
   | "pipeline.edit"
   | "templates.manage"
@@ -226,8 +236,7 @@ export type Permission =
   | "direct_connection.link"
   | "direct_connection.limits"
   | "mi_numero.manage"
-  | "payments.manage"
-  | "payments.read"
+  | PaymentPermission
   | "forms.manage"
   | "forms.read";
 
@@ -269,10 +278,17 @@ export function roleLabel(role: string): string {
  * le da nada a quien la matriz no lo permite.
  */
 export function can(
-  subject: { role: string; grants?: readonly Permission[] },
+  subject: { role: string; grants?: readonly Permission[]; paymentGrants?: readonly PaymentPermission[] },
   permission: Permission
 ): boolean {
   if (!isRole(subject.role)) return false;
+  // Una revocación explícita ([]) también retira la lectura por defecto.
+  // Ninguna delegación financiera se hereda del rol de otra membresía.
+  if (permission.startsWith("payments.") && subject.role !== "owner" && subject.paymentGrants !== undefined) {
+    return subject.paymentGrants.includes("payments.read") &&
+      subject.paymentGrants.includes(permission as PaymentPermission) &&
+      assignablePayments(subject.role).includes(permission as PaymentPermission);
+  }
   const [resource, action] = permission.split(".") as [string, string];
   if (roles[subject.role].authorize({ [resource]: [action] }).success) return true;
   return (

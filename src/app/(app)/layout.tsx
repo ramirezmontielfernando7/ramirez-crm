@@ -62,6 +62,7 @@ export default async function AppLayout({
       role={session.role}
       userId={session.userId}
       grants={session.grants}
+      paymentGrants={session.paymentGrants}
       theme={theme}
       // Se resuelve aquí, en el servidor: el cliente no ve `SOURCE_COMMIT`.
       // Baja con su procedencia, para que la insignia no presente como

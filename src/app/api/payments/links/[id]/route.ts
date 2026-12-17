@@ -19,5 +19,5 @@ export const PATCH = withAuth(
     if (!ok) return apiError(404, "not_found", "Link no encontrado");
     return Response.json({ ok: true });
   },
-  { permission: "payments.read" }
+  { permission: "payments.manage" }
 );

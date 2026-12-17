@@ -1,3 +1,4 @@
+import { can } from "@/lib/auth/permissions";
 import { apiError, withAuth } from "@/lib/api";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { moduleOff } from "@/server/modules";
@@ -17,7 +18,9 @@ export const POST = withAuth(
     const limit = checkRateLimit(`paysync:${session.organizationId}`, { windowMs: 60 * 1000, max: 20 });
     if (!limit.allowed) return apiError(429, "rate_limited", "Un momento: ya actualizaste hace poco.");
     await Promise.all([refreshStripeWebhook(session.organizationId), syncPendingCheckouts(session.organizationId)]);
-    return Response.json(await overview(session.access));
+    const dto = await overview(session.access);
+    if (!can(session, "payments.create")) dto.links.forEach((link) => { link.url = ""; });
+    return Response.json(dto, { headers: { "Cache-Control": "private, no-store" } });
   },
-  { permission: "payments.read" }
+  { permission: "payments.manage" }
 );

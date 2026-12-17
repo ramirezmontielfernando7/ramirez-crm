@@ -171,10 +171,35 @@ export const member = pgTable("member", {
 }, (t) => [
   // Fase 1 (H20): el equipo de una organización (Ajustes → Equipo, reparto)
   // y la membresía de un usuario dentro de ella.
+  uniqueIndex("member_org_id_uq").on(t.organizationId, t.id),
   index("member_org_user_idx").on(t.organizationId, t.userId),
   // resolveMembership (H4): la sesión busca la membresía del usuario, la
   // más antigua primero, antes de saber su organización.
   index("member_user_created_idx").on(t.userId, t.createdAt),
+]);
+
+/** Bitácora de delegaciones financieras. La última revisión manda, incluso si es una revocación. */
+export const paymentPermissionEvent = pgTable("payment_permission_event", {
+  organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  memberId: text("member_id").notNull(),
+  revision: integer("revision").notNull(),
+  memberRole: text("member_role", { enum: ["coordinador", "asesor"] }).notNull(),
+  permissions: text("permissions").array().notNull(),
+  actor: text("actor").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.organizationId, t.memberId, t.revision] }),
+  foreignKey({
+    name: "payment_permission_member_fk",
+    columns: [t.organizationId, t.memberId],
+    foreignColumns: [member.organizationId, member.id],
+  }).onDelete("cascade"),
+  check("payment_permission_event_revision_check", sql`${t.revision} > 0`),
+  check("payment_permission_event_member_role_check", sql`${t.memberRole} in ('coordinador','asesor')`),
+  check("payment_permission_scope_ck", sql`
+    (cardinality(${t.permissions}) = 0 OR 'payments.read' = ANY(${t.permissions}))
+    AND ${t.permissions} <@ ARRAY['payments.read','payments.create','payments.reconcile','payments.manage','payments.reports']
+    AND (${t.memberRole} <> 'asesor' OR ${t.permissions} <@ ARRAY['payments.read','payments.create'])`),
 ]);
 
 /**
