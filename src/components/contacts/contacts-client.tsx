@@ -116,7 +116,8 @@ export function ContactsClient() {
     if (query.trim()) params.set("q", query.trim());
     if (stage !== "all") params.set("stage", stage);
     if (showArchived) params.set("archived", "true");
-    if (tagFilter !== "all") params.set("tag", tagFilter);
+    if (tagFilter === "untagged") params.set("untagged", "true");
+    else if (tagFilter !== "all") params.set("tag", tagFilter);
     if (sourceFilter !== "all") params.set("source", sourceFilter);
     if (consentFilter !== "all") params.set("consent", consentFilter);
     if (assigneeFilter !== "all") params.set("assignee", assigneeFilter);
@@ -241,15 +242,16 @@ export function ContactsClient() {
               options={stages.map((s) => ({ value: s, label: s }))}
             />
           )}
-          {allTags.length > 0 && (
-            <FilterChip
-              label="Etiqueta"
-              ariaLabel="Filtrar por etiqueta"
-              value={tagFilter}
-              onChange={setTagFilter}
-              options={allTags.map((t) => ({ value: t.id, label: t.name }))}
-            />
-          )}
+          <FilterChip
+            label="Etiqueta"
+            ariaLabel="Filtrar por etiqueta"
+            value={tagFilter}
+            onChange={setTagFilter}
+            options={[
+              { value: "untagged", label: "Sin etiquetas" },
+              ...allTags.map((t) => ({ value: t.id, label: t.name })),
+            ]}
+          />
           {seesTeam && canAssign && assignees.length > 0 && (
             <FilterChip
               label="Asesor"
