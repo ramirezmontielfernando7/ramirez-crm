@@ -122,6 +122,10 @@ export const sendRecipient: SendFn = async (organizationId, campaign, recipient,
     );
     return { kind: "skipped" };
   }
+  if (contact.trashedByAction || contact.prospectTrashedByAction || contact.prospectPausedByAction) {
+    await finishClaim(organizationId, recipient, { status: "skipped", error: "Contacto o prospecto en papelera o deshabilitado" }, owner);
+    return { kind: "skipped" };
+  }
   if (contact.archivedAt) {
     await finishClaim(organizationId, recipient, { status: "skipped", error: "El contacto se archivó antes del envío" }, owner);
     return { kind: "skipped" };

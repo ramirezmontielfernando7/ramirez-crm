@@ -1,3 +1,4 @@
+import { activeLead } from "@/lib/db/contact-state";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { CLIENT_CONTENT_NOTICE } from "@/lib/ai-connector";
@@ -245,7 +246,7 @@ const listPipeline: ToolSpec<z.infer<typeof listPipelineArgs>> = {
         .innerJoin(schema.contact, eq(schema.lead.contactId, schema.contact.id))
         .innerJoin(schema.pipelineStage, eq(schema.lead.stageId, schema.pipelineStage.id))
         .leftJoin(schema.conversation, and(eq(schema.conversation.contactId, schema.contact.id), companyChat()))
-        .where(scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId, ...onlyStage))
+        .where(scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId, activeLead(), ...onlyStage))
         .orderBy(asc(schema.pipelineStage.position), asc(schema.lead.position))
         .limit(args.limit)
         .offset(args.offset),
@@ -258,7 +259,7 @@ const listPipeline: ToolSpec<z.infer<typeof listPipelineArgs>> = {
         })
         .from(schema.lead)
         .innerJoin(schema.pipelineStage, eq(schema.lead.stageId, schema.pipelineStage.id))
-        .where(scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId, ...onlyStage))
+        .where(scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId, activeLead(), ...onlyStage))
         .groupBy(schema.pipelineStage.name, schema.pipelineStage.kind, schema.pipelineStage.position)
         .orderBy(asc(schema.pipelineStage.position)),
       getBranding(session.organizationId),

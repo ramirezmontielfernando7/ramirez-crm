@@ -392,6 +392,20 @@ export async function importValidated(input: {
     // sin su registro de quién y por qué no debe quedar.
     await logActivities(consentEvents, tx);
     const tag = { id: importTagId, name: tagName };
+    // Es parte de la misma transacción que las altas. Si una fila ya existía
+    // o aparece en varias cargas, limpiar una base no puede llevársela.
+    if (members.length) {
+      const batchId = newId("contactImportBatch");
+      await tx.insert(schema.contactImportBatch).values({
+        id: batchId, organizationId, fileName: file, memberCount: members.length,
+        createdCount: createdIds.length,
+      });
+      for (const part of chunks(members)) {
+        await tx.insert(schema.contactImportMember).values(part.map((member) => ({
+          organizationId, batchId, contactId: member.contactId, wasCreated: member.created,
+        })));
+      }
+    }
     if (input.onMembers) await input.onMembers(tx, members, tag, tallyConsent());
     return { tag, extra };
   });

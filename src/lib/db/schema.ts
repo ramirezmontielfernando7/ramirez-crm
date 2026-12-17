@@ -223,6 +223,22 @@ export const invitation = pgTable("invitation", {
  * Dominio (toda tabla lleva organization_id NOT NULL + índice org-first)
  * ============================================================ */
 
+// Registro de la operación, no de su contenido: sin IDs de personas en JSON,
+// teléfonos ni archivos. La referencia vigente en contact permite deshacer
+// exactamente ese cambio sin adivinar quién sigue teniendo la etiqueta.
+export const contactBulkAction = pgTable("contact_bulk_action", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+  action: text("action").notNull(),
+  scopeLabel: text("scope_label").notNull(),
+  affected: integer("affected").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  unique("contact_bulk_action_org_id_uq").on(t.organizationId, t.id),
+  index("contact_bulk_action_org_date_idx").on(t.organizationId, t.createdAt),
+]);
+
 export const contact = pgTable(
   "contact",
   {
@@ -287,6 +303,11 @@ export const contact = pgTable(
       enum: ["anuncio", "organico", "referido", "conocido", "otro"],
     }),
     archivedAt: timestamp("archived_at"),
+    // 0091. Tres estados independientes: recuperar un contacto no reactiva
+    // al prospecto si estaba pausado, ni le devuelve el consentimiento.
+    trashedByAction: text("trashed_by_action"),
+    prospectTrashedByAction: text("prospect_trashed_by_action"),
+    prospectPausedByAction: text("prospect_paused_by_action"),
     /**
      * 021: ¿aceptó este contacto recibir mensajes masivos por WhatsApp?
      *
@@ -351,6 +372,12 @@ export const contact = pgTable(
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => [
+    foreignKey({ name: "contact_trashed_by_action_fk", columns: [t.organizationId, t.trashedByAction],
+      foreignColumns: [contactBulkAction.organizationId, contactBulkAction.id] }),
+    foreignKey({ name: "contact_prospect_trashed_by_action_fk", columns: [t.organizationId, t.prospectTrashedByAction],
+      foreignColumns: [contactBulkAction.organizationId, contactBulkAction.id] }),
+    foreignKey({ name: "contact_prospect_paused_by_action_fk", columns: [t.organizationId, t.prospectPausedByAction],
+      foreignColumns: [contactBulkAction.organizationId, contactBulkAction.id] }),
     index("contact_org_assigned_idx").on(t.organizationId, t.assignedUserId),
     // 046: un número no se borra con contactos privados suyos (NO ACTION).
     foreignKey({
@@ -381,6 +408,33 @@ export const contact = pgTable(
 /* ============================================================
  * 021 — Etiquetas de contacto
  * ============================================================ */
+
+/** Lotes inmutables. Dos subidas con igual nombre NO son la misma base. */
+export const contactImportBatch = pgTable("contact_import_batch", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  fileName: text("file_name").notNull(),
+  memberCount: integer("member_count").notNull(),
+  createdCount: integer("created_count").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  unique("contact_import_batch_org_id_uq").on(t.organizationId, t.id),
+  index("contact_import_batch_org_date_idx").on(t.organizationId, t.createdAt),
+]);
+
+export const contactImportMember = pgTable("contact_import_member", {
+  organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  batchId: text("batch_id").notNull(),
+  contactId: text("contact_id").notNull(),
+  wasCreated: boolean("was_created").notNull(),
+}, (t) => [
+  primaryKey({ name: "contact_import_member_pk", columns: [t.organizationId, t.batchId, t.contactId] }),
+  index("contact_import_member_org_contact_idx").on(t.organizationId, t.contactId),
+  foreignKey({ name: "contact_import_member_batch_fk", columns: [t.organizationId, t.batchId],
+    foreignColumns: [contactImportBatch.organizationId, contactImportBatch.id] }).onDelete("cascade"),
+  foreignKey({ name: "contact_import_member_contact_fk", columns: [t.organizationId, t.contactId],
+    foreignColumns: [contact.organizationId, contact.id] }).onDelete("cascade"),
+]);
 
 /**
  * Etiqueta del negocio ("VIP", "Import: clientes-marzo.csv"…). El nombre es

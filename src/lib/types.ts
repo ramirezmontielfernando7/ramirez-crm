@@ -183,6 +183,7 @@ export type ContactDto = {
   /** Etapa del embudo del lead asociado; null si el contacto no tiene lead. */
   stageName: string | null;
   archivedAt: string | null;
+  prospectStatus?: "disabled" | "trashed" | null;
   /** De dónde salió el prospecto, capturada o deducida. */
   source?: SourceDto;
   /** Prioridad del lead asociado; null si nadie la fijó. */
