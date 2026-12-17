@@ -26,7 +26,7 @@ Candidata [0b04180b](https://github.com/ramirezmontielfernando7/ramirez-crm/comm
 
 | GitHub Actions | Resultado |
 | --- | --- |
-| [CI](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49986733989) | Validación E2E en curso. Compilaciones, TypeScript, ESLint, pruebas unitarias y PostgreSQL aprobados. |
+| [CI](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49986733989) | 12 de 12 trabajos aprobados, incluida plataforma. Compilaciones, TypeScript, ESLint, pruebas unitarias y PostgreSQL aprobados. |
 | [Seguridad](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49986733979) | Aprobada |
 | [Imagen](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49986734117) | Aprobada |
 | [Revisión extra](https://github.com/ramirezmontielfernando7/ramirez-crm/actions/runs/49986734108) | Aprobada, incluye axe-core informativo |
