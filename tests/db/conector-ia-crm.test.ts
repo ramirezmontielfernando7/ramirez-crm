@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- respuestas JSON-RPC sin tipar en la prueba */
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { getSystemDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -245,6 +245,51 @@ describe("047 — la IA del asesor ve los mismos chats que él en la Bandeja", (
       expect(await ids()).not.toContain(deBeto.conversationId);
     } finally {
       await runWithOrganization(A.id, () => saveChatView(A.id, "own"));
+      await sys().delete(schema.contact).where(eq(schema.contact.id, libre.contactId));
     }
   });
+});
+
+it("recorre el mismo orden que Ventas con empates, altas en orden inverso y última página incompleta", async () => {
+  const { GET } = await import("@/app/api/pipeline/board/route");
+  const stages = await sys().select().from(schema.pipelineStage)
+    .where(eq(schema.pipelineStage.organizationId, A.id))
+    .orderBy(schema.pipelineStage.position);
+  // Dos etapas, varias fichas en cada posición y altas sin conversación.
+  const extras = Array.from({ length: 21 }, (_, n) => ({
+    id: newId("contact"), organizationId: A.id, name: "Prueba", waIdentity: "5255111100" + String(n).padStart(2, "0"),
+    assignedUserId: n % 3 ? u.ana : u.beto,
+  }));
+  await sys().insert(schema.contact).values(extras);
+  await sys().insert(schema.lead).values(extras.map((c, i) => ({
+    organizationId: A.id, id: `ld_p_${99 - i}_${A.id}`, contactId: c.id,
+    stageId: stages[i % 2]!.id, position: i % 3, amountCents: i * 100, currency: "MXN",
+  })));
+  try {
+    for (const role of ["owner", "asesor"] as const) {
+      auth.session = sessionContext(role === "owner" ? u.owner : u.ana, A.id, role);
+      const key = role === "owner" ? k.owner : k.ana;
+      const board = await (await GET(new Request("http://localhost/api/pipeline/board"))).json();
+      const expected = stages.flatMap((s) => board.leads.filter((r: any) => r.stageId === s.id).map((r: any) => r.contact.id));
+      const complete = (await herramienta(key, "list_pipeline")).structuredContent;
+      expect(complete.total_leads).toBe(role === "owner" ? 23 : 15);
+      expect(complete.leads.map((r: any) => r.contact.id)).toEqual(expected);
+      for (const limit of [6, 7]) {
+        const seen: string[] = [];
+        for (let offset = 0; offset < expected.length; offset += limit) {
+          const page = (await herramienta(key, "list_pipeline", { limit, offset })).structuredContent;
+          expect(page.total_leads).toBe(expected.length);
+          expect(page.leads).toEqual(complete.leads.slice(offset, offset + limit));
+          seen.push(...page.leads.map((r: any) => r.contact.id));
+          expect(page.next_offset).toBe(seen.length < expected.length ? seen.length : null);
+        }
+        expect(new Set(seen).size).toBe(expected.length);
+        expect(seen).toEqual(expected);
+      }
+      const end = await herramienta(key, "list_pipeline", { offset: 100_050 });
+      expect(end.structuredContent).toMatchObject({ returned: 0, next_offset: null, total_leads: expected.length });
+    }
+  } finally {
+    await sys().delete(schema.contact).where(inArray(schema.contact.id, extras.map((c) => c.id)));
+  }
 });
