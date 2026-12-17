@@ -33,7 +33,7 @@ export const GET = withAuth(async (session, req: Request, ctx: Params) => {
       links = await linksOfConversation(session.organizationId, id);
     }
   }
-  return Response.json({ ready: connection.connected && connection.status === "connected", links });
+  return Response.json({ ready: connection.connected && connection.status === "connected" && connection.webhook, links });
 });
 
 /**

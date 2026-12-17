@@ -1,12 +1,14 @@
+import { after } from "next/server";
 import { apiError } from "@/lib/api";
 import { logger } from "@/lib/log";
 import { runWithOrganization } from "@/lib/request-context";
 import { getOrgCredentials } from "@/server/credentials";
 import { orgHasPagos } from "@/server/modules";
 import { isOrgActive } from "@/server/platform-admin/org-status";
-import { applyStripeEvent } from "@/server/payments/store";
 import { verifyStripeSignature } from "@/server/payments/stripe-api";
+import { markStripeWebhookReceived, stripeWebhookReference } from "@/server/payments/webhook-inbox";
 import { acceptsWebhooks } from "@/server/shutdown";
+import { enqueueWebhookEvent, processSoon } from "@/server/webhooks/inbox";
 
 export const dynamic = "force-dynamic";
 
@@ -14,13 +16,7 @@ const log = logger("payments");
 
 type Params = { params: Promise<{ orgId: string }> };
 
-/**
- * 051 — Los avisos de Stripe de UN negocio (pago hecho, ficha emitida, pago
- * fallido, suscripción cambiada). La organización va en la dirección y la
- * AUTENTICIDAD la da la firma con el secreto del webhook de ese negocio
- * (`Stripe-Signature`, HMAC-SHA256, 5 minutos de tolerancia): sin firma
- * válida, 400 sin efectos. Idempotente: Stripe repite avisos.
- */
+/** Verifica y guarda el aviso antes de responder; el worker aplica y reintenta. */
 export async function POST(req: Request, { params }: Params) {
   const { orgId } = await params;
   if (!/^org_[a-z0-9]{10,40}$/.test(orgId)) return new Response(null, { status: 404 });
@@ -30,23 +26,36 @@ export async function POST(req: Request, { params }: Params) {
   if (raw.length > 512_000) return new Response(null, { status: 413 });
   return runWithOrganization(orgId, async () => {
     const creds = await getOrgCredentials(orgId, "stripe");
-    if (!creds.ok || !creds.value.webhookSecret) return new Response(null, { status: 404 });
+    if (!creds.ok || !creds.value.webhookSecret || !creds.value.accountId)
+      return new Response(null, { status: 404 });
     if (!verifyStripeSignature(raw, req.headers.get("stripe-signature"), creds.value.webhookSecret)) {
       return apiError(400, "bad_signature", "Firma inválida");
     }
-    let event: { id: string; type: string; data: { object: Record<string, unknown> } };
+    let event: unknown;
     try {
       event = JSON.parse(raw);
     } catch {
       return apiError(400, "invalid_body", "JSON inválido");
     }
-    if (!event?.id || typeof event.type !== "string" || !event.data?.object) return apiError(400, "invalid_body", "Aviso incompleto");
-    try {
-      await applyStripeEvent(orgId, event);
-    } catch (err) {
-      // 500: Stripe lo reintenta (varias horas).
-      log.error("no se pudo aplicar un aviso de Stripe", { org: orgId, type: event.type, err });
-      return new Response(null, { status: 500 });
+    const scope = { organizationId: orgId, accountId: creds.value.accountId, livemode: creds.value.livemode };
+    const reference = stripeWebhookReference(scope, event);
+    if (!reference.ok) {
+      return apiError(400, reference.code, reference.code === "mode" ? "Cuenta o modo incorrecto" : "Aviso incompleto");
+    }
+    if (reference.payload) {
+      let id: string | null;
+      try {
+        id = await enqueueWebhookEvent("stripe", reference.payload);
+      } catch {
+        log.error("no se pudo guardar un aviso de Stripe", { org: orgId, type: reference.payload.event.type });
+        return new Response(null, { status: 500 });
+      }
+      if (id) processSoon(id, after);
+    }
+    if (creds.value.webhookEndpointId) {
+      await markStripeWebhookReceived({ ...scope, webhookEndpointId: creds.value.webhookEndpointId }).catch(() => {
+        log.warn("no se pudo registrar la recepción del aviso de Stripe", { org: orgId });
+      });
     }
     return new Response(null, { status: 200 });
   });

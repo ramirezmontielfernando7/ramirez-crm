@@ -27,8 +27,12 @@ export async function POST(req: Request, { params }: Params) {
   if (!(await isOrgActive(organizationId)) || !(await orgHasPagos(organizationId))) {
     return apiError(404, "not_found", "Este link no existe.");
   }
+  const attempt = req.headers.get("x-payment-attempt");
+  if (attempt && !/^[a-f0-9-]{36}$/.test(attempt)) return apiError(400, "invalid", "Intento inválido");
   try {
-    const result = await runWithOrganization(organizationId, () => startCheckout(organizationId, token));
+    const result = await runWithOrganization(organizationId, () =>
+      startCheckout(organizationId, token, attempt ?? undefined),
+    );
     return Response.json(result);
   } catch (err) {
     if (err instanceof PaymentsError) {
