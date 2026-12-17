@@ -614,6 +614,9 @@ export function ContactsClient() {
 
       {managing && viewer.can("contacts.bulk") && (
         <BulkDialog
+            distribution={canAssign && seesTeam ? {
+              filters: filterParams().toString(), assignees, tags: allTags, stages,
+            } : undefined}
           selected={[...selected]}
           initialTag={allTags.some((t) => t.id === tagFilter && !t.system) ? tagFilter : ""}
           onClose={() => setManaging(false)}
