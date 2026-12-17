@@ -1,4 +1,4 @@
-import { and, eq, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { schema } from "@/lib/db";
 import { normalizeText, phoneSearchDigits } from "@/lib/search";
 import { WA_CONSENT_VALUES, type WaConsent } from "@/lib/tags";
@@ -32,6 +32,8 @@ export type ContactFilter = {
   /** Sin etiquetas visibles; las marcas automáticas de carga no cuentan. */
   untagged?: boolean;
   source?: SourceFilter;
+  /** Cómo se sincronizó, independiente de la fuente de captación. */
+  origin?: "coexistence" | "agenda" | "historial";
   consent?: WaConsent;
   /** Quién lo atiende: un `user.id`, o `"none"` = sin asignar. */
   assignee?: string;
@@ -52,6 +54,10 @@ export function filterFromSearchParams(params: URLSearchParams): ContactFilter |
     return { error: "Elige una etiqueta o Sin etiquetas, no ambas" };
   }
   const source = params.get("source")?.trim() || undefined;
+  const origin = params.get("origin");
+  if (params.getAll("origin").length > 1 || (origin !== null && origin !== "coexistence" && origin !== "agenda" && origin !== "historial")) {
+    return { error: "Origen de sincronización no válido" };
+  }
   const consent = params.get("consent")?.trim() || undefined;
   const assignee = params.get("assignee")?.trim() || undefined;
   if (assignee && assignee.length > 100) return { error: "Asesor no válido" };
@@ -65,6 +71,7 @@ export function filterFromSearchParams(params: URLSearchParams): ContactFilter |
     tagIds: tagIds.length ? tagIds.slice(0, 50) : undefined,
     ...(untagged === "true" ? { untagged: true } : {}),
     source: source as SourceFilter | undefined,
+    ...(origin ? { origin } : {}),
     consent: consent as WaConsent | undefined,
     assignee,
   };
@@ -105,6 +112,12 @@ export function contactFilterConditions(filter: ContactFilter): SQL[] {
           sql`, `
         )})
     )`);
+  }
+  if (filter.origin) {
+    const agenda = isNotNull(schema.contact.waAgendaSyncedAt);
+    const historial = isNotNull(schema.contact.waHistorySyncedAt);
+    out.push(eq(schema.contact.channel, "whatsapp"));
+    out.push(filter.origin === "agenda" ? agenda : filter.origin === "historial" ? historial : or(agenda, historial)!);
   }
   if (filter.source) {
     if (filter.source === "anuncio") {

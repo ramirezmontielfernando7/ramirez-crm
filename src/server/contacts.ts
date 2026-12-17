@@ -22,6 +22,11 @@ export function serializeContact(
     id: c.id,
     name: c.name,
     phone: c.phone,
+    ...(c.channel === "whatsapp" && (c.waAgendaSyncedAt || c.waHistorySyncedAt) ? {
+      coexistence: c.waAgendaSyncedAt
+        ? c.waHistorySyncedAt ? "ambos" as const : "agenda" as const
+        : "historial" as const,
+    } : {}),
     notes: c.notes,
     stageName,
     archivedAt: c.archivedAt?.toISOString() ?? null,

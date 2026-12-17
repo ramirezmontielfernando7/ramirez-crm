@@ -269,6 +269,9 @@ export const contact = pgTable(
     phone: text("phone"),
     /** Business-Scoped User ID si se conoce (003). */
     waUserId: text("wa_user_id"),
+    /** Primer evento confirmado de Coexistencia: no implica alta nueva, fuente ni consentimiento. */
+    waAgendaSyncedAt: timestamp("wa_agenda_synced_at"),
+    waHistorySyncedAt: timestamp("wa_history_synced_at"),
     name: text("name").notNull(),
     /**
      * Quién puso este nombre.
