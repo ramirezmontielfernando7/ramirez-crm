@@ -373,11 +373,15 @@ async function main() {
   pagado.created -= 120; // La entrega ocurre después del pago.
   ok("el pago confirmado se acepta (200)", (await hook(pagado)).status === 200);
   ok("…y repetirlo no duplica nada (idempotente)", (await hook(pagado)).status === 200 && (await sql`select count(*)::int as n from payment_checkout where link_id = ${link?.id}`)[0].n === 1);
-  ok("el trabajador aplica el aviso de pago", await hasta(async () =>
-    (await sql`select status from payment_checkout where stripe_session_id = ${ses.id}`)[0]?.status === "paid"));
-  const [pd] = await sql`select status, paid_at from payment_checkout where stripe_session_id = ${ses.id}`;
-  ok("el cobro queda «pagado» con fecha", pd?.status === "paid" && pd.paid_at?.getTime() === pagado.created * 1000, JSON.stringify(pd));
-  ok("…y un aviso tardío de «vencida» ya no lo mueve (monotónico)", (await hook(evento("checkout.session.expired", { id: ses.id }))).status === 200 && (await sql`select status from payment_checkout where stripe_session_id = ${ses.id}`)[0].status === "paid");
+  // Otro aviso (p. ej. expired) puede releer la sesión ya pagada antes
+  // de que se procese la evidencia fechada de async_payment_succeeded.
+  const leerPago = async () => (await sql`select status, paid_at from payment_checkout where stripe_session_id = ${ses.id}`)[0];
+  const confirmado = (p) => p?.status === "paid" && p.paid_at?.getTime() === pagado.created * 1000;
+  ok("el trabajador aplica el aviso de pago con su fecha efectiva", await hasta(async () => confirmado(await leerPago())));
+  const pd = await leerPago();
+  ok("el cobro queda «pagado» con fecha", confirmado(pd), JSON.stringify(pd));
+  ok("…y un aviso tardío de «vencida» no altera el estado ni la fecha",
+    (await hook(evento("checkout.session.expired", { id: ses.id }))).status === 200 && confirmado(await leerPago()));
 
   await pend.p.reload();
   await pend.p.getByTestId("pagos-tab-paid").click();
