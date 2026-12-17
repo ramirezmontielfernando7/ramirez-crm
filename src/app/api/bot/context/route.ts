@@ -1,3 +1,4 @@
+import { activeLead } from "@/lib/db/contact-state";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { companyChat, scoped } from "@/lib/db/tenant";
@@ -102,6 +103,7 @@ export async function GET(req: Request) {
         )
         .where(
           scoped(schema.lead.organizationId, organizationId,
+            activeLead(),
             eq(schema.lead.contactId, contact.id)
           )
         )

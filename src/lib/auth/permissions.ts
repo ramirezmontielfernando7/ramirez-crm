@@ -33,7 +33,7 @@ const statements = {
    * pidió no recibir mensajes (opt_out → opt_in o desconocido). Sin él, una
    * baja se respeta siempre.
    */
-  contacts: ["export", "import", "consent_override"],
+  contacts: ["export", "import", "consent_override", "bulk"],
   /** 021 — Crear, renombrar y borrar etiquetas de contacto. */
   tags: ["manage"],
   /** 021 — Crear y lanzar campañas de envío masivo por plantilla. */
@@ -127,7 +127,7 @@ const owner = ac.newRole({
   settings: ["manage"],
   agent: ["manage"],
   users: ["manage", "read"],
-  contacts: ["export", "import", "consent_override"],
+  contacts: ["export", "import", "consent_override", "bulk"],
   tags: ["manage"],
   campaigns: ["manage"],
   assignment: ["manage"],
@@ -204,6 +204,7 @@ export type Permission =
   | "users.read"
   | "contacts.export"
   | "contacts.import"
+  | "contacts.bulk"
   | "contacts.consent_override"
   | "tags.manage"
   | "campaigns.manage"

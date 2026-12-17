@@ -56,6 +56,8 @@ const prefixes = {
   assignmentBatch: "batch",
   // 021 — etiquetas y campañas
   contactTag: "tag",
+  contactImportBatch: "cib",
+  contactBulkAction: "cba",
   campaign: "cmp",
   campaignRecipient: "cmr",
   // 022 — línea de tiempo del chat

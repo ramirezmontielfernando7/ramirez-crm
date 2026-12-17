@@ -1,3 +1,4 @@
+import { activeLead } from "@/lib/db/contact-state";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped, scopedContacts, type Access } from "@/lib/db/tenant";
@@ -38,7 +39,7 @@ export async function openOpportunity(input: OpenOpportunityInput): Promise<Open
     .select({ lead: schema.lead, stage: schema.pipelineStage })
     .from(schema.lead)
     .leftJoin(schema.pipelineStage, eq(schema.pipelineStage.id, schema.lead.stageId))
-    .where(scopedContacts(schema.lead.organizationId, input.access, schema.lead.contactId, eq(schema.lead.id, input.leadId)))
+    .where(scopedContacts(schema.lead.organizationId, input.access, schema.lead.contactId, activeLead(), eq(schema.lead.id, input.leadId)))
     .limit(1);
   if (!row) return { ok: false, reason: "not_found" };
 

@@ -21,6 +21,7 @@ const MATRIZ: Record<Permission, Record<Role, boolean>> = {
   "users.manage": { owner: true, coordinador: false, asesor: false },
   "users.read": { owner: true, coordinador: true, asesor: false },
   "contacts.export": { owner: true, coordinador: true, asesor: false },
+  "contacts.bulk": { owner: true, coordinador: false, asesor: false },
   "contacts.import": { owner: true, coordinador: true, asesor: false },
   "tags.manage": { owner: true, coordinador: true, asesor: false },
   "campaigns.manage": { owner: true, coordinador: true, asesor: false },

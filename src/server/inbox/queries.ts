@@ -1,3 +1,4 @@
+import { activeLead, activeProspectContact } from "@/lib/db/contact-state";
 import { and, count, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { companyChat, scopedContacts, scopedConversations, seesAllChats, type Access } from "@/lib/db/tenant";
@@ -193,6 +194,7 @@ const contactoDeLaEmpresa = eq(schema.contact.organizationId, schema.conversatio
  * (conteos, selector de etapas) la búsqueda lateral costaba una consulta por chat.
  */
 const leadDelContacto = and(
+  activeProspectContact(),
   eq(schema.lead.organizationId, schema.conversation.organizationId),
   eq(schema.lead.contactId, schema.contact.id)
 );
@@ -290,7 +292,7 @@ function leadActualDe(access: Access) {
         eq(schema.pipelineStage.id, schema.lead.stageId)
       )
     )
-    .where(scopedContacts(schema.lead.organizationId, access, schema.lead.contactId, eq(schema.lead.contactId, schema.contact.id)))
+    .where(scopedContacts(schema.lead.organizationId, access, schema.lead.contactId, activeLead(), eq(schema.lead.contactId, schema.contact.id)))
     .limit(1)
     .as("lead_actual");
 }

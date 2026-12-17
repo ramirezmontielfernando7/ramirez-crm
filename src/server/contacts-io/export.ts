@@ -1,3 +1,4 @@
+import { activeLead } from "@/lib/db/contact-state";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import type { SessionContext } from "@/lib/auth/session";
 import { toCsv } from "@/lib/csv";
@@ -46,7 +47,7 @@ export async function exportContactsCsv(
     .select({ contactId: schema.lead.contactId, stageName: schema.pipelineStage.name })
     .from(schema.lead)
     .innerJoin(schema.pipelineStage, eq(schema.pipelineStage.id, schema.lead.stageId))
-    .where(scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId));
+    .where(scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId, activeLead()));
   const stageByContact = new Map(leadStages.map((r) => [r.contactId, r.stageName]));
   const stageContactIds = stage ? leadStages.filter((r) => r.stageName === stage).map((r) => r.contactId) : null;
 
@@ -63,6 +64,7 @@ export async function exportContactsCsv(
               schema.contact.id,
               contactSearchCondition(q),
               stageContactIds ? inArray(schema.contact.id, stageContactIds) : undefined,
+              sql`${schema.contact.trashedByAction} is null`,
               query.includeArchived ? undefined : sql`${schema.contact.archivedAt} is null`,
               ...contactFilterConditions(query.filter)
             )

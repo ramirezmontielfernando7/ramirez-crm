@@ -1,3 +1,4 @@
+import { activeLead, activeProspectContact } from "@/lib/db/contact-state";
 import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
@@ -57,6 +58,8 @@ export const GET = withAuth(async (session, req: Request) => {
   const conditions = [
     search,
     enLaEtapa,
+    stage ? activeProspectContact() : undefined,
+    isNull(schema.contact.trashedByAction),
     includeArchived ? undefined : isNull(schema.contact.archivedAt),
     ...contactFilterConditions(filter),
   ];
@@ -124,6 +127,7 @@ export const GET = withAuth(async (session, req: Request) => {
               schema.lead.organizationId,
               session.access,
               schema.lead.contactId,
+              activeLead(),
               inArray(schema.lead.contactId, visibleIds)
             )
           ),

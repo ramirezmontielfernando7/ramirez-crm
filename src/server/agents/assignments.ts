@@ -1,3 +1,4 @@
+import { activeLead } from "@/lib/db/contact-state";
 import { and, asc, eq } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { getDb, schema, withTenant } from "@/lib/db";
@@ -241,7 +242,7 @@ export async function stageAgentForContact(organizationId: string, contactId: st
       schema.agent,
       and(eq(schema.agent.organizationId, schema.agentStageAssignment.organizationId), eq(schema.agent.id, schema.agentStageAssignment.agentId))
     )
-    .where(scoped(schema.lead.organizationId, organizationId, eq(schema.lead.contactId, contactId)))
+    .where(scoped(schema.lead.organizationId, organizationId, activeLead(), eq(schema.lead.contactId, contactId)))
     .limit(1);
   if (!row) return { ok: false, reason: "no_assignment" };
   const problem = assignmentProblem(row.agent);

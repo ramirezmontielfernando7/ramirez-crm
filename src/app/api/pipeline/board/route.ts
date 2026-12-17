@@ -1,3 +1,4 @@
+import { activeLead, activeProspectContact } from "@/lib/db/contact-state";
 import { and, asc, eq, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { withAuth } from "@/lib/api";
@@ -42,7 +43,7 @@ export const GET = withAuth(async (session, req: Request) => {
     .innerJoin(schema.contact, eq(schema.contact.id, schema.lead.contactId))
     .where(
       and(
-        scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId),
+        scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId, activeProspectContact()),
         onlyStage ? eq(schema.lead.stageId, onlyStage) : undefined,
         search
       )
@@ -83,7 +84,7 @@ export const GET = withAuth(async (session, req: Request) => {
       and(eq(origin.id, schema.lead.conversationId), eq(origin.isTest, false))
     )
     // 020: el asesor ve SOLO sus tarjetas; las etapas son de todos.
-    .where(and(scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId), sql`${ranked.rn} > ${offset}`, lte(ranked.rn, offset + take)))
+    .where(and(scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId, activeProspectContact()), sql`${ranked.rn} > ${offset}`, lte(ranked.rn, offset + take)))
     .orderBy(asc(schema.lead.position), asc(schema.lead.id));
 
   // La moneda del negocio viaja con el tablero: el cliente suma sus columnas y
@@ -99,7 +100,7 @@ export const GET = withAuth(async (session, req: Request) => {
       totalCents: sql<number>`coalesce(sum(${schema.lead.amountCents}) filter (where ${schema.lead.amountCents} is not null and coalesce(${schema.lead.currency}, ${currency}) = ${currency}), 0)::float8`,
     })
     .from(schema.lead)
-    .where(scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId))
+    .where(scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId, activeLead()))
     .groupBy(schema.lead.stageId);
   // Etiquetas de cada tarjeta (ronda 3): una sola consulta para todo el tablero.
   const tagsByContact = await tagsForContacts(

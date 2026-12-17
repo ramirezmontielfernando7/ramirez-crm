@@ -1,3 +1,4 @@
+import { activeProspectContact } from "@/lib/db/contact-state";
 import { and, eq, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -92,6 +93,7 @@ function eligibleBase(): SQL[] {
     eq(schema.contact.channel, "whatsapp"),
     isNull(schema.contact.waGroupJid),
     isNull(schema.contact.archivedAt),
+    activeProspectContact(),
     notLabContact(schema.contact.id),
     or(isNotNull(schema.contact.phone), isNotNull(schema.contact.waUserId))!,
     // 046: un contacto privado de un «Mi número» no es del CRM: jamás recibe campañas.
@@ -145,7 +147,7 @@ export async function audienceBreakdown(
   const rows = await getDb()
     .select({
       reason: sql<string>`case
-        when ${schema.contact.archivedAt} is not null then 'archived'
+        when ${schema.contact.archivedAt} is not null or not (${activeProspectContact()}) then 'archived'
         when ${schema.contact.phone} is null and ${schema.contact.waUserId} is null then 'invalid'
         when ${schema.contact.waConsent} = 'opt_out' then 'optOut'
         when ${schema.contact.waConsent} <> 'opt_in' then 'noConsent'

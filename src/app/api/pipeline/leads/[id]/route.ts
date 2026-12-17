@@ -1,3 +1,4 @@
+import { activeLead } from "@/lib/db/contact-state";
 import { isActiveLossReason } from "@/server/leads/loss-reasons";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
@@ -53,6 +54,7 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
         schema.lead.organizationId,
         session.access,
         schema.lead.contactId,
+        activeLead(),
         eq(schema.lead.id, id)
       )
     )
