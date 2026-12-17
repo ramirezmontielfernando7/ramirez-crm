@@ -101,8 +101,10 @@ export function OnboardingCard({
                 )}>
                   {s.done ? <><Check className="h-4 w-4" aria-hidden /><span className="sr-only">Listo</span></> : i + 1}
                 </span>
-                <span className={cn("flex-1 text-[14.5px] font-medium", s.done && "text-text-3")}>{step.title}</span>
-                {!s.done && step.minutes && <span className="text-xs text-text-3">{step.minutes} min</span>}
+                <span className={cn("flex-1 text-[14.5px] font-medium", s.done && (open ? "text-text-2" : "text-text-3"))}>{step.title}</span>
+                {!s.done && step.minutes && (
+                  <span className={cn("text-xs", open ? "text-text-2" : "text-text-3")}>{step.minutes} min</span>
+                )}
                 <ChevronRight aria-hidden className={cn("h-4 w-4 text-text-3", open && "rotate-90")} />
               </button>
               {open && (
