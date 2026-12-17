@@ -8,6 +8,8 @@ import { setAssignmentMode } from "@/server/assignment/settings";
 import {
   contactImportResult, contactImportTick, enqueueContactImport, latestContactImport,
 } from "@/server/contacts-io/jobs";
+import { inspectImportRows } from "@/server/contacts-io/import";
+import { validateImport } from "@/server/contacts-io/validate";
 import * as leads from "@/server/inbox/lead-activity";
 import { borrarOrganizaciones, crearOrganizacion } from "./fixtures";
 
@@ -175,6 +177,61 @@ describe("importación de contactos en segundo plano", () => {
     expect(await row(job.id)).toMatchObject({ status: "failed", payload: null });
     expect(await within(() => getDb().$count(schema.contactTagAssignment, eq(schema.contactTagAssignment.organizationId, org)))).toBe(0);
     expect(await within(() => getDb().$count(schema.contact, eq(schema.contact.organizationId, org)))).toBe(0);
+  });
+
+  it("completa nombres provisionales y notas una vez sin modificar nombres manuales ni duplicar prospectos", async () => {
+    const first = (await submit(randomUUID(), {
+      text: "nombre,telefono,observaciones\n,524620000101,Inicial\nNombre manual,524620000102,",
+    }))!;
+    await contactImportTick();
+    expect(await result(first.id)).toMatchObject({ created: 2, leadsCreated: 2 });
+    const read = () => within(() => getDb().select().from(schema.contact)
+      .where(eq(schema.contact.organizationId, org)).orderBy(schema.contact.waIdentity));
+    expect((await read())[0]).toMatchObject({ name: "524620000101", nameSource: "perfil" });
+    const text = "teléfono,nombre,Alternativo,Empresa\n524620000101,Inés,+45 12 34 56 78,Ejemplo\n524620000102,,,";
+    const preview = await within(() => inspectImportRows(org, validateImport(text).rows));
+    expect(preview).toMatchObject({ existing: 2, changed: 1, provisional: 0 });
+    for (const changed of [1, 0]) {
+      const job = (await submit(randomUUID(), { text }))!;
+      await contactImportTick();
+      expect(await result(job.id)).toMatchObject({
+        created: 0, updated: 2, changed, leadsCreated: 0, failed: 0, batchId: expect.any(String),
+      });
+    }
+    const [a, b] = await read();
+    expect(a).toMatchObject({ name: "Inés", nameSource: "manual",
+      notes: "observaciones: Inicial\nAlternativo: +45 12 34 56 78\nEmpresa: Ejemplo" });
+    expect(b).toMatchObject({ name: "Nombre manual", nameSource: "manual" });
+    expect(await within(() => getDb().$count(schema.lead, eq(schema.lead.organizationId, org)))).toBe(2);
+  });
+
+  it("no expone bajas privadas ni recorta notas al reimportar", async () => {
+    const direct = newId("directNumber");
+    const names = ["Privado", "Notas"];
+    await within(async () => {
+      await getDb().insert(schema.directNumber).values({ id: direct, organizationId: org, userId: advisors[0]! });
+      await getDb().insert(schema.contact).values(names.map((name, i) => ({
+        id: newId("contact"), name, organizationId: org, waIdentity: String(524620000101 + i),
+        privateToNumberId: i === 0 ? direct : null, notes: i ? "x".repeat(4000) : null, waConsent: "opt_out" as const,
+      })));
+    });
+    const text = "telefono,nota\n524620000101,foo\n524620000102,bar\n524620000103,ejemplo";
+    const preview = await within(() => inspectImportRows(org, validateImport(text).rows));
+    expect(preview).toMatchObject({ existing: 0, provisional: 1, optOut: { count: 0 } });
+    expect(preview.failures).toHaveLength(2);
+    const job = (await submit(randomUUID(), { text, optOutTreatment: "opt_in" }))!;
+    await contactImportTick();
+    const summary = await result(job.id);
+    expect(summary).toMatchObject({ created: 1, updated: 0, failed: 2, leadsCreated: 1 });
+    expect(summary?.failures[1]?.cells).toEqual(["524620000102", "bar"]);
+    expect(JSON.stringify([summary, preview])).not.toContain("Privado");
+    await within(async () => {
+      const [privateContact, full] = await getDb().select().from(schema.contact)
+        .where(eq(schema.contact.organizationId, org)).orderBy(schema.contact.waIdentity);
+      expect(privateContact).toMatchObject({ privateToNumberId: direct, waConsent: "opt_out" });
+      expect(full).toMatchObject({ notes: "x".repeat(4000), waConsent: "opt_out" });
+      expect(await getDb().$count(schema.contactImportMember, eq(schema.contactImportMember.organizationId, org))).toBe(1);
+    });
   });
 
   it("al agotar tres intentos borra la carga y deja pasar una nueva", async () => {
