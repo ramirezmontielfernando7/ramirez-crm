@@ -23,7 +23,9 @@ export const ACTION_LABEL: Record<string, string> = {
   "ai_settings.changed": "cambió los modelos de IA, sus precios o el presupuesto",
   "plans.changed": "cambió el nombre, el precio o lo que incluye un plan",
   "plan.requested": "pidió cambiar de plan (cobro manual: hay que contactarle)",
-  "organization.self_erased": "borró todos sus datos desde Ajustes (irreversible; la cuenta y sus archivos ya no existen)",
+  "organization.self_erased": "eliminó el negocio desde Ajustes",
+  "organization.self_erase_cleanup_requested": "eliminó el negocio y solicitó la limpieza de sus archivos locales",
+  "organization.self_erase_cleanup_completed": "finalizó la limpieza de archivos locales",
   "connection.requested": "pidió que le conectemos su WhatsApp (hay que contactarle)",
   "organization.ai_changed": "cambió el modelo o el tope en dólares de IA",
   "link.activation_created": "generó un enlace de activación",
@@ -63,6 +65,7 @@ export function AuditLog() {
               <span className="font-medium">{e.actorEmail ?? "—"}</span>
               <span>{ACTION_LABEL[e.action] ?? e.action}</span>
               {e.targetOrgName && <span>· {e.targetOrgName}</span>}
+              {e.action.startsWith("organization.self_erase_cleanup_") && <span>· {e.targetOrgId}</span>}
               {e.targetUserEmail && <span className="text-text-2">· {e.targetUserEmail}</span>}
               {e.ip && <span className="text-text-3">· {e.ip}</span>}
             </li>

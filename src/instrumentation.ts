@@ -30,6 +30,8 @@ export async function register(): Promise<void> {
     const { backfillOrgModules } = await import("@/server/modules/store");
     await backfillOrgModules();
     await checkMediaDir();
+    const { startErasedFilesRecovery } = await import("@/server/platform-admin/self-erase");
+    startErasedFilesRecovery();
     await cleanupOrphanRuns();
     await resumeSendingCampaigns();
     // Conexión directa (PR 3): los mensajes «En cola» salen a su hora; lo

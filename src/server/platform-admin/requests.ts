@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, sql, count, desc, eq, inArray } from "drizzle-orm";
 import { getSystemDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { logger } from "@/lib/log";
@@ -76,10 +76,12 @@ export async function requesterInfo(organizationId: string, userId: string) {
   return { org: org ?? { id: organizationId, name: "(sin nombre)" }, user: who ?? null };
 }
 
-export async function listPlatformRequests(opts: { status?: RequestStatus; limit?: number } = {}): Promise<RequestDto[]> {
+export async function listPlatformRequests(opts: { status?: RequestStatus; limit?: number; offset?: number; oldest?: boolean } = {}): Promise<RequestDto[]> {
+  const order = opts.oldest ? asc : desc;
   const q = sys().select().from(schema.platformRequest);
   const rows = await (opts.status ? q.where(eq(schema.platformRequest.status, opts.status)) : q)
-    .orderBy(desc(schema.platformRequest.createdAt))
+    .orderBy(order(schema.platformRequest.createdAt), order(schema.platformRequest.id))
+    .offset(opts.offset ?? 0)
     .limit(Math.min(opts.limit ?? 200, 500));
   return rows.map(toDto);
 }
@@ -99,7 +101,7 @@ export async function countOpenRequests(): Promise<{ new: number; inProgress: nu
 
 export async function updatePlatformRequest(
   id: string,
-  patch: { status?: RequestStatus; note?: string | null }
+  patch: { status?: RequestStatus; note?: string | null; revision?: string }
 ): Promise<RequestDto | null> {
   const now = new Date();
   const set: Partial<typeof schema.platformRequest.$inferInsert> = { updatedAt: now };
@@ -110,8 +112,10 @@ export async function updatePlatformRequest(
   if (patch.note !== undefined) set.note = patch.note;
   const [row] = await sys()
     .update(schema.platformRequest)
-    .set(set)
-    .where(and(eq(schema.platformRequest.id, id)))
+    .set({ ...set, updatedAt: sql`greatest(clock_timestamp()::timestamp, ${schema.platformRequest.updatedAt} + interval '1 millisecond')` })
+    .where(and(eq(schema.platformRequest.id, id), patch.revision
+      ? sql`date_trunc('milliseconds', ${schema.platformRequest.updatedAt}) = ${patch.revision}::timestamp`
+      : undefined))
     .returning();
   return row ? toDto(row) : null;
 }

@@ -98,6 +98,7 @@ export type OrgUsageDetail = {
 export type Member = { userId: string; name: string; email: string; role: string };
 
 export type AuditEntry = {
+  targetOrgId: string | null;
   id: string;
   at: string;
   actorEmail: string | null;

@@ -26,11 +26,11 @@ function StageDotMark({ color, name, className }: { color: string | null | undef
   return <span className={cn("h-2 w-2 shrink-0 rounded-full", d.className, className)} style={d.style} aria-hidden />;
 }
 
-/** UNA medida para las cápsulas: 20 px de alto, relleno suave en vez de borde. */
+/** UNA medida para las cápsulas: 24 px de alto, relleno suave en vez de borde. */
 const CAPSULE =
-  "relative inline-flex h-[18px] max-w-full items-center gap-1 rounded-full px-2 text-[11px] font-medium leading-none transition-colors " +
+  "relative inline-flex min-h-6 min-w-6 max-w-full items-center gap-1 rounded-full px-2 text-[11px] font-medium leading-none transition-colors " +
   // Zona de toque más grande que la píldora (20 px es poco para un dedo).
-  "before:absolute before:-inset-x-0.5 before:-inset-y-1.5 before:content-[''] " +
+  "before:absolute before:inset-0 before:content-[''] " +
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 export type PatchRow = (id: string, patch: Partial<ConversationDto>) => void;

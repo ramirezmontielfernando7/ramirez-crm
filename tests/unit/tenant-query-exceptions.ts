@@ -177,7 +177,7 @@ export const TENANT_QUERY_EXCEPTIONS: Record<string, { max: number; motivo: stri
       "Turno del agente: carga la conversación por id (lo encoló la ingesta de esa organización) y DERIVA la organización de la fila; lo demás va por ese id.",
   },
   "server/lab/runner.ts": {
-    max: 9,
+    max: 7,
     motivo:
       "Laboratorio: corre sobre la corrida/casos/conversaciones de prueba que el propio runner creó con la organización del Propietario que la lanzó.",
   },

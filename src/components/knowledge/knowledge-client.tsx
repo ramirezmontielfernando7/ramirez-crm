@@ -71,7 +71,7 @@ export function KnowledgeClient({ documents = true }: { documents?: boolean } = 
     }>(`/api/knowledge?${params}`);
     setLoaded(true);
     if (!res.ok) {
-      setError(`No se pudo cargar Conocimientos: ${res.error}`);
+      setError(`No se pudo cargar la Biblioteca: ${res.error}`);
       return;
     }
     setError(null);
@@ -168,7 +168,7 @@ export function KnowledgeClient({ documents = true }: { documents?: boolean } = 
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar por título o contenido…"
-              aria-label="Buscar en Conocimientos"
+              aria-label="Buscar en la Biblioteca"
               className="pl-8"
             />
           </div>

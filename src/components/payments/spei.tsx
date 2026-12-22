@@ -1,6 +1,8 @@
 "use client";
 import { useViewer } from "@/components/viewer-context";
-import { useCallback, useEffect, useState } from "react";
+import { paymentRange } from "@/lib/payments-page";
+import { PaymentZone, usePaymentDate } from "./payment-zone";
+import { useCallback, useContext, useEffect, useState } from "react";
 import { Landmark, Copy, ArrowDownLeft, CheckCircle2, RefreshCw, MessageCircle, Link2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +11,6 @@ import { formatMoneyCents, parseMoneyToCents } from "@/lib/money";
 import { METHOD_LABEL } from "@/lib/payments";
 import { bankText, greeting, type Bank, type Instructions, type Movement, type Ledger } from "@/lib/spei";
 const money = (n: number) => formatMoneyCents(n, "MXN");
-const date = (iso: string) => new Date(iso).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" });
 const states: Record<string, string> = {
   funded: "Depósito recibido",
   applied_to_payment: "Saldo aplicado",
@@ -39,6 +40,7 @@ export function BankCard({
   received?: number;
   last?: string;
 }) {
+  const date = usePaymentDate();
   const [notice, setNotice] = useState(""),
     [edit, setEdit] = useState(false),
     [message, setMessage] = useState(() => details ? `${greeting(bank)}\n\nEnlace SPEI de importe libre\n${details.url}` : greeting(bank));
@@ -153,6 +155,7 @@ export function BankCard({
   );
 }
 function Settlement({ m }: { m: Movement }) {
+  const date = usePaymentDate();
   const [payout, setPayout] = useState("");
   const [result, setResult] = useState("");
   const [busy, setBusy] = useState(false);
@@ -213,6 +216,7 @@ function Settlement({ m }: { m: Movement }) {
   );
 }
 function Movements({ rows, canManage }: { rows: Movement[]; canManage: boolean }) {
+  const date = usePaymentDate();
   return (
     <div className="divide-y">
       {!rows.length && <p className="py-4 text-sm text-text-3">Sin movimientos para esta selección.</p>}
@@ -253,16 +257,19 @@ function Movements({ rows, canManage }: { rows: Movement[]; canManage: boolean }
   );
 }
 export function Transfers({
+  refreshAt,
   conversation,
   onNotice,
   canManage = false,
   create = false,
 }: {
+  refreshAt?: number;
   conversation?: string;
   onNotice?: (line: string) => void;
   canManage?: boolean;
   create?: boolean;
 }) {
+  const date = usePaymentDate();
   const { can } = useViewer();
   const [data, setData] = useState<Ledger & { contactId?: string }>(),
     [error, setError] = useState(""),
@@ -278,26 +285,33 @@ export function Transfers({
     [to, setTo] = useState(""),
     [page, setPage] = useState(0),
     [search, setSearch] = useState("");
+  const zone = useContext(PaymentZone);
+  const [readError, setReadError] = useState("");
+  const [loaded, setLoaded] = useState("");
+  const query = JSON.stringify([conversation, selected, page, search, state, method, from, to, zone]);
+  const invalidRange = !paymentRange(from, to, zone);
+  const current = loaded === query && !invalidRange && !readError;
   const load = useCallback(
     async (signal: AbortSignal) => {
       const params = new URLSearchParams({ page: String(page), search, state, method });
       if (conversation) params.set("conversation", conversation);
       else if (selected) params.set("contact", selected);
-      if (from) params.set("from", new Date(from + "T00:00").toISOString());
-      if (to) {
-        const end = new Date(to + "T00:00");
-        end.setDate(end.getDate() + 1);
-        params.set("to", end.toISOString());
-      }
+      const range = paymentRange(from, to, zone);
+      if (!range) return;
+      if (range.from) params.set("from", range.from);
+      if (range.to) params.set("to", range.to);
       const r = await fetchJson<Ledger & { contactId?: string }>(
         api + "?" + params,
         { signal },
       );
       if (signal.aborted) return;
       if (!r.ok) {
-        setError(r.error);
+        setReadError(r.error);
+        if ([401, 403, 404].includes(r.status)) setData(undefined);
         return;
       }
+      setLoaded(query);
+      setReadError("");
       setData(r.data);
       if (onNotice) {
         const last = r.data.movements
@@ -314,7 +328,7 @@ export function Transfers({
         );
       }
     },
-    [conversation, onNotice, selected, page, search, state, method, from, to],
+    [conversation, onNotice, selected, page, search, state, method, from, to, query, date, zone],
   );
   const [version, refresh] = useState(0);
   useEffect(() => {
@@ -329,7 +343,7 @@ export function Transfers({
       c.abort();
       clearTimeout(timer);
     };
-  }, [load, version]);
+  }, [load, version, refreshAt]);
 
   const contactId = data?.contactId || selected;
   const profile = data?.profiles.find((p) => p.contactId === contactId);
@@ -404,8 +418,9 @@ export function Transfers({
   }
   if (!data)
     return (
-      <p role="status" className="text-sm">
-        {error || "Consultando movimientos…"}
+      <p role={readError ? "alert" : "status"} className="text-sm">
+        {readError || error || "Consultando movimientos…"}
+        {readError && <Button variant="outline" onClick={() => refresh((n) => n + 1)}>Reintentar</Button>}
       </p>
     );
   const totalsNow = data.report;
@@ -415,8 +430,12 @@ export function Transfers({
   const compact = !!conversation || create;
   return (
     <section className="min-w-0 space-y-4 text-sm">
+      {invalidRange ? <p role="alert">La fecha de inicio debe ser anterior o igual a la fecha final.</p> :
+        readError ? <p role="alert" className="text-danger-text">{readError} <Button variant="outline" onClick={() => refresh((n) => n + 1)}>Reintentar</Button></p> :
+        !current && <p role="status">Consultando movimientos…</p>}
       {!compact && (
         <>
+          {current && <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
             {[
               ["Total cobrado", money(totalsNow.paid)],
@@ -443,6 +462,7 @@ export function Transfers({
               {duplicateReceipts} liga(s) de pago único registran más de un cobro confirmado. Revisa esos movimientos en Stripe.
             </p>
           )}
+          </>}
           <p className="text-xs text-text-3">
             Revisa los saldos sin venta antes de autorizar un cobro. Los depósitos y cargos se muestran por separado.
             Los totales excluyen históricos sin cuenta o modo verificados. Saldo y suscripciones son cifras
@@ -480,12 +500,12 @@ export function Transfers({
         </p>
       )}
       {notice && <p role="status">{notice}</p>}
-      {conversation && lastDeposit && (
+      {current && conversation && lastDeposit && (
         <p role="status" className="rounded-xl bg-brand-tint p-3 text-brand-ink">
           Último depósito · {money(lastDeposit.amount)} · {date(lastDeposit.at)}
         </p>
       )}
-      {contactId && (
+      {current && contactId && (
         <div className="space-y-3">
           {create && (
             <button className="text-xs underline" disabled={busy} onClick={() => select("")}>
@@ -579,7 +599,7 @@ export function Transfers({
       )}
       {(!create || contactId) && (
         <details open={!compact} className="rounded-xl border bg-card p-4">
-          <summary className="cursor-pointer font-semibold">Consultar movimientos · {data.report.count}</summary>
+          <summary className="cursor-pointer font-semibold">Consultar movimientos{current && ` · ${data.report.count}`}</summary>
           {!compact && (
             <div className="my-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
               <Input
@@ -618,8 +638,8 @@ export function Transfers({
               <Input aria-label="Hasta" type="date" value={to} onChange={(ev) => { setPage(0); setTo(ev.target.value); }} />
             </div>
           )}
-          <Movements canManage={can("payments.reports")} rows={rows} />
-          {(page > 0 || data.report.count > data.report.size) && (
+          {current && <Movements canManage={can("payments.reports")} rows={rows} />}
+          {current && (page > 0 || data.report.count > data.report.size) && (
             <nav aria-label="Páginas de movimientos" className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <Button size="sm" variant="outline" disabled={!page} onClick={() => setPage(page - 1)}>Anterior</Button>
               <span>Página {page + 1}</span>

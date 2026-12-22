@@ -217,11 +217,11 @@ await op.getByText(`Garantía ${RUN}`).waitFor({ timeout: 10000 }).catch(() => {
 ok("crear desde la UI la agrega a la lista", (await op.getByText(`Garantía ${RUN}`).count()) === 1);
 
 // Buscar desde la UI.
-await op.getByLabel("Buscar en Conocimientos").fill(`garantia ${RUN}`);
+await op.getByLabel("Buscar en la Biblioteca").fill(`garantia ${RUN}`);
 await hasta(async () => (await op.getByText(`Catálogo ${RUN}`).count()) === 0, 5000);
 ok("la búsqueda de la página filtra", (await op.getByText(`Garantía ${RUN}`).count()) === 1 && (await op.getByText(`Catálogo ${RUN}`).count()) === 0);
 await shot(op, "f2-03-busqueda");
-await op.getByLabel("Buscar en Conocimientos").fill("");
+await op.getByLabel("Buscar en la Biblioteca").fill("");
 
 // El Asesor: ve, no edita.
 const ap = asesor.page;
@@ -240,16 +240,16 @@ const ta = ap.locator("textarea[placeholder^='Escribe un mensaje']");
 await ta.waitFor({ timeout: 15000 });
 await ta.click();
 await ap.keyboard.type("/");
-const picker = ap.getByRole("dialog", { name: "Conocimientos" });
+const picker = ap.getByRole("dialog", { name: "Biblioteca" });
 await picker.waitFor({ timeout: 5000 }).catch(() => {});
 ok("«/» en el editor vacío abre Conocimientos", (await picker.count()) === 1);
 ok("…y el «/» no queda escrito", (await ta.inputValue()) === "");
-await picker.getByLabel("Buscar en Conocimientos").fill(`catalogo ${RUN}`);
+await picker.getByLabel("Buscar en la Biblioteca").fill(`catalogo ${RUN}`);
 // En `pnpm dev` el primer envío de un adjunto compila rutas (hasta ~20 s).
 await picker.getByText(`Catálogo ${RUN}`).waitFor({ timeout: 20000 });
 await shot(ap, "f2-05-slash-buscar");
 await picker.getByRole("button", { name: "Enviar archivo" }).click();
-await hasta(async () => (await ap.getByRole("dialog", { name: "Conocimientos" }).count()) === 0, 40000);
+await hasta(async () => (await ap.getByRole("dialog", { name: "Biblioteca" }).count()) === 0, 40000);
 const msgs2 = (await owner.call("GET", `/api/conversations/${conv?.id}/messages`)).json?.messages ?? [];
 const doc = msgs2.find((m) => m.direction === "out" && m.media && m.type === "document");
 ok("«Enviar archivo» manda el PDF al cliente", Boolean(doc), JSON.stringify(msgs2.map((m) => [m.type, m.status])));
@@ -258,8 +258,8 @@ await ap.getByText(`catalogo-${RUN}.pdf`).first().waitFor({ timeout: 10000 }).ca
 ok("…y se ve en el hilo", (await ap.getByText(`catalogo-${RUN}.pdf`).count()) >= 1);
 
 // Botón de libro + Insertar.
-await ap.getByRole("button", { name: "Conocimientos", exact: true }).click();
-await picker.getByLabel("Buscar en Conocimientos").fill(`garantia ${RUN}`);
+await ap.getByRole("button", { name: "Biblioteca", exact: true }).click();
+await picker.getByLabel("Buscar en la Biblioteca").fill(`garantia ${RUN}`);
 await picker.getByText(`Garantía ${RUN}`).waitFor({ timeout: 20000 });
 await picker.getByRole("button", { name: "Insertar" }).click();
 ok("«Insertar» pone el texto en el editor para revisarlo", (await ta.inputValue()).startsWith("Todos nuestros equipos tienen 12 meses"));
@@ -267,11 +267,11 @@ await shot(ap, "f2-06-insertado");
 await ta.fill("");
 
 // Enviar texto desde el picker.
-await ap.getByRole("button", { name: "Conocimientos", exact: true }).click();
-await picker.getByLabel("Buscar en Conocimientos").fill(`garantia ${RUN}`);
+await ap.getByRole("button", { name: "Biblioteca", exact: true }).click();
+await picker.getByLabel("Buscar en la Biblioteca").fill(`garantia ${RUN}`);
 await picker.getByText(`Garantía ${RUN}`).waitFor({ timeout: 20000 });
 await picker.getByRole("button", { name: "Enviar texto" }).click();
-await hasta(async () => (await ap.getByRole("dialog", { name: "Conocimientos" }).count()) === 0, 20000);
+await hasta(async () => (await ap.getByRole("dialog", { name: "Biblioteca" }).count()) === 0, 20000);
 await ap.getByText("Todos nuestros equipos tienen 12 meses").first().waitFor({ timeout: 10000 }).catch(() => {});
 ok("«Enviar texto» llega al hilo", (await ap.getByText("Todos nuestros equipos tienen 12 meses").count()) >= 1);
 await shot(ap, "f2-07-enviado");
@@ -281,7 +281,7 @@ await ta.click();
 await ap.keyboard.type("/");
 await picker.waitFor({ timeout: 5000 });
 await ap.keyboard.press("Escape");
-ok("Esc cierra el buscador", (await ap.getByRole("dialog", { name: "Conocimientos" }).count()) === 0);
+ok("Esc cierra el buscador", (await ap.getByRole("dialog", { name: "Biblioteca" }).count()) === 0);
 
 /* ── 5b · 040 Biblioteca unificada (con o sin Documentos del agente) ── */
 console.log("\n== 5b · 040 — Destinos de cada archivo ==");

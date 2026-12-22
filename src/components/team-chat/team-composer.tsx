@@ -368,8 +368,8 @@ export function TeamComposer({
             <button
               type="button"
               onClick={() => setKnowledgeOpen((v) => !v)}
-              aria-label="Conocimientos"
-              title="Compartir algo de Conocimientos"
+              aria-label="Biblioteca"
+              title="Compartir algo de la Biblioteca"
               className={cn(
                 "flex items-center rounded p-1.5 text-text-3 transition-[color,background-color,transform] duration-150 hover:bg-secondary hover:text-foreground active:scale-90",
                 knowledgeOpen && "bg-secondary text-brand",

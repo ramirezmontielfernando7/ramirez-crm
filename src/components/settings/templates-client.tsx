@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, FileText, ImagePlus, MoreHorizontal, Plus, RefreshCw, Search, SearchX, Trash2, X } from "lucide-react";
+import { AlertTriangle, FileText, ImagePlus, ChevronDown, Plus, RefreshCw, Search, SearchX, Trash2, X } from "lucide-react";
 import type { CampaignDto } from "@/lib/campaigns";
 import { cn } from "@/lib/utils";
 import { CampaignsShell } from "@/components/campaigns/campaigns-tabs";
@@ -199,7 +199,7 @@ export function TemplatesClient({ shell = false }: { shell?: boolean }) {
         />
       )}
       {syncMsg && <p className="text-xs text-muted-foreground">{syncMsg}</p>}
-      {loadError && <p className="text-sm text-destructive">{loadError}</p>}
+      {loadError && <p role="alert" className="text-sm text-destructive">{loadError}</p>}
 
       <div className="flex flex-wrap items-center gap-3">
         <label className="relative block w-full max-w-[260px]">
@@ -234,13 +234,12 @@ export function TemplatesClient({ shell = false }: { shell?: boolean }) {
       <div
         className="overflow-x-auto rounded-lg border bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         data-testid="template-list"
-        // En el teléfono la tabla se desliza a lo ancho: con teclado también.
         tabIndex={0}
         role="region"
         aria-label="Plantillas"
       >
-        <table className="w-full min-w-[760px] text-sm">
-          <thead className="bg-subtle text-left text-xs text-text-3">
+        <table className="w-full text-sm max-lg:block lg:min-w-[760px]">
+          <thead className="bg-subtle text-left text-xs text-text-3 max-lg:sr-only">
             <tr>
               <th className="px-4 py-2.5 font-medium">Nombre</th>
               <th className="px-3 py-2.5 font-medium">Categoría</th>
@@ -248,9 +247,6 @@ export function TemplatesClient({ shell = false }: { shell?: boolean }) {
               <th className="px-3 py-2.5 font-medium">Idioma</th>
               <th className="px-3 py-2.5 font-medium">Calidad</th>
               {usage && <th className="px-3 py-2.5 font-medium">Usada en</th>}
-              <th className="w-10 px-3 py-2.5">
-                <span className="sr-only">Acciones</span>
-              </th>
             </tr>
           </thead>
           {visible.map((t) => {
@@ -259,12 +255,25 @@ export function TemplatesClient({ shell = false }: { shell?: boolean }) {
             const quality = t.qualityScore ? QUALITY_CHIP[t.qualityScore] : undefined;
             const needsImage = canManage && header?.format === "IMAGE" && !t.hasHeaderImage;
             const alerts = (t.status === "rejected" && t.rejectionReason) || (t.status === "approved" && !t.sendable && t.unsendableReason);
-            const expanded = open[t.id] === true || needsImage || Boolean(alerts);
+            const expanded = open[t.id] ?? (needsImage || Boolean(alerts));
+            const detailId = `template-detail-${t.id}`;
             const n = usage?.[t.id] ?? 0;
             return (
-              <tbody key={t.id} data-testid="template-row">
-                <tr className="border-t align-middle transition-colors hover:bg-accent/50">
-                  <td className="px-4 py-3 font-mono text-[13px] font-semibold">{t.name}</td>
+              <tbody key={t.id} data-testid="template-row" className="max-lg:block">
+                <tr className="border-t align-middle transition-colors hover:bg-accent/50 max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:pb-2 max-lg:[&>td]:py-1">
+                  <td className="px-4 py-3 max-lg:w-full">
+                    <button
+                      type="button"
+                      aria-label={`${expanded ? "Ocultar" : "Ver"} detalle de ${t.name}`}
+                      aria-expanded={expanded}
+                      aria-controls={detailId}
+                      onClick={() => setOpen((o) => ({ ...o, [t.id]: !expanded }))}
+                      className="flex min-h-10 w-full items-center justify-between gap-2 rounded-md text-left font-mono text-[13px] font-semibold text-brand-text hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span className="min-w-0 break-all">{t.name}</span>
+                      <ChevronDown className={cn("h-4 w-4 shrink-0", expanded && "rotate-180")} aria-hidden />
+                    </button>
+                  </td>
                   <td className="px-3 py-3">
                     <Badge variant={t.category === "MARKETING" ? "default" : "secondary"} className={t.category === "MARKETING" ? "bg-brand-tint text-brand-text border-brand-soft" : undefined}>
                       {CATEGORY_LABEL[t.category] ?? t.category}
@@ -281,27 +290,21 @@ export function TemplatesClient({ shell = false }: { shell?: boolean }) {
                     {languageLabel(t.language)}
                   </td>
                   <td className="px-3 py-3">
+                    <span className="mr-1 text-xs lg:hidden">Calidad</span>
                     {quality ? <Badge variant={quality.variant}>{quality.label}</Badge> : <span className="text-text-3">—</span>}
                   </td>
                   {usage && <td className="px-3 py-3 text-text-2">{n === 1 ? "1 campaña" : `${n} campañas`}</td>}
-                  <td className="px-3 py-3 text-right">
-                    <button
-                      type="button"
-                      aria-label={`Ver detalle de ${t.name}`}
-                      aria-expanded={expanded}
-                      onClick={() => setOpen((o) => ({ ...o, [t.id]: !expanded }))}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-3 hover:bg-accent hover:text-foreground"
-                    >
-                      <MoreHorizontal className="h-4 w-4" />
-                    </button>
+                </tr>
+                <tr id={detailId} hidden={!expanded} className={cn("bg-subtle/60", expanded && "max-lg:block")}>
+                  <td colSpan={usage ? 6 : 5} className="break-words px-4 py-3 [overflow-wrap:anywhere] max-lg:block">
+                    {header?.format === "TEXT" && header.text && <p className="text-sm font-semibold">{header.text}</p>}
+                    {header?.format === "IMAGE" && <p className="text-xs text-muted-foreground">[Imagen en el encabezado]</p>}
+                    <p className="whitespace-pre-wrap text-sm text-muted-foreground">{t.body}</p>
                   </td>
                 </tr>
-                {expanded && (
-                  <tr className="bg-subtle/60">
-                    <td colSpan={usage ? 7 : 6} className="px-4 py-3">
-                      {header?.format === "TEXT" && header.text && <p className="text-sm font-semibold">{header.text}</p>}
-                      {header?.format === "IMAGE" && <p className="text-xs text-muted-foreground">[Imagen en el encabezado]</p>}
-                      <p className="whitespace-pre-wrap text-sm text-muted-foreground">{t.body}</p>
+                {(needsImage || Boolean(alerts)) && (
+                  <tr className="bg-subtle/60 max-lg:block">
+                    <td colSpan={usage ? 6 : 5} className="px-4 pb-3 [overflow-wrap:anywhere] max-lg:block">
                       {t.status === "rejected" && t.rejectionReason && (
                         <p className="mt-2 text-xs text-destructive">Razón del rechazo: {t.rejectionReason}</p>
                       )}
@@ -318,8 +321,7 @@ export function TemplatesClient({ shell = false }: { shell?: boolean }) {
           {visible.length === 0 && (
             <tbody>
               <tr>
-                <td colSpan={usage ? 7 : 6} className="px-4 text-center text-sm text-text-3">
-                  {/* En el teléfono la tabla se desliza de lado: el aviso se queda fijo a la vista. */}
+                <td colSpan={usage ? 6 : 5} className="px-4 text-center text-sm text-text-3">
                   <div className="sticky left-0 max-w-[calc(100vw-4rem)] sm:max-w-none">
                   {loaded && templates.length === 0 ? (
                     <EmptyState

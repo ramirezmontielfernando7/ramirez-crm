@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb, getSystemDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { runWithOrganization } from "@/lib/request-context";
-import { createLink, publicLinkOf, startCheckout, connectStripe, overview, setLinkActive } from "@/server/payments/store";
+import { createLink, publicLinkOf, startCheckout, connectStripe, overview, setLinkActive, syncPendingCheckouts } from "@/server/payments/store";
 import { refreshStripeWebhook } from "@/server/payments/stripe-readiness";
 import { STRIPE_API_VERSION, WEBHOOK_EVENTS } from "@/server/payments/stripe-api";
 import { enqueueWebhookEvent, processWebhookEvent } from "@/server/webhooks/inbox";
@@ -200,5 +200,36 @@ describe("Stripe: venta única, configuración y eventos, con proveedor simulado
     expect(panel.links.some((r) => r.id === existing.id)).toBe(true);
     await expect(sale()).rejects.toMatchObject({ code: "not_connected" });
     expect(sessions.size).toBe(0);
+  });
+
+  it("paga y pagina con el alcance del asesor, sin mezclar modos ni ocultar registros antiguos", async () => {
+    const scope = getAccess();
+    const list = (tab: "paid" | "pending", page: number) =>
+      within(() => overview(scope, { tab, page, history: 0 }));
+    const prior = await list("paid", 0);
+    const linkId = newId("paymentLink");
+    const common = { organizationId: org, stripeAccount: acct, stripeLive: false, amountCents: 2500 };
+    await within(async () => {
+      await getDb().insert(paymentLink).values({
+        ...common, id: linkId, token: org + "~" + "b".repeat(30), kind: "monthly", concept: "Historial",
+      });
+      await getDb().insert(paymentCheckout).values(Array.from({ length: 500 }, (_, n) => ({
+        ...common, linkId, id: "qa_" + org + n, stripeSessionId: "cs_synthetic_" + n,
+        stripeLive: n === 499, status: n < 101 ? "paid" as const : "open" as const,
+        createdAt: new Date(n < 101 ? "2020-01-01T00:00Z" : "2030-01-01T00:00Z"),
+      })));
+    });
+    const first = await list("paid", 0), second = await list("paid", 1);
+    expect(first.totals.paid).toBe(prior.totals.paid + 101);
+    expect(first.totals.pending).toBe(prior.totals.pending + 398);
+    expect(first.checkouts).toHaveLength(100);
+    const ids = [...first.checkouts, ...second.checkouts].map((row) => row.id);
+    expect(new Set(ids).size).toBe(first.totals.paid);
+    const restricted = await within(() => overview({ ...scope, seesAll: false }, { tab: "paid", page: 0, history: 0 }));
+    expect(restricted.checkouts.some((r) => r.linkId === linkId)).toBe(false);
+    const batch = await within(() => syncPendingCheckouts(org, [linkId], { access: scope }));
+    expect(batch).toMatchObject({ checked: 0, failed: 15, next: expect.any(String) });
+    const next = await within(() => syncPendingCheckouts(org, [linkId], { access: scope, before: batch.next! }));
+    expect(next.next).not.toBe(batch.next);
   });
 });

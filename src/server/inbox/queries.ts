@@ -658,10 +658,11 @@ export async function getConversation(access: Access, conversationId: string) {
 export async function listMessages(
   access: Access,
   conversationId: string,
-  since?: Date
+  since?: Date,
+  page?: { before?: string; take: number }
 ) {
   const db = getDb();
-  return db
+  const query = db
     .select({ message: schema.message, media: schema.mediaAsset })
     .from(schema.message)
     .leftJoin(
@@ -674,10 +675,20 @@ export async function listMessages(
         access,
         schema.message.conversationId,
         eq(schema.message.conversationId, conversationId),
-        since ? gt(schema.message.createdAt, since) : undefined
+        since ? gt(schema.message.createdAt, since) : undefined,
+        // La comparación ocurre en PostgreSQL para no truncar microsegundos.
+        page?.before ? sql`(${schema.message.createdAt}, ${schema.message.id}) < (
+          select m.created_at, m.id from "message" m
+          where m.organization_id = ${access.organizationId}
+            and m.conversation_id = ${conversationId} and m.id = ${page.before}
+        )` : undefined
       )
-    )
-    .orderBy(schema.message.createdAt);
+    );
+  if (page) {
+    const latest = await query.orderBy(desc(schema.message.createdAt), desc(schema.message.id)).limit(page.take);
+    return latest.reverse();
+  }
+  return query.orderBy(schema.message.createdAt, schema.message.id);
 }
 
 export function serializeConversation(

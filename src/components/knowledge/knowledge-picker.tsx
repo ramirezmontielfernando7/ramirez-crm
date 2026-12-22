@@ -7,7 +7,7 @@ import { fetchJson } from "@/lib/fetch-json";
 import { cn } from "@/lib/utils";
 
 /**
- * 024 — Buscador de Conocimientos para un editor de mensajes.
+ * 024 — Buscador de la Biblioteca para un editor de mensajes.
  *
  * Independiente del canal a propósito: solo devuelve la entrada y QUÉ hacer
  * con ella; quien lo monta decide cómo se entrega. Hoy lo usa el editor de la
@@ -71,7 +71,7 @@ export function KnowledgePicker({
   return (
     <div
       role="dialog"
-      aria-label="Conocimientos"
+      aria-label="Biblioteca"
       className="mb-2.5 rounded-md border bg-subtle p-2.5"
     >
       <div className="mb-2 flex items-center gap-2">
@@ -98,12 +98,12 @@ export function KnowledgePicker({
                 if (entry && !busy) pickDefault(entry);
               }
             }}
-            placeholder="Buscar en Conocimientos…"
-            aria-label="Buscar en Conocimientos"
+            placeholder="Buscar en la Biblioteca…"
+            aria-label="Buscar en la Biblioteca"
             className="w-full rounded-md border border-border-strong bg-background py-1.5 pl-7 pr-2.5 text-sm outline-none transition-[border-color,box-shadow] focus:border-brand focus:ring-[3px] focus:ring-brand-soft"
           />
         </div>
-        <button onClick={onClose} aria-label="Cerrar Conocimientos" className="rounded p-1 text-text-3 hover:bg-secondary">
+        <button onClick={onClose} aria-label="Cerrar Biblioteca" className="rounded p-1 text-text-3 hover:bg-secondary">
           <X className="h-4 w-4" strokeWidth={1.7} />
         </button>
       </div>
@@ -111,7 +111,7 @@ export function KnowledgePicker({
       {error && <p className="px-1 text-xs text-destructive">{error}</p>}
       {loaded && !error && entries.length === 0 && (
         <p className="px-1 py-2 text-xs text-text-3">
-          {query.trim() ? "Nada coincide con la búsqueda." : "Aún no hay entradas en Conocimientos."}
+          {query.trim() ? "Nada coincide con la búsqueda." : "Aún no hay entradas en la Biblioteca."}
         </p>
       )}
 

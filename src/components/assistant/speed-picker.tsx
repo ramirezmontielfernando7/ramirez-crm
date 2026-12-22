@@ -50,7 +50,7 @@ export function SpeedPicker({ value, onChange, className }: { value: AssistantSp
           onClick={() => onChange(o.value)}
           className={cn(
             "rounded-full px-3 py-1 font-medium transition-colors",
-            value === o.value ? "bg-background text-foreground shadow-sm" : "text-text-3 hover:text-foreground"
+            value === o.value ? "bg-background text-foreground shadow-sm" : "text-text-2 hover:text-foreground"
           )}
         >
           {o.label}

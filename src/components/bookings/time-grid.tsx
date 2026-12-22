@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
-import { AlertTriangle, Sparkles } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, Ban, CheckCircle2, Clock3, Sparkles, UserRoundX } from "lucide-react";
 import {
   bookingSegments,
   dayHeading,
@@ -64,6 +64,8 @@ export function TimeGrid({
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrolledFor = useRef<string | null>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  const [focused, setFocused] = useState<string | null>(null);
 
   const byDay = useMemo(() => {
     const map = new Map<string, Placed[]>();
@@ -97,73 +99,111 @@ export function TimeGrid({
   }, [ready, rangeKey, days, weeklyHours, byDay]);
 
   const multi = days.length > 1;
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !multi) return;
+    const measure = () => {
+      const left = el.scrollLeft > 1;
+      const right = el.scrollWidth - el.clientWidth - el.scrollLeft > 1;
+      setEdges((old) => old.left === left && old.right === right ? old : { left, right });
+    };
+    const resize = new ResizeObserver(measure);
+    resize.observe(el);
+    el.addEventListener("scroll", measure, { passive: true });
+    measure();
+    return () => {
+      resize.disconnect();
+      el.removeEventListener("scroll", measure);
+    };
+  }, [multi, rangeKey]);
+
+  function move(direction: -1 | 1) {
+    const el = scrollRef.current;
+    if (el) el.scrollBy({ left: direction * Math.max(88, el.clientWidth - 56) });
+  }
+
   const columns = `3.5rem repeat(${days.length}, minmax(${multi ? "5.5rem" : "0"}, 1fr))`;
 
   return (
-    <div
-      ref={scrollRef}
-      className="relative min-h-0 flex-1 overflow-auto rounded-lg border bg-card"
-      style={{ "--cal-hour": `${HOUR_PX}px` } as React.CSSProperties}
-    >
-      <div className="grid" style={{ gridTemplateColumns: columns, minWidth: multi ? "40rem" : undefined }}>
-        {/* Encabezados: pegados arriba mientras se desplaza la rejilla. Capas:
-            esquina > días > horas > columnas (cada columna aísla las suyas). */}
-        <div className="sticky left-0 top-0 z-40 flex items-end justify-end border-b border-r bg-card px-1.5 pb-1.5 font-mono text-[10px] text-text-3">
-          {tzLabel}
+    <>
+      {multi && (edges.left || edges.right) && (
+        <div className="flex shrink-0 justify-between gap-2 text-xs font-medium text-brand-text">
+          <button type="button" className="min-h-9 px-2 disabled:invisible" disabled={!edges.left} onClick={() => move(-1)}>
+            ← Días anteriores
+          </button>
+          <button type="button" className="min-h-9 px-2 disabled:invisible" disabled={!edges.right} onClick={() => move(1)}>
+            Más días →
+          </button>
         </div>
-        {days.map((day) => {
-          const h = dayHeading(day);
-          const isToday = day === today;
-          return (
-            <button
-              key={day}
-              type="button"
-              onClick={() => onOpenDay(day)}
-              disabled={!multi}
-              aria-label={`Ver el ${h.weekday} ${h.day} en la vista de día`}
-              className="sticky top-0 z-30 flex flex-col items-center gap-0.5 border-b border-l bg-card py-2 transition-colors enabled:hover:bg-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-soft"
-            >
-              <span className={cn("kicker", isToday && "text-brand-text")}>{h.weekday}</span>
-              <span
-                className={cn(
-                  "flex h-8 min-w-8 items-center justify-center rounded-full px-1 text-[17px] font-semibold tabular-nums",
-                  isToday ? "bg-brand text-brand-fg" : "text-foreground"
-                )}
+      )}
+      {focused && <p aria-hidden className="max-h-20 shrink-0 overflow-auto break-words px-2 py-1 text-xs">{focused}</p>}
+      <div
+        ref={scrollRef}
+        onFocus={(event) => setFocused(event.target.matches(":focus-visible") ? event.target.dataset.bookingSummary ?? null : null)}
+        onBlur={() => setFocused(null)}
+        className="relative min-h-0 flex-1 overflow-auto scroll-pl-14 scroll-pt-20 rounded-lg border bg-card"
+        style={{ "--cal-hour": `${HOUR_PX}px` } as React.CSSProperties}
+      >
+        <div className="grid" style={{ gridTemplateColumns: columns, minWidth: multi ? "40rem" : undefined }}>
+          {/* Encabezados: pegados arriba mientras se desplaza la rejilla. Capas:
+              esquina > días > horas > columnas (cada columna aísla las suyas). */}
+          <div className="sticky left-0 top-0 z-40 flex items-end justify-end border-b border-r bg-card px-1.5 pb-1.5 font-mono text-[10px] text-text-3">
+            {tzLabel}
+          </div>
+          {days.map((day) => {
+            const h = dayHeading(day);
+            const isToday = day === today;
+            return (
+              <button
+                key={day}
+                type="button"
+                onClick={() => onOpenDay(day)}
+                disabled={!multi}
+                aria-label={`Ver el ${h.weekday} ${h.day} en la vista de día`}
+                className="sticky top-0 z-30 flex flex-col items-center gap-0.5 border-b border-l bg-card py-2 transition-colors enabled:hover:bg-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-soft"
               >
-                {h.day}
-              </span>
-            </button>
-          );
-        })}
+                <span className={cn("kicker", isToday && "text-brand-text")}>{h.weekday}</span>
+                <span
+                  className={cn(
+                    "flex h-8 min-w-8 items-center justify-center rounded-full px-1 text-[17px] font-semibold tabular-nums",
+                    isToday ? "bg-brand text-brand-fg" : "text-foreground"
+                  )}
+                >
+                  {h.day}
+                </span>
+              </button>
+            );
+          })}
 
-        {/* Columna de horas. */}
-        <div className="sticky left-0 z-20 border-r bg-card" style={{ height: DAY_PX }}>
-          {Array.from({ length: 23 }, (_, i) => i + 1).map((h) => (
-            <span
-              key={h}
-              className="absolute right-1.5 -translate-y-1/2 font-mono text-[10.5px] text-text-3"
-              style={{ top: h * HOUR_PX }}
-            >
-              {hhmm(h * 60)}
-            </span>
+          {/* Columna de horas. */}
+          <div className="sticky left-0 z-20 border-r bg-card" style={{ height: DAY_PX }}>
+            {Array.from({ length: 23 }, (_, i) => i + 1).map((h) => (
+              <span
+                key={h}
+                className="absolute right-1.5 -translate-y-1/2 font-mono text-[10.5px] text-text-3"
+                style={{ top: h * HOUR_PX }}
+              >
+                {hhmm(h * 60)}
+              </span>
+            ))}
+          </div>
+
+          {days.map((day) => (
+            <DayColumn
+              key={day}
+              day={day}
+              placed={byDay.get(day) ?? []}
+              weeklyHours={weeklyHours}
+              nowMinutes={day === today ? nowMinutes : null}
+              narrow={multi}
+              selectedId={selectedId}
+              onSelect={onSelect}
+              onEmptySlot={onEmptySlot}
+            />
           ))}
         </div>
-
-        {days.map((day) => (
-          <DayColumn
-            key={day}
-            day={day}
-            placed={byDay.get(day) ?? []}
-            weeklyHours={weeklyHours}
-            nowMinutes={day === today ? nowMinutes : null}
-            narrow={multi}
-            selectedId={selectedId}
-            onSelect={onSelect}
-            onEmptySlot={onEmptySlot}
-          />
-        ))}
       </div>
-    </div>
+    </>
   );
 }
 
@@ -256,6 +296,8 @@ function EventBlock({
   // V-AGEN-03: el estado va en texto (y en el nombre accesible), no solo en color o tachado.
   const statusTag = b.status === "cancelada" || b.status === "no_show" ? statusLabel(b) : null;
   const showTime = !compact || cols === 1;
+  const StateIcon = { agendada: Clock3, cancelada: Ban, no_show: UserRoundX, realizada: CheckCircle2 }[b.status];
+  const summary = `${title}, ${start} a ${end}, ${statusLabel(b)}${b.isTest ? ", prueba" : ""}`;
 
   return (
     <button
@@ -264,7 +306,9 @@ function EventBlock({
         e.stopPropagation();
         onSelect(b);
       }}
-      aria-label={`${title}, ${start} a ${end}${statusTag ? `, ${statusTag}` : ""}`}
+      aria-label={summary}
+      data-booking-summary={summary}
+      title={summary}
       className={cn(
         "absolute z-10 overflow-hidden rounded-[6px] border text-left leading-tight shadow-sm transition-[box-shadow,filter] hover:brightness-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
         cols > 1 ? "px-1" : "px-1.5",
@@ -284,6 +328,7 @@ function EventBlock({
       }}
     >
       <span className="flex min-w-0 max-w-full items-center gap-1 font-semibold">
+        <StateIcon aria-hidden className="h-3 w-3 shrink-0" />
         {b.source === "ai" && b.kind === "session" && (
           <Sparkles aria-label="Agendó la IA" className="h-3 w-3 shrink-0" strokeWidth={2} />
         )}

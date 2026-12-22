@@ -454,7 +454,7 @@ export function AssistantClient() {
             )}
           </header>
 
-          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-6">
+          <div role="region" aria-label="Historial del asistente" tabIndex={0} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-6">
             <div className="mx-auto w-full max-w-[680px] space-y-4">
               {!status ? (
                 <p className={cn("text-sm", error ? "text-destructive" : "text-text-2")}>{error ?? "Cargando el asistente…"}</p>

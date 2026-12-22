@@ -427,6 +427,8 @@ export const contact = pgTable(
       t.waIdentity
     ),
     index("contact_org_wa_user_id_idx").on(t.organizationId, t.waUserId),
+    index("contact_active_page_idx").on(t.organizationId, t.updatedAt.desc(), t.id.desc())
+      .where(sql`${t.archivedAt} is null and ${t.trashedByAction} is null`),
     index("contact_org_name_idx").on(t.organizationId, t.name),
     index("contact_org_consent_idx").on(t.organizationId, t.waConsent),
     unique("contact_org_id_uq").on(t.organizationId, t.id),

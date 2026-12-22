@@ -34,7 +34,7 @@ import { QuickReplyPicker } from "./quick-reply-picker";
 
 /**
  * 008 — Panel secundario del clip: formulario de ubicación o contacto.
- * 024 — `knowledge`: el buscador de Conocimientos (botón de libro).
+ * 024 — `knowledge`: el buscador de la Biblioteca (botón de libro).
  * `quick`: las respuestas rápidas (botón del rayo o `/atajo` en el editor).
  */
 type AttachPanel = "location" | "contact" | "knowledge" | "quick" | null;
@@ -377,7 +377,7 @@ export function Composer({
     onSent();
   }
 
-  /** 024 — Una entrada de Conocimientos: se envía tal cual o va al editor. */
+  /** 024 — Una entrada de la Biblioteca: se envía tal cual o va al editor. */
   async function pickKnowledge(entry: KnowledgeEntryDto, action: KnowledgePickAction) {
     setError(null);
     if (action === "insert") {
@@ -804,6 +804,19 @@ export function Composer({
               )}
             </AnimatePresence>
           </div>
+          <WritingAssist
+            text={text}
+            busy={rewriting}
+            onBusy={(b) => {
+              setRewriting(b);
+              if (b) setError(null);
+            }}
+            onResult={(next) => {
+              setUndoText(text);
+              setText(next);
+            }}
+            onError={(msg) => setError(msg)}
+          />
           {knowledgeOn && (
           <button
             type="button"
@@ -811,8 +824,8 @@ export function Composer({
               setPopover(null);
               setPanel(panel === "knowledge" ? null : "knowledge");
             }}
-            aria-label="Conocimientos"
-            title="Enviar algo de Conocimientos"
+            aria-label="Biblioteca"
+            title="Enviar algo de la Biblioteca"
             className={cn(
               "flex h-[30px] items-center gap-1.5 whitespace-nowrap rounded-[8px] px-2 text-[13px] font-medium text-text-2 transition-colors hover:bg-secondary hover:text-foreground",
               panel === "knowledge" && "bg-[var(--accent-wash)] text-brand-text"
@@ -841,19 +854,6 @@ export function Composer({
             <Zap className="h-4 w-4" strokeWidth={1.75} />
             <span className="tool-label">Respuestas</span>
           </button>
-          <WritingAssist
-            text={text}
-            busy={rewriting}
-            onBusy={(b) => {
-              setRewriting(b);
-              if (b) setError(null);
-            }}
-            onResult={(next) => {
-              setUndoText(text);
-              setText(next);
-            }}
-            onError={(msg) => setError(msg)}
-          />
           <div ref={emojiRef} className="relative">
             <button
               type="button"

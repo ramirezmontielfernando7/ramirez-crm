@@ -34,6 +34,8 @@ describe("053 — solicitudes de la plataforma", () => {
     expect(enProceso?.status).toBe("in_progress");
     expect(enProceso?.note).toBe("lo reviso");
     expect(enProceso?.resolvedAt).toBeNull();
+    expect(await updatePlatformRequest(id!, { revision: mia!.updatedAt, note: "obsoleta" })).toBeNull();
+    expect((await updatePlatformRequest(id!, { revision: enProceso!.updatedAt, note: "lo reviso" }))?.status).toBe("in_progress");
 
     const resuelta = await updatePlatformRequest(id!, { status: "resolved" });
     expect(resuelta?.resolvedAt).not.toBeNull();

@@ -6,13 +6,13 @@ import { EraseError, eraseOwnOrganization } from "@/server/platform-admin/self-e
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-const schema = z.object({ confirm: z.string().max(40) }).strict();
+const schema = z.object({
+  confirm: z.string().max(40),
+  password: z.string().min(1, "Escribe tu contraseña actual.").max(128),
+}).strict();
 
-/**
- * «Borrar todos mis datos»: IRREVERSIBLE. Solo el Propietario (`data.erase`),
- * escribiendo la frase de confirmación. Borra el negocio, sus cuentas y sus
- * archivos al momento; en la bitácora de plataforma queda una fila mínima.
- */
+/** Irreversible. El propietario debe confirmar frase y contraseña en la misma solicitud.
+ * Si quedan archivos pendientes, el servidor indica aceptación con HTTP 202. */
 export const POST = withAuth(
   async (session, req: Request) => {
     const body = await parseBody(req, schema);
@@ -24,9 +24,13 @@ export const POST = withAuth(
         organizationId: session.organizationId,
         userId: session.userId,
         confirm: body.data.confirm,
+        password: body.data.password,
         ip: clientIp(req.headers),
       });
-      return Response.json({ ok: true, ...result });
+      return Response.json({ ok: true, ...result }, {
+        status: result.cleanupPending ? 202 : 200,
+        headers: { "Cache-Control": "no-store" },
+      });
     } catch (err) {
       if (err instanceof EraseError) return apiError(err.status, err.code, err.message);
       throw err;

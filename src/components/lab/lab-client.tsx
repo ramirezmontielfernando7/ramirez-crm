@@ -421,7 +421,7 @@ function CaseView({
 
   return (
     <>
-      <div className="min-h-0 min-w-0 border-b bg-muted/30 lg:overflow-y-auto lg:border-b-0 lg:border-r" data-testid="lab-sim-case-view">
+      <div className="min-h-0 min-w-0 border-b bg-muted/30 lg:overflow-y-auto lg:border-b-0 lg:border-r" role="region" tabIndex={0} aria-label="Detalle de la evaluación" data-testid="lab-sim-case-view">
         <p className="border-b bg-card px-5 py-2.5 text-sm">
           <strong>{c.personaLabel}</strong>
           <span className="text-text-3"> · {clientMsgs} {clientMsgs === 1 ? "mensaje" : "mensajes"} del cliente</span>

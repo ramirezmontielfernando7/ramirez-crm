@@ -185,7 +185,10 @@ export type PaymentConnectionDto =
       webhookState: "pending" | "configured" | "receiving";
     };
 
+export type CheckoutSync = { checked: number; failed: number; next: string | null; unavailable: boolean };
 export type PaymentsOverviewDto = {
+  totals: { links: number; pending: number; paid: number; subs: number; history: number };
+  sync?: CheckoutSync;
   connection: PaymentConnectionDto;
   links: PaymentLinkDto[];
   checkouts: PaymentCheckoutDto[];

@@ -8,6 +8,10 @@ export const dynamic = "force-dynamic";
 export const GET = withPlatformAdmin(async (_admin, _ip, req) => {
   const raw = new URL(req.url).searchParams.get("status");
   const status = REQUEST_STATUSES.includes(raw as RequestStatus) ? (raw as RequestStatus) : undefined;
-  const [requests, open] = await Promise.all([listPlatformRequests({ status }), countOpenRequests()]);
-  return Response.json({ requests, open });
+  const params = new URL(req.url).searchParams;
+  const rawPage = Number(params.get("page"));
+  const page = Number.isSafeInteger(rawPage) && rawPage > 0 && rawPage <= 1000000 ? rawPage : 1;
+  const size = params.has("page") ? 50 : 200;
+  const [requests, open] = await Promise.all([listPlatformRequests({ status, oldest: params.get("order") === "oldest", offset: (page - 1) * size, limit: size + 1 }), countOpenRequests()]);
+  return Response.json({ requests: requests.slice(0, size), open, hasMore: requests.length > size });
 });

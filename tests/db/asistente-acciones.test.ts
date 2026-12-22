@@ -6,7 +6,7 @@ import { sessionContext } from "@/lib/auth/session";
 import type { AssistantProposal } from "@/lib/assistant-engine";
 import { runWithOrganization } from "@/lib/request-context";
 import { resolveProposals } from "@/server/assistant/apply";
-import { saveExchange } from "@/server/assistant/threads";
+import { getAnswerMeta, saveAnswerMeta, saveExchange } from "@/server/assistant/threads";
 import { saveConnectorSettings } from "@/server/ai-connector/settings";
 import { forgetOrgModules } from "@/server/modules/store";
 import { SENDING_LABEL_MAX } from "@/lib/assistant-actions";
@@ -198,4 +198,13 @@ describe("asistente — mismas herramientas que el conector", () => {
     expect(t.write.map((x) => x.name)).toEqual(expect.arrayContaining(["send_message", "send_template", "send_material", "tag_chat"]));
     expect(t.read.map((x) => x.name)).not.toContain("send_message");
   });
+});
+
+it("dos procesos que parten de la misma propuesta solo pueden reservarla una vez", async () => {
+  const { threadId, messageId } = await respuesta(propuestas());
+  const meta = await runWithOrganization(A.id, () => getAnswerMeta(A.id, ownerId, threadId, messageId));
+  const next = { ...meta!, proposals: meta!.proposals!.map((p) => ({ ...p, status: "cancelled" as const })) };
+  const saved = await Promise.all([1, 2].map(() => runWithOrganization(A.id,
+    () => saveAnswerMeta(A.id, threadId, messageId, next, meta!))));
+  expect(saved.filter(Boolean)).toHaveLength(1);
 });

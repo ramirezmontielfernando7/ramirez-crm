@@ -144,7 +144,7 @@ export async function chatJsonForOrg<T>(
   // tumba el turno (un agente que ya no existe, la BD caída…).
   if (reservado && agentId && isAgentKind(kind)) {
     try {
-      await recordAgentUsage(organizationId, agentId, kind, result.usage ?? null);
+      await recordAgentUsage(organizationId, agentId, kind, result.usage ?? null, now);
     } catch (err) {
       log.error("no se pudo anotar el turno de IA a su agente", { org: organizationId, tipo: kind, agente: agentId, err });
     }

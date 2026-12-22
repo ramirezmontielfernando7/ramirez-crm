@@ -40,12 +40,21 @@ export async function resolveProposals(input: {
     if (!meta.proposals.some(chosen)) return { ok: false, status: 409, code: "nothing_pending", message: "Esos cambios ya se aplicaron o se descartaron." };
 
     const tools = input.action === "apply" ? await assistantTools(session) : null;
+    // Reservar antes de ejecutar. Si cae el proceso, la propuesta queda
+    // fuera del conjunto pendiente hasta comprobar el efecto en el CRM.
+    const selected = new Set(meta.proposals.filter(chosen).map((p) => p.id));
+    const reserved: AssistantMessageMeta = {
+      ...meta,
+      proposals: meta.proposals.map((p) => chosen(p) ? {
+        ...p, status: input.action === "cancel" ? "cancelled" : "failed",
+        ...(input.action === "apply" ? { result: "Resultado por verificar. Comprueba el CRM antes de repetir esta acción." } : {}),
+      } : p),
+    };
+    const conflict = { ok: false, status: 409, code: "proposal_changed", message: "La respuesta cambió. Actualiza el chat y comprueba los cambios." } as const;
+    if (!(await saveAnswerMeta(session.organizationId, input.threadId, input.messageId, reserved, meta))) return conflict;
+    if (input.action === "cancel") return { ok: true, proposals: reserved.proposals! };
     for (const p of meta.proposals) {
       if (!chosen(p)) continue;
-      if (input.action === "cancel") {
-        p.status = "cancelled";
-        continue;
-      }
       const tool = tools?.write.find((t) => t.name === p.tool);
       if (!tool) {
         p.status = "failed";
@@ -70,12 +79,23 @@ export async function resolveProposals(input: {
       } catch (err) {
         log.error("falló un cambio propuesto por el asistente", { org: session.organizationId, tool: p.tool, err });
         p.status = "failed";
-        p.result = "No se pudo aplicar por un error interno.";
+        p.result = "Resultado por verificar. Comprueba el CRM antes de repetir esta acción.";
       }
     }
-    const next: AssistantMessageMeta = { ...meta, proposals: meta.proposals };
-    await saveAnswerMeta(session.organizationId, input.threadId, input.messageId, next);
-    return { ok: true, proposals: meta.proposals };
+    // Si otra réplica resolvió otra propuesta, conservar su resultado.
+    let previous = reserved;
+    for (let retry = 0; retry < 4; retry++) {
+      const proposals = previous.proposals!.map((p) =>
+        selected.has(p.id) ? meta.proposals!.find((x) => x.id === p.id)! : p
+      );
+      if (await saveAnswerMeta(session.organizationId, input.threadId, input.messageId, { ...previous, proposals }, previous)) {
+        return { ok: true, proposals };
+      }
+      const latest = await getAnswerMeta(session.organizationId, session.userId, input.threadId, input.messageId);
+      if (!latest?.proposals) return conflict;
+      previous = latest;
+    }
+    return conflict;
   } finally {
     enCurso.delete(key);
   }
