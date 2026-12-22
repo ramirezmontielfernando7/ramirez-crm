@@ -75,7 +75,7 @@ export function OpportunityDialog({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4" role="dialog" aria-modal="true" aria-label="Crear oportunidad">
       <div className="w-full max-w-md rounded-lg border bg-popover p-4 shadow-pop">
         <h3 className="font-semibold">Crear oportunidad</h3>
-        <p className="mt-0.5 text-xs text-text-3">{leadName} · se liga a este chat. No envía ningún mensaje.</p>
+        <p className="mt-0.5 text-xs text-text-3">{leadName} · se vincula a esta conversación. Crear la oportunidad no enviará mensajes al contacto.</p>
 
         <label className="mt-3 block text-xs font-medium" htmlFor="op-title">Qué le vas a vender</label>
         <Input id="op-title" value={title} maxLength={120} autoFocus placeholder="Ej. Instalación de WhatsApp" onChange={(e) => setTitle(e.target.value)} />

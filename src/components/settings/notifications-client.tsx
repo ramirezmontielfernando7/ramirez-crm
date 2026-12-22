@@ -56,7 +56,7 @@ export function NotificationsClient() {
 
   return (
     <div data-pm="notifications" className="space-y-6">
-      <SettingsHeader title="Notificaciones" description="Cómo y cuándo te avisa Dashfort. Es solo tuyo y de este navegador." />
+      <SettingsHeader title="Notificaciones" description="Estos ajustes son personales y se aplican solo en este navegador." />
       <Card>
         <CardHeader>
           <CardTitle>Sonido</CardTitle>
@@ -129,7 +129,7 @@ export function NotificationsClient() {
           {perm === "default" && <Button onClick={() => void askPermission()}>Permitir avisos del sistema</Button>}
           {perm === "denied" && (
             <span className="text-text-2">
-              Los bloqueaste en el navegador. Actívalos desde el candado junto a la dirección.
+              Las notificaciones están bloqueadas en este navegador. Abre los permisos del sitio y permite las notificaciones para Dashfort.
             </span>
           )}
           {perm === "granted" && (
@@ -185,7 +185,7 @@ export function NotificationsClient() {
       <Card>
         <CardHeader>
           <CardTitle>No molestar</CardTitle>
-          <CardDescription>En este horario no suena nada ni salen avisos del sistema. Siguen en Avisos.</CardDescription>
+          <CardDescription>Durante este horario se silencian los sonidos y las notificaciones del sistema. Los avisos seguirán disponibles dentro de Dashfort.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap items-center gap-3 text-sm">
           <Switch

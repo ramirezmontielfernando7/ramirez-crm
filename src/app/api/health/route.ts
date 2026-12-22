@@ -1,11 +1,11 @@
 import { getSql, getSystemSql } from "@/lib/db";
 import { APP_VERSION, resolveCommit } from "@/lib/version";
 import { isShuttingDown } from "@/server/shutdown";
-import { lastDbRoleCheck } from "@/server/db-role-check";
+import { checkDbRole, lastDbRoleCheck } from "@/server/db-role-check";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
   // Operación 1: apagándose, el contenedor deja de decirse sano (no se
   // consulta la base: sus pools están por cerrarse).
   if (isShuttingDown()) {
@@ -31,7 +31,12 @@ export async function GET() {
     // a quien ya lo lee.
     const { commit, verified } = resolveCommit();
     // DF-12: aislamiento entre empresas activo en la base (solo sí/no).
-    const role = lastDbRoleCheck();
+    // Los orquestadores pueden verificar el rol sin cambiar el contrato de salud básico.
+    const ready = new URL(req.url).searchParams.get("ready") === "1";
+    const role = ready ? await checkDbRole() : lastDbRoleCheck();
+    if ((ready || process.env.DB_ROLE_STRICT === "true") && !role?.safe) {
+      return Response.json({ ok: false, rls: false, error: { code: "db_role_unverified" } }, { status: 503 });
+    }
     return Response.json({
       ok: true,
       version: APP_VERSION,

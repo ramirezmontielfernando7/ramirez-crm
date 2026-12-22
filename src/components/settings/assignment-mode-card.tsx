@@ -7,8 +7,8 @@ import { fetchJson } from "@/lib/fetch-json";
 import { cn } from "@/lib/utils";
 
 const OPTIONS: { value: AssignmentMode; label: string; hint: string }[] = [
-  { value: "manual", label: "A mano", hint: "Los chats nuevos llegan sin asignar; el equipo los toma o un coordinador los reparte." },
-  { value: "round_robin", label: "Por turnos (round robin)", hint: "Cada lead nuevo se asigna solo al siguiente asesor de la lista, uno tras otro." },
+  { value: "manual", label: "Asignación manual", hint: "Los chats nuevos llegan sin asignar; el equipo los toma o un coordinador los reparte." },
+  { value: "round_robin", label: "Asignación por turnos", hint: "Los contactos nuevos se asignan por turno al siguiente asesor de la lista." },
 ];
 
 /** Reparto de leads nuevos: a mano o por turnos entre los asesores. Se guarda al elegir. */

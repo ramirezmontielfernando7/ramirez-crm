@@ -120,9 +120,9 @@ export function StageAssignments() {
         )}
 
         {data.stages.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Tu pipeline no tiene etapas todavía.</p>
+          <p className="text-sm text-muted-foreground">Aún no hay etapas en el embudo.</p>
         ) : (
-          <ul className="divide-y rounded-lg border bg-card" aria-label="Etapas del pipeline">
+          <ul className="divide-y rounded-lg border bg-card" aria-label="Etapas del embudo">
             {data.stages.map((s) => {
               const working = s.agent && !s.agent.problem ? s.agent : null;
               const selectId = `stage-agent-${s.stageId}`;

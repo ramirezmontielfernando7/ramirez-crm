@@ -231,9 +231,9 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
               onChange={(e) => { requestId.current = null; setCreateLeads(e.target.checked); }}
             />
             <span>
-              Agregar también cada contacto nuevo al Pipeline como prospecto
+              Crear una oportunidad en el embudo para cada contacto nuevo
               <span className="block text-[11px] text-text-3">
-                Apagado: la base queda en Contactos sin llenar el tablero.
+                Al desactivar esta opción, se importan los contactos sin crear oportunidades.
               </span>
             </span>
           </label>
@@ -321,7 +321,7 @@ export function ImportResultDialog({ summary, pipelineRequested, onClose }: {
 
         {pipelineRequested && summary.leadsCreated < summary.created && (
           <p className="text-sm text-warning-text">
-            {summary.created - summary.leadsCreated} contacto(s) nuevos quedaron sin prospecto. Revisa las etapas abiertas del Pipeline.
+            Contactos nuevos sin oportunidad: {summary.created - summary.leadsCreated}. Revisa las etapas abiertas del embudo.
           </p>
         )}
         {(summary.failures.length > 0 || summary.warnings.length > 0) && (

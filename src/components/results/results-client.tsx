@@ -49,7 +49,7 @@ async function cargar<T>(
     res = await fetch(url, { signal });
   } catch {
     if (signal.aborted) return;
-    set(() => ({ data: null, loading: false, error: "No se pudo cargar. Revisa tu conexión." }));
+    set(() => ({ data: null, loading: false, error: "No pudimos cargar los resultados. Inténtalo de nuevo. Si el problema continúa, contacta a soporte." }));
     return;
   }
   const body = (await res.json().catch(() => null)) as

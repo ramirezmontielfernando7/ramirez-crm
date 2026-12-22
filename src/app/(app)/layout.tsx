@@ -1,8 +1,9 @@
+import { SessionUnavailable } from "@/components/session-unavailable";
 import { getAdvisorNewChatsBlocked } from "@/server/messaging-settings";
 import { redirect } from "next/navigation";
 import { runWithOrganization } from "@/lib/request-context";
 import { cookies } from "next/headers";
-import { getAuthSession, getSessionOrNull } from "@/lib/auth/session";
+import { getAuthSession, sessionForPage } from "@/lib/auth/session";
 import { normalizeThemePreference, THEME_COOKIE } from "@/lib/theme";
 import { getBranding } from "@/server/branding";
 import { AppShell } from "@/components/app-shell";
@@ -25,7 +26,8 @@ import { BackToExit } from "@/components/back-to-exit";
 export default async function AppLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const session = await getSessionOrNull();
+  const session = await sessionForPage();
+  if (session === "unavailable") return <SessionUnavailable />;
   if (!session) redirect("/login");
   // Todo lo que pinta el marco se pide A LA VEZ (antes eran ~10 viajes a la
   // base uno tras otro antes de mandar el primer byte de la pantalla).

@@ -1,3 +1,5 @@
+import { setOnboardingHidden } from "@/server/onboarding";
+import { saveOrgAppearance } from "@/server/appearance";
 import { saveTeamSla } from "@/server/team-sla";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
@@ -114,15 +116,17 @@ describe("visibilidad de los asesores", () => {
   });
 });
 
-it("dos guardados concurrentes de visibilidad y tiempo de respuesta se conservan", async () => {
+it("los guardados concurrentes de la configuración se conservan", async () => {
   const org = await crearOrganizacion("Preferencias simultáneas");
   try {
     await Promise.all([
       runWithOrganization(org.id, () => saveChatView(org.id, "unassigned")),
       runWithOrganization(org.id, () => saveTeamSla(org.id, 17)),
+      runWithOrganization(org.id, () => setOnboardingHidden(org.id, true)),
+      runWithOrganization(org.id, () => saveOrgAppearance(org.id, {})),
     ]);
     const [saved] = await getSystemDb().select().from(schema.organization).where(eq(schema.organization.id, org.id));
-    expect(JSON.parse(saved!.metadata!)).toMatchObject({ chatVisibility: "unassigned", teamSlaMinutes: 17 });
+    expect(JSON.parse(saved!.metadata!)).toMatchObject({ chatVisibility: "unassigned", teamSlaMinutes: 17, onboarding: { hiddenAt: expect.any(String) }, appearance: { font: expect.any(String) } });
   } finally {
     await borrarOrganizaciones([org.id]);
   }

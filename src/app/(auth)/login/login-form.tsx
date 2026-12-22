@@ -93,7 +93,7 @@ export function LoginForm({ signupOpen }: { signupOpen: boolean }) {
             </p>
           ) : (
             <p className="text-center text-xs text-muted-foreground">
-              ¿Olvidaste tu contraseña? Pídele un enlace nuevo a quien te dio acceso.
+              ¿Olvidaste tu contraseña? Solicita un enlace de restablecimiento a quien administra tu cuenta.
             </p>
           )}
         </form>

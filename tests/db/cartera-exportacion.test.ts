@@ -22,7 +22,7 @@ afterEach(async () => {
   h.session = null;
   await borrarOrganizaciones(orgs.splice(0));
   for (const id of users.splice(0)) await getSystemDb().delete(schema.user).where(eq(schema.user.id, id));
-});
+}, 60_000); // La limpieza en cascada del historial masivo tiene un presupuesto independiente.
 
 it("traspasa 6.000 fichas y al dar de baja libera toda la cartera con historial", async () => {
   const { id: org } = await crearOrganizacion("Traspaso");

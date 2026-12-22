@@ -148,7 +148,7 @@ export function DirectServersClient() {
           <Input aria-label="Nombre del servidor" placeholder="Nombre" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
           <Input aria-label="URL del servidor" placeholder="https://evolution.midominio.com" value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} required />
           <Input type="password" autoComplete="off" aria-label="Llave maestra" placeholder="Llave maestra del servidor" value={form.apiKey} onChange={(e) => setForm({ ...form, apiKey: e.target.value })} required />
-          <Input type="number" min={1} max={1000} aria-label="Capacidad máxima de empresas" placeholder="Empresas que aguanta" value={form.maxInstances} onChange={(e) => setForm({ ...form, maxInstances: e.target.value })} />
+          <Input type="number" min={1} max={1000} aria-label="Capacidad máxima de empresas" placeholder="Capacidad máxima de organizaciones" value={form.maxInstances} onChange={(e) => setForm({ ...form, maxInstances: e.target.value })} />
         </div>
         <Button size="sm" type="submit" disabled={busy}>
           Registrar

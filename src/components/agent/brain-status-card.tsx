@@ -55,7 +55,7 @@ export function BrainStatusCard({
           </Callout>
         )}
         {status.warning === "sin_cerebro" && (
-          <Callout tone="warning" icon={Info} title="Nadie contesta en automático">
+          <Callout tone="warning" icon={Info} title="Atención automática desactivada">
             Tus clientes solo reciben lo que respondas desde la bandeja: enciende el
             agente incluido o conecta tu
             cerebro externo con una llave de la API de servicio (la da quien administra la

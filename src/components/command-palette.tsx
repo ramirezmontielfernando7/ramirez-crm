@@ -260,7 +260,7 @@ export function CommandPalette() {
               </>,
             )]}
           {items.length === 0 && !canInbox && (
-            <li className="px-3 py-6 text-center text-[13px] text-text-3">Sin resultados.</li>
+            <li className="px-3 py-6 text-center text-[13px] text-text-3">No encontramos coincidencias. Prueba con otro nombre, teléfono o pantalla.</li>
           )}
         </ul>
       </div>

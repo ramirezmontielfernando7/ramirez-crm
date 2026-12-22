@@ -1,3 +1,4 @@
+import { saveOrganizationSetting } from "./organization-setting";
 import { and, count, eq, isNotNull, isNull, notInArray } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -171,17 +172,6 @@ async function getExtras(
 
 /** «Ocultar guía» / volver a mostrarla. Toda la empresa (la ve el Propietario). */
 export async function setOnboardingHidden(organizationId: string, hidden: boolean): Promise<void> {
-  const db = getDb();
-  const rows = await db
-    .select({ metadata: schema.organization.metadata })
-    .from(schema.organization)
-    .where(eq(schema.organization.id, organizationId))
-    .limit(1);
-  const meta = parseMetadata(rows[0]?.metadata ?? null);
-  meta.onboarding = hidden ? { hiddenAt: new Date().toISOString() } : {};
-  await db
-    .update(schema.organization)
-    .set({ metadata: JSON.stringify(meta) })
-    .where(eq(schema.organization.id, organizationId));
+  await saveOrganizationSetting(organizationId, { onboarding: hidden ? { hiddenAt: new Date().toISOString() } : {} });
 }
 

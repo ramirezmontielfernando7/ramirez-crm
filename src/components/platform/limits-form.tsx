@@ -178,7 +178,7 @@ export function LimitsForm({ orgId, onSaved }: { orgId: string; onSaved: () => v
         >
           {PLAN_LABEL[limits.planKey]}
         </span>
-        <span className="text-xs text-text-3">Lo deciden los 13 módulos; estos topes son ajustes encima del plan.</span>
+        <span className="text-xs text-text-3">El plan depende de los módulos habilitados. Estos límites permiten ajustar la configuración de la organización.</span>
       </div>
 
       <div className="space-y-2">

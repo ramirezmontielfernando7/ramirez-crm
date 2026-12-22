@@ -69,7 +69,7 @@ export function ProposalsCard({
             <span className="min-w-0">
               <span className={cn("block break-words", p.status === "cancelled" && "text-text-3 line-through")}>{p.label}</span>
               {p.status === "applied" && <span className="block text-xs text-text-3">Hecho</span>}
-              {p.status === "failed" && <span className="block text-xs text-danger-text">No se pudo: {p.result}</span>}
+              {p.status === "failed" && <span className="block text-xs text-danger-text">Revisa el resultado. {p.result}</span>}
             </span>
           </li>
         ))}

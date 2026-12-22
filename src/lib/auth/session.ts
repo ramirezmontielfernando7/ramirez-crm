@@ -140,6 +140,16 @@ export async function sessionFromHeaders(h: Headers): Promise<SessionContext | n
   }
 }
 
+/** Los layouts no deben confundir una incidencia con el cierre de sesión. */
+export async function sessionForPage() {
+  try {
+    return await requireSession();
+  } catch (error) {
+    if (error instanceof UnauthorizedError) return null;
+    return "unavailable" as const;
+  }
+}
+
 /** Igual que requireSession pero devuelve null en vez de lanzar. */
 export async function getSessionOrNull(): Promise<SessionContext | null> {
   try {

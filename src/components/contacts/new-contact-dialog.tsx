@@ -78,7 +78,7 @@ export function NewContactDialog({
     setSaving(false);
 
     if (!res) {
-      setError("No se pudo guardar. Revisa tu conexión.");
+      setError("No pudimos confirmar que el contacto se guardó. Revisa tu conexión y busca el contacto antes de intentarlo de nuevo.");
       return;
     }
     const data = (await res.json().catch(() => null)) as {

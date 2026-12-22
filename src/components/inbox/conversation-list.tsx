@@ -205,7 +205,7 @@ function DemoStrip({ onRemoved }: { onRemoved: () => void }) {
   const canRemove = viewer.can("settings.manage");
 
   async function remove() {
-    if (!window.confirm("¿Quitar los chats, contactos y conocimientos de ejemplo? Lo tuyo no se toca.")) return;
+    if (!window.confirm("¿Eliminar los chats, contactos y contenidos de demostración de la Biblioteca?")) return;
     setBusy(true);
     setError(null);
     const res = await fetch("/api/seed/demo", { method: "DELETE" }).catch(() => null);

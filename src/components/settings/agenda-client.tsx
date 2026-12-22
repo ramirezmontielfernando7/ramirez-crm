@@ -266,7 +266,7 @@ export function AgendaClient() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="buffer">Respiro entre citas (min)</Label>
+            <Label htmlFor="buffer">Intervalo entre citas (minutos)</Label>
             <Input
               id="buffer"
               type="number"
@@ -277,7 +277,7 @@ export function AgendaClient() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="notice">Aviso mínimo (horas)</Label>
+            <Label htmlFor="notice">Antelación mínima para reservar (horas)</Label>
             <Input
               id="notice"
               type="number"

@@ -1,3 +1,4 @@
+import { saveOrganizationSetting } from "./organization-setting";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { runWithOrganization } from "@/lib/request-context";
@@ -51,18 +52,9 @@ export async function saveOrgAppearance(
   organizationId: string,
   patch: Partial<OrgAppearance>
 ): Promise<OrgAppearance> {
-  const db = getDb();
-  const rows = await db
-    .select({ metadata: schema.organization.metadata })
-    .from(schema.organization)
-    .where(eq(schema.organization.id, organizationId))
-    .limit(1);
-  const meta = parseMetadata(rows[0]?.metadata ?? null);
-  const next = normalizeOrgAppearance({ ...normalizeOrgAppearance(meta.appearance), ...patch });
-  meta.appearance = next;
-  await db
-    .update(schema.organization)
-    .set({ metadata: JSON.stringify(meta) })
-    .where(eq(schema.organization.id, organizationId));
-  return next;
+  const changes = await saveOrganizationSetting(organizationId, (previous) =>
+    normalizeOrgAppearance({ ...normalizeOrgAppearance(previous), ...patch })
+  );
+  if (!("appearance" in changes)) throw new Error("No se pudo confirmar la apariencia");
+  return changes.appearance;
 }

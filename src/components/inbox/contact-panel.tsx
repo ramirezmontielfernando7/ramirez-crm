@@ -386,7 +386,7 @@ export function ContactPanel({
                   <span className="relative inline-flex items-center">
                     <StageDot stage={stage} />
                     <select
-                      aria-label="Etapa del pipeline"
+                      aria-label="Etapa del embudo"
                       value={currentStageId ?? ""}
                       onChange={(e) => {
                         const st = stages.find((x) => x.id === e.target.value);
@@ -591,7 +591,7 @@ export function ContactPanel({
               </p>
             ) : brain && !agentReady && externalDown(brain) ? (
               <p className="mt-2 text-[11px] leading-relaxed text-warning-text">
-                Tu cerebro externo no está en línea: nadie contesta en automático hasta que vuelva.{" "}
+                El servicio de IA externo está desconectado. La atención automática está en pausa.{" "}
                 <Link href="/settings/quien-contesta" className="font-medium underline underline-offset-2">
                   Ver en Ajustes →
                 </Link>

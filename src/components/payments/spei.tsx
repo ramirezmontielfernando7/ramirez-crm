@@ -219,7 +219,7 @@ function Movements({ rows, canManage }: { rows: Movement[]; canManage: boolean }
   const date = usePaymentDate();
   return (
     <div className="divide-y">
-      {!rows.length && <p className="py-4 text-sm text-text-3">Sin movimientos para esta selección.</p>}
+      {!rows.length && <p className="py-4 text-sm text-text-3">No hay movimientos que coincidan con los filtros seleccionados.</p>}
       {rows.map((m) => (
         <details key={m.id} className="py-3 text-sm">
           <summary className="flex cursor-pointer flex-wrap items-center gap-3">

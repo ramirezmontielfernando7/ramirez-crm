@@ -270,7 +270,7 @@ export function KnowledgeClient({ documents = true }: { documents?: boolean } = 
             <EmptyState
               className="mt-4"
               icon={BookOpen}
-              title="No pudimos cargar tus conocimientos"
+              title="No pudimos cargar el contenido de la Biblioteca."
               description="Tu material sigue guardado. Revisa tu conexión e inténtalo de nuevo."
               action={<Button variant="outline" onClick={() => void refetch()}>Reintentar</Button>}
             />

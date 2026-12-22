@@ -56,7 +56,7 @@ export function WebhooksClient() {
       </p>
       {data.groups.length === 0 ? (
         <div className="rounded-md border border-dashed p-6 text-center text-sm text-text-2" data-testid="platform-webhooks-empty">
-          Nada sin ruta: todo lo que llega tiene su organización.
+          No hay eventos sin organización en el registro disponible.
         </div>
       ) : (
         <div className="overflow-x-auto rounded-md border bg-card">

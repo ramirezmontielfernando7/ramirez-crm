@@ -119,7 +119,7 @@ export function BulkAssign({ filters, assignees, tags, stages, options, selected
       <div>
         <strong>Destinatarios · {users.length}</strong>
         <p className="mb-2 text-xs text-muted-foreground">Elige uno o varios. Se reparten por turnos en el orden en que los marques.</p>
-        {!assignees.length && <p>Sin destinatarios disponibles.</p>}
+        {!assignees.length && <p>No hay integrantes disponibles para recibir esta asignación. Revisa los miembros del equipo y sus permisos.</p>}
         <div className="max-h-48 overflow-auto">
           {assignees.map(a => <label key={a.userId} className="flex items-center gap-2 border-b py-2">
             <input type="checkbox" checked={users.includes(a.userId)} onChange={e => setUsers(e.target.checked ? [...users,a.userId] : users.filter(id => id !== a.userId))} />
