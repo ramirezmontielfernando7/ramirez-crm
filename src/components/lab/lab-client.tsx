@@ -9,7 +9,6 @@ import { LoadError } from "@/components/ui/load-error";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { AgentReview, type ReviewSuggestionDto } from "@/components/lab/agent-review";
-import { LabActions } from "@/components/lab/lab-shell";
 import { cn } from "@/lib/utils";
 
 /**
@@ -96,7 +95,7 @@ export function LabClient() {
   }, []);
 
   const chosen = agents.find((a) => a.id === agentId) ?? null;
-  const effectiveSource: "draft" | "published" = chosen?.status === "draft" ? "draft" : source;
+  const effectiveSource: "draft" | "published" = chosen?.status === "changes" ? source : chosen?.status === "draft" ? "draft" : "published";
   const agentRuns = useMemo(() => runs.filter((r) => !agentId || r.agentId === agentId), [runs, agentId]);
   const running = runs.some((r) => r.status === "running");
 
@@ -151,7 +150,11 @@ export function LabClient() {
       body: JSON.stringify({ ...(agentId ? { agentId, source: effectiveSource } : {}), ...(repeat ? { repeat } : { clients: count }) }),
     }).catch(() => null);
     setLaunching(false);
-    if (!res) return;
+    if (!res) {
+      setError("No pudimos confirmar el inicio de la prueba. Revisa el historial antes de volver a intentarlo.");
+      void refetchRuns();
+      return;
+    }
     if (!res.ok) {
       const data = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
       setError(data?.error?.message ?? "No se pudo empezar la prueba");
@@ -176,17 +179,21 @@ export function LabClient() {
   const DOT: Record<"verde" | "amarillo" | "rojo", string> = { verde: "bg-success", amarillo: "bg-warning", rojo: "bg-destructive" };
 
   return (
-    <div className="flex h-full min-h-0 flex-col" data-testid="lab-sim">
-      <LabActions>
+    <div className="h-full min-h-0 max-lg:overflow-y-auto max-lg:pb-[calc(96px+env(safe-area-inset-bottom))] lg:flex lg:flex-col" data-testid="lab-sim">
+      {/* La prueba agrupa agente, versión y cantidad. En móvil se desplazan con los resultados. */}
+      <div role="group" aria-label="Configurar prueba" className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-3 sm:px-6">
         <label htmlFor="lab-sim-agent" className="sr-only">
           Agente que se prueba
         </label>
         <select
           id="lab-sim-agent"
           data-testid="lab-agent-select"
-          className="h-8 max-w-[14rem] rounded-md border border-input bg-background px-2 text-[13px]"
+          className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-[13px] sm:max-w-[14rem]"
           value={agentId ?? ""}
-          onChange={(e) => setAgentId(e.target.value || null)}
+          onChange={(e) => {
+            setAgentId(e.target.value || null);
+            setSource("published");
+          }}
         >
           {agents.map((a) => (
             <option key={a.id} value={a.id}>
@@ -197,7 +204,7 @@ export function LabClient() {
           ))}
         </select>
         {chosen?.status === "changes" && (
-          <div className="hidden rounded-md border bg-subtle p-0.5 text-xs xl:inline-flex" role="radiogroup" aria-label="Qué versión se prueba">
+          <div className="inline-flex rounded-md border bg-subtle p-0.5 text-xs" role="radiogroup" aria-label="Qué versión se prueba">
             {(["published", "draft"] as const).map((src) => (
               <button
                 key={src}
@@ -205,7 +212,7 @@ export function LabClient() {
                 role="radio"
                 aria-checked={source === src}
                 onClick={() => setSource(src)}
-                className={cn("rounded px-2 py-1", source === src ? "bg-card font-medium shadow-sm" : "text-text-2")}
+                className={cn("min-h-7 rounded px-2 py-1", source === src ? "bg-card font-medium shadow-sm" : "text-text-2")}
                 data-testid={`lab-source-${src}`}
               >
                 {src === "published" ? "Lo publicado" : "El borrador"}
@@ -221,28 +228,28 @@ export function LabClient() {
               role="radio"
               aria-checked={count === n}
               onClick={() => setCount(n)}
-              className={cn("min-w-7 rounded px-2 py-0.5 text-[13px]", count === n ? "bg-card font-medium shadow-sm" : "text-text-2")}
+              className={cn("min-h-7 min-w-8 rounded px-2 py-0.5 text-[13px]", count === n ? "bg-card font-medium shadow-sm" : "text-text-2")}
             >
               {n}
             </button>
           ))}
         </div>
-        <Button size="sm" onClick={() => void launch()} disabled={!aiConfigured || running || launching || !agentId} data-testid="lab-run">
-          <Play className="h-4 w-4" aria-hidden /> {running ? "Probando…" : `Probar con ${count} clientes`}
+        <Button size="sm" className="min-h-9 max-sm:grow" onClick={() => void launch()} disabled={!aiConfigured || running || launching || !agentId} data-testid="lab-run">
+          <Play className="h-4 w-4" aria-hidden /> {running || launching ? "Probando…" : `Probar con ${count} clientes`}
         </Button>
-      </LabActions>
+      </div>
 
       <p className="flex items-center gap-2 border-b border-warning-soft bg-warning-tint px-4 py-2 text-[13px] text-warning-text sm:px-6">
-        <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden /> Modo prueba: estos clientes son simulados; nada se envía ni se agenda de verdad.
+        <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden /> Los clientes son simulados. La prueba no envía mensajes ni crea citas reales.
         {running && progress && progress.total > 0 && (
           <span className="ml-auto text-xs" data-testid="lab-sim-progress">
             {progress.done} de {progress.total}
           </span>
         )}
       </p>
-      {error && <p className="border-b px-4 py-2 text-sm text-destructive sm:px-6">{error}</p>}
+      {error && <p role="alert" className="border-b px-4 py-2 text-sm text-destructive sm:px-6">{error}</p>}
 
-      <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)_minmax(0,20rem)]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,1fr)]">
         {/* Izquierda: la prueba y sus clientes. */}
         <div className="flex min-h-0 flex-col border-b lg:border-b-0 lg:border-r">
           {!aiConfigured ? (
@@ -253,14 +260,16 @@ export function LabClient() {
             <LoadError className="m-4" message="No pudimos cargar las pruebas de este agente." onRetry={() => void refetchRuns()} />
           ) : !selectedRun ? (
             <p className="m-4 rounded-lg border border-dashed p-6 text-center text-sm text-text-2" data-testid="lab-sim-empty">
-              Todavía no pruebas a este agente. Inventamos clientes con lo que sabe tu agente (instrucciones, conocimiento y documentos): elige
-              cuántos y pulsa «Probar».
+              Este agente aún no tiene pruebas. Elige cuántos clientes quieres simular y pulsa «Probar».
             </p>
           ) : (
             <>
               <div className="space-y-2 border-b px-4 py-3">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <h2 className="mr-auto text-sm font-semibold">Prueba del {fecha(selectedRun.startedAt)}</h2>
+                  <h2 className="mr-auto text-sm font-semibold">
+                    Prueba del {fecha(selectedRun.startedAt)}
+                    {selectedRun.source && <span className="font-normal text-text-2"> · {selectedRun.source === "draft" ? "Borrador" : "Versión publicada"}</span>}
+                  </h2>
                   {reviewed > 0 && (
                     <span className="flex flex-wrap gap-1" data-testid="lab-sim-score">
                       <Badge variant="success">{good} bien</Badge>
@@ -291,11 +300,11 @@ export function LabClient() {
                 {selectedRun.status === "failed" && <p className="text-sm text-destructive">La prueba no terminó: {selectedRun.error}</p>}
                 {isRunning && cases.length === 0 && (
                   <p className="flex items-center gap-2 text-sm text-text-2" data-testid="lab-sim-generating">
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Inventando clientes con lo que sabe tu agente…
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Preparando clientes simulados…
                   </p>
                 )}
               </div>
-              <ul className="min-h-0 flex-1 divide-y overflow-y-auto" data-testid="lab-sim-cases">
+              <ul className="min-h-0 divide-y lg:flex-1 lg:overflow-y-auto" data-testid="lab-sim-cases">
                 {cases.map((c) => (
                   <li key={c.id}>
                     <button
@@ -412,7 +421,7 @@ function CaseView({
 
   return (
     <>
-      <div className="min-h-0 overflow-y-auto border-b bg-muted/30 lg:border-b-0 lg:border-r" data-testid="lab-sim-case-view">
+      <div className="min-h-0 min-w-0 border-b bg-muted/30 lg:overflow-y-auto lg:border-b-0 lg:border-r" data-testid="lab-sim-case-view">
         <p className="border-b bg-card px-5 py-2.5 text-sm">
           <strong>{c.personaLabel}</strong>
           <span className="text-text-3"> · {clientMsgs} {clientMsgs === 1 ? "mensaje" : "mensajes"} del cliente</span>
@@ -436,7 +445,7 @@ function CaseView({
         </div>
       </div>
 
-      <div className="min-h-0 space-y-4 overflow-y-auto p-4">
+      <div className="min-h-0 min-w-0 space-y-4 break-words p-4 lg:overflow-y-auto">
         {verdict || c.status === "judge_failed" ? (
           <section data-testid="lab-sim-review" className="space-y-2">
             <div className="flex items-center gap-2">
@@ -464,7 +473,7 @@ function CaseView({
             <p className="rounded-lg border bg-card px-3 py-2.5 text-[13px]">{review.arreglo}</p>
           </section>
         )}
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-2 [&>button]:h-auto [&>button]:min-h-8 [&>button]:whitespace-normal [&>button]:py-1.5">
           {c.veredicto && c.veredicto !== "verde" && (
             <Button size="sm" onClick={() => void proposeFix()} disabled={busy || !agentId} data-testid="lab-sim-fix">
               {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Sparkles className="h-4 w-4" aria-hidden />} Proponer arreglo en el borrador

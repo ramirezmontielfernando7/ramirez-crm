@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { cloneElement, useEffect, useRef, useState } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,11 @@ export function PublicForm({ token, form }: { token: string; form: PublicFormDto
   const [general, setGeneral] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!busy) formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [errors, busy]);
 
   const set = (k: string, v: string) => setValues((s) => ({ ...s, [k]: v }));
 
@@ -50,15 +55,19 @@ export function PublicForm({ token, form }: { token: string; form: PublicFormDto
     );
   }
 
-  const field = (id: string, label: string, required: boolean, control: React.ReactNode) => (
+  const field = (id: string, label: string, required: boolean, control: React.ReactElement<React.AriaAttributes & { required?: boolean }>) => (
     <div className="space-y-1.5">
       <Label htmlFor={`ff-${id}`}>
         {label}
         {required && <span aria-hidden> *</span>}
       </Label>
-      {control}
+      {cloneElement(control, {
+        required,
+        "aria-invalid": errors[id] ? true : undefined,
+        "aria-describedby": errors[id] ? `ff-error-${id}` : undefined,
+      })}
       {errors[id] && (
-        <p className="text-sm text-danger-text" role="alert" data-testid={`public-form-error-${id}`}>
+        <p id={`ff-error-${id}`} className="text-sm text-danger-text" role="alert" data-testid={`public-form-error-${id}`}>
           {errors[id]}
         </p>
       )}
@@ -66,7 +75,7 @@ export function PublicForm({ token, form }: { token: string; form: PublicFormDto
   );
 
   return (
-    <form onSubmit={submit} className="space-y-4" noValidate data-testid="public-form">
+    <form ref={formRef} onSubmit={submit} className="space-y-4" noValidate data-testid="public-form">
       <div>
         {form.businessName && <p className="text-xs font-medium uppercase tracking-[0.04em] text-text-3">{form.businessName}</p>}
         <h1 className="mt-1 text-lg font-semibold" data-testid="public-form-title">{form.title}</h1>

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { fetchJson, jsonInit } from "@/lib/fetch-json";
 import Link from "next/link";
 import { MessageSquareText, X } from "lucide-react";
 import type {
@@ -48,7 +49,7 @@ export function LeadDrawer({
   onAmount: (cents: number | null) => void;
   onPriority: (value: PriorityValue | null) => void;
 }) {
-  const [ficha, setFicha] = useState<FichaDto>({});
+  const [ficha, setFicha] = useState<FichaDto | null>(null);
   // 018: de qué anuncio llegó; null si escribió por su cuenta.
   const [anuncio, setAnuncio] = useState<AnuncioDto | null>(null);
   const [monto, setMonto] = useState("");
@@ -57,13 +58,22 @@ export function LeadDrawer({
   const contactId = lead.contact.id;
   const moneda = lead.currency ?? currency;
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const revision = useRef(0);
   const cargarFicha = useCallback(async () => {
-    const detail = await fetch(`/api/contacts/${contactId}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null);
-    setFicha(detail?.contact?.ficha ?? {});
-    setAnuncio(detail?.anuncio ?? null);
+    const seq = ++revision.current;
+    const res = await fetchJson<{ contact: { ficha: FichaDto }; anuncio?: AnuncioDto }>(`/api/contacts/${contactId}`);
+    if (seq !== revision.current) return;
+    if (!res.ok || !res.data?.contact) {
+      setLoadError("No se pudo cargar la ficha.");
+      return;
+    }
+    setLoadError(null);
+    setFicha(res.data.contact.ficha ?? {});
+    setAnuncio(res.data.anuncio ?? null);
   }, [contactId]);
+
+  useEffect(() => { void cargarFicha(); }, [cargarFicha]);
 
   // Al abrir otro trato no puede asomarse el anuncio del anterior.
   useEffect(() => setAnuncio(null), [contactId]);
@@ -71,8 +81,7 @@ export function LeadDrawer({
   useEffect(() => {
     setEditandoMonto(false);
     setMonto(lead.amountCents === null ? "" : (lead.amountCents / 100).toFixed(2));
-    void cargarFicha();
-  }, [cargarFicha, lead.amountCents]);
+  }, [lead.amountCents]);
 
   // Escape cierra: un cajón que solo se cierra con el ratón estorba a quien
   // revisa el tablero con el teclado.
@@ -85,20 +94,13 @@ export function LeadDrawer({
   }, [onClose]);
 
   async function guardarFicha(patch: Record<string, FichaValue | null>) {
-    setFicha((prev) => {
-      const next = { ...prev };
-      for (const [k, v] of Object.entries(patch)) {
-        if (v === null) delete next[k];
-        else next[k] = v;
-      }
-      return next;
-    });
-    await fetch(`/api/contacts/${contactId}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ficha: patch }),
-    }).catch(() => null);
-    void cargarFicha();
+    const res = await fetchJson<{ contact: { ficha: FichaDto } }>(
+      `/api/contacts/${contactId}`, jsonInit("PATCH", { ficha: patch })
+    );
+    if (!res.ok || !res.data?.contact) throw new Error("No se pudo confirmar el cambio.");
+    revision.current++;
+    setLoadError(null);
+    setFicha(res.data.contact.ficha ?? {});
   }
 
   const montoParseado = monto.trim() ? parseMoneyToCents(monto) : null;
@@ -284,7 +286,8 @@ export function LeadDrawer({
           </section>
 
           {/* Qué se sabe */}
-          <FichaPanel ficha={ficha} onSave={guardarFicha} />
+          {loadError && <p role="alert">{loadError} <Button onClick={() => void cargarFicha()}>Reintentar</Button></p>}
+          {ficha ? <FichaPanel ficha={ficha} onSave={guardarFicha} /> : !loadError && <p role="status">Cargando ficha…</p>}
         </div>
       </aside>
     </>

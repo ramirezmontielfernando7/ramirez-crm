@@ -294,17 +294,11 @@ export function ContactPanel({
 
   /** Manda SOLO lo que cambió: el servidor hace merge (ver `server/bot/ficha`). */
   async function saveFicha(patch: Record<string, FichaValue | null>) {
-    setFicha((prev) => {
-      const next = { ...prev };
-      for (const [k, v] of Object.entries(patch)) {
-        if (v === null) delete next[k];
-        else next[k] = v;
-      }
-      return next; // optimista: el refetch de abajo confirma
-    });
-    const res = await fetchJson(`/api/contacts/${contactId}`, jsonInit("PATCH", { ficha: patch }));
-    if (!res.ok) setError(`No se guardó la ficha: ${res.error}`);
-    // Con o sin error, la verdad del servidor reemplaza al optimista.
+    const res = await fetchJson<{ contact: { ficha: FichaDto } }>(
+      `/api/contacts/${contactId}`, jsonInit("PATCH", { ficha: patch })
+    );
+    if (!res.ok || !res.data?.contact) throw new Error("No se pudo confirmar el cambio.");
+    setFicha(res.data.contact.ficha ?? {});
     void refreshLive();
   }
 

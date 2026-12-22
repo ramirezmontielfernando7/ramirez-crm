@@ -659,7 +659,9 @@ function AudienceSummary({
       ) : (
         <>
           <p>
-            Le llegará a <b className="text-base">{preview.eligible.toLocaleString("es-MX")}</b> contacto(s).
+            {preview.eligible === 0 ? "Nadie recibirá esta campaña." : (
+              <>Le llegará a <b className="text-base">{preview.eligible.toLocaleString("es-MX")}</b> {preview.eligible === 1 ? "contacto" : "contactos"}.</>
+            )}
           </p>
           <Exclusions excluded={preview.excluded} />
         </>

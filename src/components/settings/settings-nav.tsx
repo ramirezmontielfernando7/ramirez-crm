@@ -81,7 +81,7 @@ const GROUPS: readonly Group[] = [
       },
       { id: "team", label: "Equipo y permisos", icon: Users, keywords: "miembros roles personas invitar asesores chats nuevos", pages: [{ slug: "team", label: "Miembros y roles" }] },
       { id: "ads", label: "Anuncios (Meta)", icon: Target, keywords: "capi atribución anuncios", pages: [{ slug: "ads", label: "Anuncios (CAPI)" }] },
-      { id: "datos", label: "Mis datos", icon: Download, keywords: "exportar descargar respaldo contactos chats csv zip cancelar", pages: [{ slug: "mis-datos", label: "Mis datos" }] },
+      { id: "datos", label: "Datos del negocio", icon: Download, keywords: "mis datos exportar descargar respaldo contactos chats csv zip cancelar", pages: [{ slug: "mis-datos", label: "Datos del negocio" }] },
       { id: "uso", label: "Uso y plan", icon: Wallet, keywords: "consumo ia plan límites", pages: [{ slug: "uso", label: "Uso y plan" }] },
     ],
   },

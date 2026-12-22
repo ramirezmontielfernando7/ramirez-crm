@@ -1,7 +1,7 @@
 ﻿"use client";
 
 import { usePhone } from "@/lib/use-phone";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import dynamic from "next/dynamic";
 import { AnimatePresence, m } from "framer-motion";
 import {
@@ -101,6 +101,7 @@ function parseCoords(raw: string): { latitude: number; longitude: number } | nul
 }
 
 export function Composer({
+  drafts,
   conversation,
   onSend,
   onSent,
@@ -110,6 +111,7 @@ export function Composer({
   reply,
   onCancelReply,
 }: {
+  drafts: ReturnType<typeof import("@/lib/chat-drafts").createChatDrafts>;
   conversation: Pick<ConversationDto, "id" | "contact" | "windowOpen" | "windowRemainingMs">;
   onSend: (text: string) => Promise<string | null>;
   onSent: () => void;
@@ -137,7 +139,9 @@ export function Composer({
   const [quickReplies, setQuickReplies] = useState<QuickReplyDto[]>([]);
   const [quickSlash, setQuickSlash] = useState(false);
   const [quickActive, setQuickActive] = useState(0);
-  const [text, setText] = useState("");
+  const text = useSyncExternalStore(drafts.subscribe, () => drafts.read(conversation.id), () => "");
+  // Incluso un fallo tardío vuelve al hilo desde el que se envió.
+  const setText = (update: React.SetStateAction<string>) => drafts.write(conversation.id, update);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [templates, setTemplates] = useState<TemplateDto[]>([]);
@@ -567,7 +571,7 @@ export function Composer({
             <input
               value={placeName}
               onChange={(e) => setPlaceName(e.target.value)}
-              placeholder="Oficina AISHIA"
+              placeholder="Oficina central"
               className="mt-1 w-full rounded-md border border-border-strong bg-background px-2.5 py-1.5 text-sm outline-none transition-[border-color,box-shadow] focus:border-brand focus:ring-[3px] focus:ring-brand-soft"
             />
           </label>

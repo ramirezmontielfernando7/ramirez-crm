@@ -21,6 +21,7 @@ import { numberColorFor, numberLabelFor, useWhatsAppNumbers } from "@/components
 import { useEvents } from "@/components/use-events";
 import { ConversationList } from "./conversation-list";
 import { MessageThread } from "./message-thread";
+import { createChatDrafts } from "@/lib/chat-drafts";
 import { Composer } from "./composer";
 import { contactLabel } from "@/lib/phone-search";
 import { useConversationActions } from "./conversation-actions";
@@ -147,6 +148,7 @@ export function InboxClient({
       localStorage.setItem("vocero.panelOpen", String(open));
     }
   }, []);
+  const [drafts] = useState(createChatDrafts);
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
   // Teléfono: con un chat abierto se esconde la barra inferior (ver globals.css).
@@ -983,10 +985,14 @@ export function InboxClient({
                 onReply={setReplying} onReact={selected.channel === "whatsapp" ? reactToMessage : undefined} />
             </m.div>
             <Composer
+              key={selected.id}
+              drafts={drafts}
               conversation={selected}
               freeTextOutsideWindow={freeTextOutsideWindow(direct, selected)}
               directHint={!direct?.metaless}
-              onSend={sendText}
+              onSend={(message) => selectedIdRef.current === selected.id
+                ? sendText(message)
+                : Promise.resolve("Cambiaste de conversación. El mensaje no se envió.")}
               reply={replying?.conversationId === selected.id ? {
                 sender: replying.direction === "out" ? "Tú" : selected.contact.name,
                 preview: quotePreview(replying.text, replying.type),

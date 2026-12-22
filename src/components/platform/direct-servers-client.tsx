@@ -145,10 +145,10 @@ export function DirectServersClient() {
       <form onSubmit={add} className="space-y-2 rounded-lg border bg-card p-4" data-testid="platform-direct-server-form">
         <h2 className="text-sm font-semibold">Registrar servidor</h2>
         <div className="grid gap-2 sm:grid-cols-2">
-          <Input placeholder="Nombre" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-          <Input placeholder="https://evolution.midominio.com" value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} required />
-          <Input type="password" autoComplete="off" placeholder="Llave maestra del servidor" value={form.apiKey} onChange={(e) => setForm({ ...form, apiKey: e.target.value })} required />
-          <Input type="number" min={1} max={1000} placeholder="Empresas que aguanta" value={form.maxInstances} onChange={(e) => setForm({ ...form, maxInstances: e.target.value })} />
+          <Input aria-label="Nombre del servidor" placeholder="Nombre" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+          <Input aria-label="URL del servidor" placeholder="https://evolution.midominio.com" value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} required />
+          <Input type="password" autoComplete="off" aria-label="Llave maestra" placeholder="Llave maestra del servidor" value={form.apiKey} onChange={(e) => setForm({ ...form, apiKey: e.target.value })} required />
+          <Input type="number" min={1} max={1000} aria-label="Capacidad máxima de empresas" placeholder="Empresas que aguanta" value={form.maxInstances} onChange={(e) => setForm({ ...form, maxInstances: e.target.value })} />
         </div>
         <Button size="sm" type="submit" disabled={busy}>
           Registrar

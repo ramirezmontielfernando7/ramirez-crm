@@ -27,7 +27,7 @@ export async function GET(req: Request, { params }: Params) {
   return Response.json({ purpose: info.purpose, name: info.name, email: info.emailMasked });
 }
 
-const schema = z.object({ password: z.string().min(1).max(200) });
+const schema = z.object({ password: z.string().min(1).max(128, "La contraseña admite hasta 128 caracteres") });
 
 /** Fase 3, PR 2 — Usa el enlace: la persona pone su contraseña. */
 export async function POST(req: Request, { params }: Params) {
@@ -45,7 +45,7 @@ export async function POST(req: Request, { params }: Params) {
   });
   if (!result.ok) {
     if (result.reason === "weak_password") {
-      return apiError(422, "weak_password", `La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres`);
+      return apiError(422, "weak_password", `La contraseña debe tener entre ${MIN_PASSWORD_LENGTH} y 128 caracteres`);
     }
     return apiError(410, result.reason, REASON[result.reason] ?? "El enlace no es válido.");
   }

@@ -16,7 +16,8 @@ import { PageShell } from "@/components/ui/page-shell";
  * servidor); 037: cada grupo (/lab/documentos/[grupo]) cuenta como parte de
  * esa pestaña.
  *
- * Ronda 3: cada pestaña pone sus botones a la derecha del encabezado con
+ * Ronda 3: salvo Pruebas, que tiene su propia barra de configuración,
+ * cada pestaña pone sus botones a la derecha del encabezado con
  * `<LabActions>` (portal al hueco de acciones). El editor de un agente
  * (/lab/agents/[id]) tiene su PROPIO encabezado (volver, nombre, Creador ·
  * Formulario · Versiones, Publicar), así que aquí no se pinta ninguno.
@@ -55,7 +56,7 @@ export function LabShell({ children, documents = false }: { children: React.Reac
       variant="fluid"
       subtitle="Modo prueba: aquí nada se envía a tus clientes"
       hideSections={documents ? undefined : SIN_DOCUMENTOS}
-      actions={<span ref={setSlot} className="flex items-center gap-2" data-lab-actions />}
+      actions={pathname !== "/lab/evaluaciones" && <span ref={setSlot} className="flex items-center gap-2" data-lab-actions />}
     >
       <ActionsSlot.Provider value={slot}>
         {/* En «Mis agentes» la pausa la dice el interruptor de la IA (paquete B). */}

@@ -40,9 +40,14 @@ export async function checkDbRole(): Promise<DbRoleCheck | null> {
     `;
   } catch (err) {
     log.error("no se pudo comprobar con qué usuario conecta la app a la base", { err });
+  }
+  if (!row) {
+    globalForCheck.__voceroDbRole = null;
+    const message = "DF-12: no se pudo verificar el aislamiento entre empresas al arrancar.";
+    if (process.env.DB_ROLE_STRICT === "true") throw new Error(message);
+    log.warn(message);
     return null;
   }
-  if (!row) return null;
   const result: DbRoleCheck = { user: row.user, superuser: row.superuser, bypassRls: row.bypass, safe: !row.superuser && !row.bypass };
   globalForCheck.__voceroDbRole = result;
   if (!result.safe) {

@@ -509,7 +509,7 @@ export function PipelineClient() {
         <StageManager
           stages={stages}
           onClose={() => setManaging(false)}
-          onChanged={() => void refetch()}
+          onChanged={refetch}
         />
       )}
 
@@ -517,6 +517,7 @@ export function PipelineClient() {
           después queda encima, y el motivo de pérdida debe tapar al cajón. */}
       {abierto && (
         <LeadDrawer
+          key={abierto.id}
           lead={abierto}
           stages={stages}
           currency={currency}

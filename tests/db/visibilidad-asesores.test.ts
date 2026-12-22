@@ -1,3 +1,4 @@
+import { saveTeamSla } from "@/server/team-sla";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { getDb, getSystemDb, schema } from "@/lib/db";
@@ -111,4 +112,18 @@ describe("visibilidad de los asesores", () => {
     await runWithOrganization(A.id, () => saveChatView(A.id, "unassigned"));
     expect(await runWithOrganization(A.id, () => getChatView(A.id))).toBe("unassigned");
   });
+});
+
+it("dos guardados concurrentes de visibilidad y tiempo de respuesta se conservan", async () => {
+  const org = await crearOrganizacion("Preferencias simultáneas");
+  try {
+    await Promise.all([
+      runWithOrganization(org.id, () => saveChatView(org.id, "unassigned")),
+      runWithOrganization(org.id, () => saveTeamSla(org.id, 17)),
+    ]);
+    const [saved] = await getSystemDb().select().from(schema.organization).where(eq(schema.organization.id, org.id));
+    expect(JSON.parse(saved!.metadata!)).toMatchObject({ chatVisibility: "unassigned", teamSlaMinutes: 17 });
+  } finally {
+    await borrarOrganizaciones([org.id]);
+  }
 });

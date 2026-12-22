@@ -5,12 +5,12 @@ import { SettingsHeader } from "@/components/settings/settings-header";
 
 export const dynamic = "force-dynamic";
 
-/** Ajustes → Mis datos (049): descargar todo lo que tienes en Dashfort. */
+/** Ajustes → Datos del negocio (049): descargar todo lo que tienes en Dashfort. */
 export default async function MyDataPage() {
   await requirePagePermission("data.export");
   return (
     <div className="space-y-6">
-      <SettingsHeader title="Mis datos" description="Tus datos son tuyos. Descárgalos o bórralos cuando quieras, sin pedirle permiso a nadie." />
+      <SettingsHeader title="Datos del negocio" description="Revisa qué incluye la exportación y qué implica eliminar el negocio para todo tu equipo." />
       <DataExportCard />
       <DataEraseCard />
     </div>

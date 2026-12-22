@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { getSystemDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -9,6 +9,7 @@ import type { WebhookValue } from "@/server/inbox/webhook";
 import { sendText } from "@/server/inbox/send";
 import { reauthenticate, REAUTH_MAX_FAILURES, type PlatformAdmin } from "@/server/platform-admin/admins";
 import { listPlatformAudit } from "@/server/platform-admin/audit";
+import * as connectorKeys from "@/server/ai-connector/keys";
 import { generateToken, hashToken, resolveToken } from "@/server/ai-connector/keys";
 import { consumeAccountLink, createAccountLink, inspectAccountLink } from "@/server/platform-admin/links";
 import {
@@ -129,6 +130,21 @@ describe("alta de organizaciones", () => {
     expect(await consumeAccountLink({ token, password: "una-contraseña-larga", ip: null, userAgent: null })).toMatchObject({ ok: true });
     expect(await resolveToken(suya)).toBeNull();
     expect(await resolveToken(ajena)).not.toBeNull();
+  });
+
+  it("si falla la revocación se revierte también el consumo del enlace", async () => {
+    const r = await createOrganization({ name: "Reintento", ownerName: "R", ownerEmail: `r.${Date.now()}@reintento.test` }, ACTOR, null);
+    creadas.push(r.organizationId);
+    const token = r.activationUrl.split("/").pop()!;
+    const input = { token, password: "contraseña-de-prueba", ip: null, userAgent: null };
+    const revoke = vi.spyOn(connectorKeys, "revokeConnectionsOfUser").mockRejectedValueOnce(new Error("fallo simulado"));
+    try {
+      await expect(consumeAccountLink(input)).rejects.toThrow("fallo simulado");
+    } finally {
+      revoke.mockRestore();
+    }
+    expect(await inspectAccountLink(token)).toMatchObject({ ok: true });
+    expect(await consumeAccountLink(input)).toMatchObject({ ok: true });
   });
 
   it("dos usos a la vez del mismo enlace: solo uno gana", async () => {

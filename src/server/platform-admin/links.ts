@@ -148,22 +148,21 @@ export async function consumeAccountLink(input: {
   const info = await inspectAccountLink(input.token, now);
   if (!info.ok) return info;
 
-  // Se quema ANTES de tocar la contraseña: dos usos a la vez, solo uno gana.
-  const [used] = await sys()
-    .update(schema.accountLinkToken)
-    .set({ usedAt: now, usedIp: input.ip, usedUserAgent: input.userAgent?.slice(0, 300) ?? null })
-    .where(
-      and(
-        eq(schema.accountLinkToken.tokenHash, hashToken(input.token)),
-        isNull(schema.accountLinkToken.usedAt),
-        gt(schema.accountLinkToken.expiresAt, now)
-      )
-    )
-    .returning({ userId: schema.accountLinkToken.userId, purpose: schema.accountLinkToken.purpose });
-  if (!used) return { ok: false, reason: "used" };
-
+  // Reservar y consumir en la misma transacción que el cambio de cuenta.
   const hash = await hashPassword(input.password);
-  await sys().transaction(async (tx) => {
+  const used = await sys().transaction(async (tx) => {
+    const [used] = await tx
+      .update(schema.accountLinkToken)
+      .set({ usedAt: now, usedIp: input.ip, usedUserAgent: input.userAgent?.slice(0, 300) ?? null })
+      .where(
+        and(
+          eq(schema.accountLinkToken.tokenHash, hashToken(input.token)),
+          isNull(schema.accountLinkToken.usedAt),
+          gt(schema.accountLinkToken.expiresAt, now)
+        )
+      )
+      .returning({ userId: schema.accountLinkToken.userId, purpose: schema.accountLinkToken.purpose });
+    if (!used) return null;
     const [account] = await tx
       .select({ id: schema.account.id })
       .from(schema.account)
@@ -184,7 +183,9 @@ export async function consumeAccountLink(input: {
     await tx.delete(schema.session).where(eq(schema.session.userId, used.userId));
     // Ni ninguna IA conectada: quien hubiera entrado a la cuenta pudo dejar una.
     await revokeConnectionsOfUser(tx, used.userId, now);
+    return used;
   });
+  if (!used) return { ok: false, reason: "used" };
 
   const [person] = await sys()
     .select({ email: schema.user.email, name: schema.user.name })

@@ -1,3 +1,4 @@
+import { saveOrganizationSetting } from "./organization-setting";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { runWithOrganization } from "@/lib/request-context";
@@ -47,18 +48,7 @@ export async function getChatView(organizationId: string): Promise<ChatView> {
 
 /** Guarda el ajuste y conserva el resto del JSON de la organización. */
 export async function saveChatView(organizationId: string, view: ChatView): Promise<ChatView> {
-  const db = getDb();
-  const rows = await db
-    .select({ metadata: schema.organization.metadata })
-    .from(schema.organization)
-    .where(eq(schema.organization.id, organizationId))
-    .limit(1);
-  const meta = parseMetadata(rows[0]?.metadata ?? null);
-  meta.chatVisibility = view;
-  await db
-    .update(schema.organization)
-    .set({ metadata: JSON.stringify(meta) })
-    .where(eq(schema.organization.id, organizationId));
-  cache.set(organizationId, { view, at: Date.now() });
+  await saveOrganizationSetting(organizationId, { chatVisibility: view });
+  cache.delete(organizationId);
   return view;
 }

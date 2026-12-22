@@ -125,12 +125,6 @@ async function claim(id: string, now: Date) {
   return row ?? null;
 }
 
-/** Texto corto del error, SIN contenido del mensaje (solo nombre y mensaje del error). */
-function errorText(err: unknown): string {
-  const e = err as { name?: string; message?: string; code?: string } | null;
-  return [e?.name, e?.code, e?.message].filter(Boolean).join(": ").slice(0, 300) || String(err).slice(0, 300);
-}
-
 /**
  * Procesa UNA fila de la bandeja. Nunca lanza. Devuelve `done` (procesada y
  * borrada), `retry` (falló; se reintenta luego), `failed` (se agotaron los
@@ -146,11 +140,16 @@ export async function processWebhookEvent(id: string, now = new Date()): Promise
     return "skipped";
   }
   if (!row) return "skipped";
+  // Un trabajador cuyo apartado venció no debe modificar el intento siguiente.
+  const ownAttempt = and(eq(w.id, id), eq(w.status, "pending"), eq(w.attempts, row.attempts));
+  let failure = "No se pudo descifrar el evento";
   try {
     const opened = openFromStorage(row.payloadCipher, row.payloadIv, row.payloadTag, row.keyVersion);
     if (!opened.ok) throw new Error(`no se pudo descifrar (${opened.error})`);
+    failure = "No se pudo cargar el manejador del evento";
     const handler = await handlerFor(row.source);
     if (!handler) throw new Error(`fuente desconocida: ${row.source}`);
+    failure = "No se pudo procesar el evento";
     await handler(JSON.parse(opened.value));
   } catch (err) {
     const failed = row.attempts >= MAX_ATTEMPTS;
@@ -167,9 +166,11 @@ export async function processWebhookEvent(id: string, now = new Date()): Promise
           status: failed ? "failed" : "pending",
           lockedUntil: null,
           nextAttemptAt: new Date(Date.now() + retryDelayMs(row.attempts)),
-          lastError: errorText(err),
+          lastError: row.source === "stripe" && err instanceof Error && err.message === "Aviso de Stripe pendiente de conciliación"
+            ? "Aviso de Stripe pendiente de conciliación"
+            : failure,
         })
-        .where(eq(w.id, id));
+        .where(ownAttempt);
     } catch (e) {
       // Sin esto, el apartado vence solo y el trabajador lo retoma.
       log.error("no se pudo reprogramar un webhook guardado", { id, err: e });
@@ -177,7 +178,7 @@ export async function processWebhookEvent(id: string, now = new Date()): Promise
     return failed ? "failed" : "retry";
   }
   try {
-    await sys().delete(w).where(eq(w.id, id));
+    await sys().delete(w).where(ownAttempt);
   } catch (err) {
     // Se reprocesará cuando venza el apartado: es idempotente.
     log.warn("webhook procesado pero no se pudo borrar de la bandeja", { id, err });

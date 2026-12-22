@@ -1,5 +1,7 @@
 "use client";
 
+import { navigateTabs } from "@/components/ui/tab-navigation";
+
 import { PaymentPermissions } from "./payment-permissions";
 import { useViewer } from "@/components/viewer-context";
 import { Transfers, PaymentContactPicker, type Payer } from "./spei";
@@ -164,6 +166,10 @@ export function PaymentsClient({ canManage, canCreate, requireContact = false }:
               key={t.key}
               type="button"
               role="tab"
+              id={`payments-tab-${t.key}`}
+              aria-controls="payments-panel"
+              tabIndex={tab === t.key ? 0 : -1}
+              onKeyDown={navigateTabs}
               aria-selected={tab === t.key}
               onClick={() => setTab(t.key)}
               data-testid={`pagos-tab-${t.key}`}
@@ -180,7 +186,7 @@ export function PaymentsClient({ canManage, canCreate, requireContact = false }:
       </div>
       {/* La barra móvil flota sobre los últimos 78 px. Mantener los controles
           de paginación dentro del área útil incluso con el indicador de inicio. */}
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 max-lg:mb-[calc(78px+env(safe-area-inset-bottom))] sm:p-6">
+      <div role="tabpanel" id="payments-panel" aria-labelledby={`payments-tab-${tab}`} tabIndex={0} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 max-lg:mb-[calc(78px+env(safe-area-inset-bottom))] sm:p-6">
         {error && (
           <p role="alert" className="rounded-md border border-danger-soft bg-danger-tint p-3 text-sm text-danger-text">
             {error}
@@ -188,6 +194,12 @@ export function PaymentsClient({ canManage, canCreate, requireContact = false }:
         )}
         {!data && !error && <p className="text-sm text-text-3">Cargando…</p>}
         {data && <ConnectionCard connection={data.connection} canManage={canManage} onChanged={load} />}
+        {data && tab !== "ledger" && (
+          <p className="text-xs text-text-2">
+            Se muestran hasta 100 registros recientes por lista antes de filtrar por estado.
+            {canManage && " Actualizar consulta hasta 15 cobros pendientes en Stripe. No confirma la conciliación completa."}
+          </p>
+        )}
         {data && viewer.can("users.manage") && <PaymentPermissions />}
         {data &&
           tab === "ledger" &&
@@ -267,6 +279,8 @@ function ConnectionCard({
     await onChanged();
   }
   async function disconnect() {
+    if (busy || !window.confirm("¿Desconectar Stripe de este negocio? Se quitará la llave guardada y se interrumpirán los nuevos cobros desde Dashfort. Esto no cancela suscripciones en Stripe.")) return;
+    setError(null);
     setBusy(true);
     const r = await fetchJson("/api/payments/connection", { method: "DELETE" });
     setBusy(false);
@@ -300,6 +314,7 @@ function ConnectionCard({
               {connection.livemode ? "Cobros reales" : "Modo de prueba"}
             </Badge>
           </p>
+          {error && <p role="alert" className="text-sm text-danger-text">{error}</p>}
           {canManage && <p className="text-xs text-text-3">Llave terminada en {connection.last4}.</p>}
           {!connection.webhook && (
             <p className="mt-1 flex items-start gap-1.5 text-xs text-warning-text">
@@ -319,7 +334,7 @@ function ConnectionCard({
         </div>
         {canManage && (
           <div className="col-span-2 flex flex-wrap justify-end gap-2 sm:col-span-1">
-            <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => { setError(null); setEditing(true); }}>
               Cambiar llave
             </Button>
             <Button size="sm" variant="ghost" onClick={() => void disconnect()} disabled={busy}>
@@ -343,6 +358,7 @@ function ConnectionCard({
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Input
+              aria-label="Clave secreta de Stripe"
               type="password"
               autoComplete="off"
               value={key}
@@ -359,7 +375,7 @@ function ConnectionCard({
               {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />} Conectar
             </Button>
             {editing && (
-              <Button variant="ghost" onClick={() => setEditing(false)}>
+              <Button variant="ghost" onClick={() => { setKey(""); setError(null); setEditing(false); }}>
                 Cancelar
               </Button>
             )}

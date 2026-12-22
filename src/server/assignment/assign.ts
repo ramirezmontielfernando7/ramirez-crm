@@ -1,4 +1,4 @@
-import { asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { asc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
@@ -62,13 +62,18 @@ export async function isMemberOf(
   return rows.length > 0;
 }
 
-export async function assignContacts(input: AssignInput): Promise<AssignResult> {
-  const ids = [...new Set(input.contactIds)];
-  if (ids.length === 0) return { ok: true, changed: [], batchId: null };
+// Una fila de historial usa once parámetros. Acotar también los IN para
+// carteras grandes, conservando una transacción y un lote de historial.
+const CHUNK = 500;
+type Portfolio = Omit<AssignInput, "contactIds"> & { fromUserId: string };
 
-  if (input.toUserId && !(await isMemberOf(input.organizationId, input.toUserId))) {
-    return { ok: false, reason: "assignee_not_member" };
-  }
+export async function assignContacts(input: AssignInput): Promise<AssignResult> {
+  return assign(input);
+}
+
+async function assign(input: AssignInput | Portfolio): Promise<AssignResult> {
+  const ids = "contactIds" in input ? [...new Set(input.contactIds)].sort() : null;
+  if (ids?.length === 0) return { ok: true, changed: [], batchId: null };
 
   const batchId =
     input.batchId ?? (input.source === "lote" ? newId("assignmentBatch") : null);
@@ -76,25 +81,32 @@ export async function assignContacts(input: AssignInput): Promise<AssignResult> 
   const now = new Date();
 
   const result = await db.transaction(async (tx) => {
-    // FOR UPDATE: dos reasignaciones simultáneas del mismo contacto se
-    // serializan, y cada evento anota el `from` que de verdad había.
-    const current = await tx
-      .select({
-        id: schema.contact.id,
-        assignedUserId: schema.contact.assignedUserId,
-      })
-      .from(schema.contact)
-      .where(
-        scoped(
-          schema.contact.organizationId,
-          input.organizationId,
-          inArray(schema.contact.id, ids)
-        )
-      )
-      .for("update");
+    // Una baja simultánea espera a que termine la asignación, o la impide.
+    if (input.toUserId !== null) {
+      const [member] = await tx.select({ id: schema.member.id }).from(schema.member)
+        .where(scoped(schema.member.organizationId, input.organizationId, eq(schema.member.userId, input.toUserId)))
+        .limit(1).for("share");
+      if (!member) return { ok: false as const, reason: "assignee_not_member" as const };
+    }
 
-    if (current.length !== ids.length) {
-      return { ok: false as const, reason: "contact_not_found" as const };
+    // El traspaso comprueba el dueño en el mismo SELECT que bloquea las
+    // filas. Si otra sesión ya movió una ficha, se respeta su nuevo dueño.
+    const c = schema.contact;
+    const lock = (condition: SQL) =>
+      tx.select({ id: c.id, assignedUserId: c.assignedUserId })
+        .from(c)
+        .where(scoped(c.organizationId, input.organizationId, condition))
+        .orderBy(asc(c.id))
+        .for("update");
+
+    const current = "fromUserId" in input ? await lock(eq(c.assignedUserId, input.fromUserId)) : [];
+    if (ids) {
+      for (let i = 0; i < ids.length; i += CHUNK) {
+        current.push(...(await lock(inArray(c.id, ids.slice(i, i + CHUNK)))));
+      }
+      if (current.length !== ids.length) {
+        return { ok: false as const, reason: "contact_not_found" as const };
+      }
     }
 
     if (input.onlyIfUnassigned && current.some((c) => c.assignedUserId !== null && c.assignedUserId !== input.toUserId)) {
@@ -112,44 +124,48 @@ export async function assignContacts(input: AssignInput): Promise<AssignResult> 
     }
     const changedIds = cambian.map((c) => c.id);
 
-    await tx
-      .update(schema.contact)
-      .set({ assignedUserId: input.toUserId, assignedAt: now, updatedAt: now })
-      .where(
-        scoped(
-          schema.contact.organizationId,
-          input.organizationId,
-          inArray(schema.contact.id, changedIds)
-        )
-      );
+    for (let i = 0; i < cambian.length; i += CHUNK) {
+      const batch = cambian.slice(i, i + CHUNK);
+      const batchIds = changedIds.slice(i, i + CHUNK);
+      await tx
+        .update(schema.contact)
+        .set({ assignedUserId: input.toUserId, assignedAt: now, updatedAt: now })
+        .where(
+          scoped(
+            schema.contact.organizationId,
+            input.organizationId,
+            inArray(schema.contact.id, batchIds)
+          )
+        );
 
-    const leads = await tx
-      .select({ id: schema.lead.id, contactId: schema.lead.contactId })
-      .from(schema.lead)
-      .where(
-        scoped(
-          schema.lead.organizationId,
-          input.organizationId,
-          inArray(schema.lead.contactId, changedIds)
-        )
-      );
-    const leadDe = new Map(leads.map((l) => [l.contactId, l.id]));
+      const leads = await tx
+        .select({ id: schema.lead.id, contactId: schema.lead.contactId })
+        .from(schema.lead)
+        .where(
+          scoped(
+            schema.lead.organizationId,
+            input.organizationId,
+            inArray(schema.lead.contactId, batchIds)
+          )
+        );
+      const leadDe = new Map(leads.map((l) => [l.contactId, l.id]));
 
-    await tx.insert(schema.contactAssignmentEvent).values(
-      cambian.map((c) => ({
-        id: newId("assignmentEvent"),
-        organizationId: input.organizationId,
-        contactId: c.id,
-        leadId: leadDe.get(c.id) ?? null,
-        fromUserId: c.assignedUserId,
-        toUserId: input.toUserId,
-        actorUserId: input.actorUserId,
-        source: input.source,
-        reason: input.reason ?? null,
-        batchId,
-        occurredAt: now,
-      }))
-    );
+      await tx.insert(schema.contactAssignmentEvent).values(
+        batch.map((c) => ({
+          id: newId("assignmentEvent"),
+          organizationId: input.organizationId,
+          contactId: c.id,
+          leadId: leadDe.get(c.id) ?? null,
+          fromUserId: c.assignedUserId,
+          toUserId: input.toUserId,
+          actorUserId: input.actorUserId,
+          source: input.source,
+          reason: input.reason ?? null,
+          batchId,
+          occurredAt: now,
+        }))
+      );
+    }
 
     return {
       ok: true as const,
@@ -196,21 +212,12 @@ export async function reassignAllFrom(input: {
   actorUserId: string | null;
   source?: AssignmentSource;
   reason?: string | null;
+  afterCommit?: AssignInput["afterCommit"];
 }): Promise<AssignResult> {
-  const db = getDb();
-  const rows = await db
-    .select({ id: schema.contact.id })
-    .from(schema.contact)
-    .where(
-      scoped(
-        schema.contact.organizationId,
-        input.organizationId,
-        eq(schema.contact.assignedUserId, input.fromUserId)
-      )
-    );
-  return assignContacts({
+  return assign({
     organizationId: input.organizationId,
-    contactIds: rows.map((r) => r.id),
+    fromUserId: input.fromUserId,
+    afterCommit: input.afterCommit,
     toUserId: input.toUserId,
     actorUserId: input.actorUserId,
     source: input.source ?? "lote",
@@ -300,11 +307,13 @@ export async function listAssignees(
 export async function releaseAllFrom(
   organizationId: string,
   userId: string,
-  actorUserId: string | null
+  actorUserId: string | null,
+  afterCommit?: AssignInput["afterCommit"]
 ): Promise<AssignResult> {
   return reassignAllFrom({
     organizationId,
     fromUserId: userId,
+    afterCommit,
     toUserId: null,
     actorUserId,
     source: "sistema",

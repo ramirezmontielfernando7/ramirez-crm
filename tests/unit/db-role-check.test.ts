@@ -38,3 +38,13 @@ describe("DF-12: usuario de la base de la app", () => {
     await expect(checkDbRole()).rejects.toThrow(/aislamiento entre empresas/);
   });
 });
+
+it("una comprobación inconclusa invalida el resultado previo y bloquea el modo estricto", async () => {
+  fila.current = { user: "app", superuser: false, bypass: false };
+  await checkDbRole();
+  fila.current = null;
+  expect(await checkDbRole()).toBeNull();
+  expect(lastDbRoleCheck()).toBeNull();
+  process.env.DB_ROLE_STRICT = "true";
+  await expect(checkDbRole()).rejects.toThrow(/no se pudo verificar/);
+});

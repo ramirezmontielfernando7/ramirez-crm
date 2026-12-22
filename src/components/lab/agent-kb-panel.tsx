@@ -62,8 +62,8 @@ export function AgentKbPanel({ agentId, refreshKey }: { agentId: string; refresh
         )}
       </div>
       <div className="space-y-2">
-        <Input placeholder="Pregunta (p. ej. ¿Hacen envíos?)" value={question} onChange={(e) => setQuestion(e.target.value)} />
-        <Textarea placeholder="Respuesta" rows={2} value={answer} onChange={(e) => setAnswer(e.target.value)} />
+        <Input aria-label="Pregunta" placeholder="Pregunta (p. ej. ¿Hacen envíos?)" value={question} onChange={(e) => setQuestion(e.target.value)} />
+        <Textarea aria-label="Respuesta" placeholder="Respuesta" rows={2} value={answer} onChange={(e) => setAnswer(e.target.value)} />
         <Button size="sm" variant="outline" onClick={() => void add()} disabled={!question.trim() || !answer.trim()}>
           <Plus className="h-4 w-4" /> Agregar
         </Button>

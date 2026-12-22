@@ -16,9 +16,9 @@ type CreatorOk = { reply: string; updates: FieldUpdate[]; quickReplies: string[]
 
 const MAX_HISTORY = 30;
 const WELCOME =
-  "¡Hola! Cuéntame de tu negocio con tus palabras y yo armo al agente. Te haré preguntas cortas y puedes pedirme ajustes cuando quieras. Para empezar: ¿a qué se dedica tu negocio y a quién le vende?";
+  "¡Hola! Te ayudaré a configurar el borrador de tu agente. ¿A qué se dedica tu negocio y a quién le vende?";
 
-/** Respuesta del creador: la más reciente se «escribe» poco a poco; las cambios aplicados salen al terminar. */
+/** Respuesta del creador: la más reciente se «escribe» poco a poco; los cambios aplicados salen al terminar. */
 function CreatorReply({ text, fresh, children }: { text: string; fresh: boolean; children: React.ReactNode }) {
   const { shown, done } = useTypewriter(text, fresh);
   return (
@@ -146,7 +146,7 @@ export function AgentCreator({
             </div>
           )
         )}
-        {sending && <p className="text-xs italic text-muted-foreground">pensando…</p>}
+        {sending && <p className="text-xs italic text-muted-foreground">Pensando…</p>}
         {quick.length > 0 && !sending && (
           <div className="flex flex-wrap gap-2">
             {quick.map((q) => (
@@ -165,7 +165,7 @@ export function AgentCreator({
         </p>
       )}
       <form
-        className="m-3 flex items-end gap-2 rounded-2xl border border-border-strong bg-background p-2 shadow-sm"
+        className="m-3 flex shrink-0 items-end gap-2 rounded-2xl border border-border-strong bg-background p-2 shadow-sm focus-within:ring-2 focus-within:ring-ring"
         onSubmit={(e) => {
           e.preventDefault();
           void send(text);
@@ -179,7 +179,7 @@ export function AgentCreator({
           rows={1}
           maxLength={2000}
           value={text}
-          placeholder="Cuéntame de tu negocio o pide un ajuste…"
+          placeholder="Escribe tu respuesta…"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
@@ -187,7 +187,7 @@ export function AgentCreator({
               void send(text);
             }
           }}
-          className="max-h-32 min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-sm outline-none"
+          className="max-h-32 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-base outline-none lg:text-sm"
         />
         <Button type="submit" size="icon" aria-label="Enviar" disabled={sending || !text.trim()}>
           <Send className="h-4 w-4" />
