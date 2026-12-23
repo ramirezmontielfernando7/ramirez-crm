@@ -238,7 +238,7 @@ export function PaymentsClient({ canManage, canCreate, requireContact = false }:
               <details open={history > 0 || undefined} className="rounded-lg border p-4 text-sm">
                 <summary className="cursor-pointer font-medium">Enlaces históricos · Solo consulta</summary>
                 <p className="my-2 text-xs text-text-3">
-                  No tienen cuenta o modo comprobables. No se pueden reactivar ni cobrar.
+                  No se pudo verificar la cuenta de Stripe o el modo de estos enlaces. No se pueden reactivar ni usar para cobrar.
                   Si necesitas cobrar una venta anterior, verifica que siga pendiente antes de generar un enlace nuevo.
                 </p>
                 <ul className="divide-y">
@@ -464,7 +464,7 @@ function LinksTab({
       <EmptyState
         icon={Link2}
         title={data.legacyLinks?.length ? "No hay enlaces de la conexión actual" : "Aún no has creado enlaces de pago"}
-        description="Crea un enlace aquí o desde los detalles de una conversación."
+        description="Crea un enlace de pago aquí o desde los detalles de una conversación."
         action={
           connected ? (
             <Button size="sm" onClick={onNew}>
@@ -595,7 +595,7 @@ function SubscriptionsTab({ data }: { data: PaymentsOverviewDto }) {
       <EmptyState
         icon={CreditCard}
         title="Aún no hay suscripciones"
-        description="Crea un enlace mensual y, cuando tu cliente lo pague con tarjeta, aparecerá aquí."
+        description="Crea un enlace de cobro mensual. La suscripción aparecerá aquí cuando el cliente complete el primer pago con tarjeta."
         compact
         testId="pagos-subs-vacio"
       />

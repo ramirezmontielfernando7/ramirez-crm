@@ -90,7 +90,7 @@ export function BulkAssign({ filters, assignees, tags, stages, options, selected
         </select>
       </label>
       <details className="rounded-lg border p-3">
-        <summary className="cursor-pointer">Etiquetas · {params.has("untagged") ? "Sin etiqueta" : params.getAll("tag").map(id => tags.find(t => t.id === id)?.name ?? id).join(", ") || "Todas"}</summary>
+        <summary className="cursor-pointer">Etiquetas · {params.has("untagged") ? "Sin etiquetas" : params.getAll("tag").map(id => tags.find(t => t.id === id)?.name ?? id).join(", ") || "Todas"}</summary>
         <p className="my-2 text-xs">Basta con tener una de las etiquetas marcadas.</p>
         <div className="max-h-40 space-y-2 overflow-auto">
           <label className="block"><input type="checkbox" checked={params.has("untagged")} onChange={e => {
@@ -98,7 +98,7 @@ export function BulkAssign({ filters, assignees, tags, stages, options, selected
             p.delete("tag");
             if (e.target.checked) p.set("untagged", "true"); else p.delete("untagged");
             setParams(p);
-          }} /> Sin etiqueta</label>
+          }} /> Sin etiquetas</label>
           {tags.map(t => <label key={t.id} className="block"><input type="checkbox" checked={params.getAll("tag").includes(t.id)} onChange={e => {
             const p = new URLSearchParams(params);
             p.delete("untagged");

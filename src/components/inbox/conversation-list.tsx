@@ -155,7 +155,7 @@ function EmptyState({ onSeeded }: { onSeeded: () => void }) {
       data-inbox-empty
       className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"
     >
-      <span className="grid h-12 w-12 place-items-center rounded-xl bg-[var(--accent-wash)] text-brand-ink">
+      <span className="grid h-12 w-12 place-items-center rounded-xl bg-[var(--accent-wash)] text-brand-text">
         <MessageCircle className="h-6 w-6" strokeWidth={1.7} aria-hidden />
       </span>
       <p className="text-[17px] font-semibold leading-tight text-foreground">
@@ -223,7 +223,7 @@ function DemoStrip({ onRemoved }: { onRemoved: () => void }) {
       data-demo-strip
       className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b bg-subtle px-4 py-1.5 text-[12px] text-text-2"
     >
-      <span className="rounded-full bg-[var(--accent-wash)] px-2 py-px text-[11px] font-semibold text-brand-ink">
+      <span className="rounded-full bg-[var(--accent-wash)] px-2 py-px text-[11px] font-semibold text-brand-text">
         Ejemplo
       </span>
       <span className="min-w-0 flex-1">Estos chats son de ejemplo.</span>
@@ -1176,7 +1176,7 @@ const ConversationRow = memo(function ConversationRow({
                 {isDemoPhone(c.contact.phone) && (
                   <span
                     data-demo-pill
-                    className="shrink-0 rounded-full bg-[var(--accent-wash)] px-1.5 text-[10.5px] font-semibold leading-4 text-brand-ink"
+                    className="shrink-0 rounded-full bg-[var(--accent-wash)] px-1.5 text-[10.5px] font-semibold leading-4 text-brand-text"
                   >
                     Ejemplo
                   </span>

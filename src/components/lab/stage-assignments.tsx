@@ -100,8 +100,7 @@ export function StageAssignments() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
         <p className="text-sm text-muted-foreground">
-          Elige qué agente atiende a los clientes de cada etapa del pipeline. Las etapas sin agente propio las atiende el
-          agente general. Solo puedes asignar agentes publicados.
+          Asigna un agente publicado a cada etapa del embudo. Las etapas sin agente propio usan el agente general.
         </p>
 
         {data.assignable.length === 0 && (

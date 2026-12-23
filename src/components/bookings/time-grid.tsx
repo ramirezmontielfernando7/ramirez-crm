@@ -338,13 +338,13 @@ function EventBlock({
         <span className="truncate">
           {b.isTest && "Prueba · "}
           {title}
-          {statusTag && <span className="font-normal opacity-90"> · {statusTag}</span>}
+          {statusTag && <span className="font-normal"> · {statusTag}</span>}
         </span>
       </span>
       {showTime && (
         <span
           className={cn(
-            "font-mono text-[10.5px] opacity-80",
+            "font-mono text-[10.5px]",
             // En una línea el nombre manda. En la semana del celular la hora
             // ni se intenta.
             compact ? cn("shrink-0 whitespace-nowrap", narrow && "hidden sm:inline") : "mt-0.5 block truncate"

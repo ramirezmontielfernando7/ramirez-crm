@@ -403,8 +403,7 @@ export function AgendaClient() {
           {slots === null && !slotsFailed && <p className="text-sm text-text-3">Calculando…</p>}
           {slots?.length === 0 && (
             <p className="text-sm text-text-3">
-              Sin huecos: revisa el horario, el aviso mínimo o si ya está todo
-              ocupado.
+              No hay horarios disponibles. Revisa el horario de atención, la antelación mínima y las citas o bloqueos existentes.
             </p>
           )}
           {slots && slots.length > 0 && (
