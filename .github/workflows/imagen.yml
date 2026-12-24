@@ -187,7 +187,10 @@ jobs:
             docker tag "$image" "$tag"
             docker push "$tag"
             manifest=$(docker buildx imagetools inspect "$tag" | awk '/^Digest:/ {print $2}')
-            test "$(docker buildx imagetools inspect "${tag%:*}@$manifest" --raw | jq -er '.config.digest')" = "$image"
+            # containerd identifica la imagen por el manifiesto y Docker clásico por su configuración.
+            [[ "$manifest" =~ ^sha256:[0-9a-f]{64}$ && "$image" =~ ^sha256:[0-9a-f]{64}$ ]]
+            config=$(docker buildx imagetools inspect "${tag%:*}@$manifest" --raw | jq -er '.config.digest | strings | select(test("^sha256:[0-9a-f]{64}$"))')
+            [[ "$image" == "$manifest" || "$image" == "$config" ]]
             echo "$tag@$manifest" >> "$GITHUB_STEP_SUMMARY"
           done <<< "$TAGS"
 
@@ -339,6 +342,9 @@ jobs:
             docker tag "$image" "$tag"
             docker push "$tag"
             manifest=$(docker buildx imagetools inspect "$tag" | awk '/^Digest:/ {print $2}')
-            test "$(docker buildx imagetools inspect "${tag%:*}@$manifest" --raw | jq -er '.config.digest')" = "$image"
+            # containerd identifica la imagen por el manifiesto y Docker clásico por su configuración.
+            [[ "$manifest" =~ ^sha256:[0-9a-f]{64}$ && "$image" =~ ^sha256:[0-9a-f]{64}$ ]]
+            config=$(docker buildx imagetools inspect "${tag%:*}@$manifest" --raw | jq -er '.config.digest | strings | select(test("^sha256:[0-9a-f]{64}$"))')
+            [[ "$image" == "$manifest" || "$image" == "$config" ]]
             echo "$tag@$manifest" >> "$GITHUB_STEP_SUMMARY"
           done <<< "$TAGS"
