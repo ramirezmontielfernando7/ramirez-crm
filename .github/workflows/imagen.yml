@@ -74,6 +74,8 @@ jobs:
         with:
           context: .
           platforms: linux/amd64
+          # Volver a ejecutar apk upgrade aunque la imagen base siga fijada al mismo digest.
+          no-cache-filters: runner
           load: true
           tags: vocero:apagado
           cache-from: type=gha
@@ -144,6 +146,8 @@ jobs:
         with:
           context: .
           platforms: linux/amd64
+          # Volver a ejecutar apk upgrade aunque la imagen base siga fijada al mismo digest.
+          no-cache-filters: runner
           load: true
           tags: dashfort:candidate
           labels: ${{ steps.meta.outputs.labels }}
@@ -218,6 +222,8 @@ jobs:
         with:
           context: .
           platforms: linux/amd64
+          # Volver a ejecutar apk upgrade aunque la imagen base siga fijada al mismo digest.
+          no-cache-filters: runner
           load: true
           tags: vocero:ci
           cache-from: type=gha
@@ -294,6 +300,8 @@ jobs:
         with:
           context: .
           platforms: linux/amd64
+          # Volver a ejecutar apk upgrade aunque la imagen base siga fijada al mismo digest.
+          no-cache-filters: runner
           load: true
           tags: dashfort:candidate
           labels: ${{ steps.meta.outputs.labels }}
