@@ -221,7 +221,7 @@ export function ConnectorSettingsClient() {
         team
         url="/api/settings/ai-connector/activity"
         title="Qué hizo la IA del equipo"
-        description="Lo que pidió la IA de cada persona, la más reciente primero. Nunca el texto de los mensajes; los chats privados de «Mi número» salen sin nombre."
+        description="Actividad de los asistentes conectados por cada integrante, de la más reciente a la más antigua. Este registro no muestra el contenido de los mensajes ni los nombres de los chats privados de «Mi número»."
       />
     </div>
   );

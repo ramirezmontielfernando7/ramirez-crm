@@ -327,7 +327,7 @@ export function NewCampaign({ initialAudienceId }: { initialAudienceId: string |
                     <div className="space-y-1.5">
                       <Label>Etiquetas (cualquiera de las elegidas)</Label>
                       {tags.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">Sin etiquetas: le llegará a todos los que aceptaron recibir mensajes.</p>
+                        <p className="text-sm text-muted-foreground">Si no seleccionas etiquetas, se incluirán los contactos con consentimiento que cumplan los demás filtros. Revisa el público antes de enviar.</p>
                       ) : (
                         <div className="flex flex-wrap gap-2">
                           {tags.map((t) => {
@@ -659,7 +659,9 @@ function AudienceSummary({
       ) : (
         <>
           <p>
-            Le llegará a <b className="text-base">{preview.eligible.toLocaleString("es-MX")}</b> contacto(s).
+            {preview.eligible === 0 ? "Nadie recibirá esta campaña." : (
+              <>Le llegará a <b className="text-base">{preview.eligible.toLocaleString("es-MX")}</b> {preview.eligible === 1 ? "contacto" : "contactos"}.</>
+            )}
           </p>
           <Exclusions excluded={preview.excluded} />
         </>
@@ -722,7 +724,7 @@ function ReviewSummary({
       <div className={cn("rounded-md border p-3", overLimit ? "border-warning-soft bg-warning-tint" : "bg-subtle")} data-testid="review-limit">
         <p className="text-xs text-muted-foreground">Margen del límite de 24 h</p>
         {preview.margin === null ? (
-          <p className="text-xs">Sin límite conocido (Meta no lo ha reportado o es ilimitado).</p>
+          <p className="text-xs">Meta no ha confirmado el límite de envío de este número. Revisa su estado antes de continuar.</p>
         ) : (
           <>
             <p className="text-xl font-semibold">{preview.margin.toLocaleString("es-MX")}</p>

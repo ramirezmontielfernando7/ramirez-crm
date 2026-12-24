@@ -35,6 +35,7 @@ function Bar({ ratio, testId }: { ratio: number | null; testId?: string }) {
 export function PanelClient() {
   const [orgs, setOrgs] = useState<Org[] | null>(null);
   const [overview, setOverview] = useState<AiSettingsOverview | null>(null);
+  const [requests, setRequests] = useState<number | null>(null);
   const [audit, setAudit] = useState<AuditEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,7 +44,12 @@ export function PanelClient() {
       if (r.data) setOrgs(r.data.organizations);
       else setError(r.error);
     });
-    void api<{ entries: AuditEntry[] }>("/api/platform/audit").then((a) => setAudit(a.data?.entries ?? []));
+    void api<{ entries: AuditEntry[]; planRequests: number }>("/api/platform/audit?summary=1").then((a) => {
+      if (a.data) {
+        setRequests(a.data.planRequests);
+        setAudit(a.data.entries);
+      } else setError(a.error ?? "No se pudo consultar la bitácora.");
+    }).catch(() => setError("No se pudo consultar la bitácora. Revisa la conexión."));
     void api<AiSettingsOverview>("/api/platform/ai-settings").then((r) => r.data && setOverview(r.data));
   }, []);
 
@@ -60,7 +66,6 @@ export function PanelClient() {
 
   const monthly = overview?.budget;
   const projected = spent / Math.max(monthFraction(new Date()), 1 / 31);
-  const requests = (audit ?? []).filter((e) => e.action === "plan.requested" && Date.now() - new Date(e.at).getTime() < 30 * 86400_000).length;
   const trouble = rows.filter((r) => r.ratio !== null && r.ratio >= 0.8);
   const near = (trouble.length > 0 ? trouble : rows).slice(0, SHOWN);
   const months = pace?.remainingUsd !== null && pace?.remainingUsd !== undefined && b?.monthlyUsd ? Math.floor(pace.remainingUsd / b.monthlyUsd) : null;

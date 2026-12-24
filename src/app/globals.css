@@ -68,7 +68,7 @@
     /* Texto: gris muy oscuro (no negro puro); secundario en gris medio. */
     --text: #1d1d1f;
     --text-2: #48484d;
-    --text-3: #6e6e73;
+    --text-3: #606067;
     --text-4: #a1a1a6;
     --border: #e6e6eb;
     --border-strong: #d8d8de;
@@ -194,7 +194,7 @@
     --text: #e8eefc;
     --text-2: #bac6e3;
     /* ≥ 4.5:1 incluso sobre el hover más claro: la `.kicker` mide 10.5px. */
-    --text-3: #9aa9ca;
+    --text-3: #aab8d8;
     /* Solo iconos y deshabilitado (≥ 3:1), nunca texto de lectura. */
     --text-4: #7888ad;
     /* Bordes ≥ 1.6:1 contra la página (214) y ≥ 1.4:1 contra lo que flota. */
@@ -1312,7 +1312,7 @@ html[data-lite] .usage-modal { animation: none; }
   .inbox-row [data-row-main] + div { padding: 6px 16px 11px 79px; gap: 0; font-size: 12px; }
   .inbox-row [data-row-main] > span.min-w-0 > span:nth-child(2) { margin-top: 3px; }
   .inbox-row [data-row-main] + div button, .inbox-row [data-row-main] + div > div > span { font-size: 12px; }
-  .inbox-row [data-row-main] + div > div > button:first-child { height: 22px; border-radius: 11px; background: var(--m-gray); color: #4b5563; padding-inline: 7px 9px; height: 19px; }
+  .inbox-row [data-row-main] + div > div > button:first-child { min-height: 28px; border-radius: 14px; background: var(--m-gray); color: #4b5563; padding-inline: 7px 9px; }
   .inbox-row [data-row-main] + div [class*="h-[18px]"] { height: 19px; font-size: 12px; padding-inline: 9px; }
   /* App instalada: el marco ocupa EXACTO la pantalla visible (position: fixed) y la página
      no se desliza; antes, con la barra del sistema, el documento crecía unos píxeles y el
@@ -1398,3 +1398,14 @@ html[data-lite] .usage-modal { animation: none; }
 }
 @keyframes splash-in { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @keyframes splash-out { to { opacity: 0; transform: scale(1.04); visibility: hidden; } }
+
+.payment-field { display: none; }
+@media (max-width: 767px) {
+  table.payment-table, .payment-table tbody { display: block; min-width: 0; width: 100%; }
+  .payment-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .payment-table tbody tr { display: block; padding-block: 8px; }
+  .payment-table td { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 2px 8px; overflow-wrap: anywhere; }
+  .payment-table td > :not(.payment-field) { grid-column: 2; }
+  .payment-table .payment-field { display: block; color: var(--text-2); font-size: 12px; font-weight: 500; }
+  .payment-table td > div { flex-wrap: wrap; justify-content: flex-start; }
+}

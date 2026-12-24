@@ -9,7 +9,7 @@ export default async function OptOutSettingsPage() {
   await requirePagePermission("settings.manage");
   return (
     <div className="space-y-6">
-      <SettingsHeader title="Bajas automáticas" description="Quien escribe una palabra de baja deja de recibir campañas, y le contestamos solos." />
+      <SettingsHeader title="Bajas automáticas" description="Detecta solicitudes de baja y excluye esos contactos de futuras campañas. Puedes configurar una respuesta de confirmación." />
       <OptOutSettings />
     </div>
   );

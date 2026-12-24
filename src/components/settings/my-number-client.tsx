@@ -274,7 +274,7 @@ export function MyNumberClient() {
           <CardTitle className="flex items-baseline gap-2">
             Privacidad
             {visibleSwitches(mine.aiConnectorOffered).every((k) => !mine.switches[k]) && (
-              <span className="text-[13px] font-normal text-text-3">Todo apagado de fábrica</span>
+              <span className="text-[13px] font-normal text-text-3">Todas las opciones están desactivadas</span>
             )}
           </CardTitle>
           <CardDescription>

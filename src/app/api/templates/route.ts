@@ -1,3 +1,5 @@
+import { readUploadForm } from "@/server/uploads/body";
+import { UPLOAD_ENVELOPE_BYTES } from "@/lib/upload-limits";
 import { desc } from "drizzle-orm";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
@@ -73,12 +75,9 @@ export const POST = withAuth(async (session, req: Request) => {
   if ((req.headers.get("content-type") ?? "").startsWith("multipart/form-data")) {
     const length = Number(req.headers.get("content-length") ?? 0);
     if (length > MAX_MULTIPART_BYTES) return apiError(413, "too_large", "La imagen es demasiado grande (máximo 5 MB)");
-    let form: FormData;
-    try {
-      form = await req.formData();
-    } catch {
-      return apiError(400, "invalid_body", "No se pudo leer el formulario");
-    }
+    const upload = await readUploadForm(req, MAX_MULTIPART_BYTES - UPLOAD_ENVELOPE_BYTES, () => apiError(413, "too_large", "La imagen es demasiado grande (máximo 5 MB)"));
+    if (!upload.ok) return upload.response;
+    const form = upload.form;
     const raw = form.get("draft");
     let json: unknown;
     try {

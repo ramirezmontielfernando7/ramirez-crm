@@ -119,13 +119,14 @@ async function executeTurn(conversationId: string): Promise<void> {
  * 031 — Opciones del turno. `agentOverride`: el Laboratorio (evaluaciones)
  * fija la config y el conocimiento a evaluar en vez de resolverlos.
  */
-type TurnOptions = { agentOverride?: AgentOverride };
+type TurnOptions = { signal?: AbortSignal; agentOverride?: AgentOverride };
 
 type Conversation = typeof schema.conversation.$inferSelect;
 type Stage = { id: string; name: string };
 
 /** Lo que necesita `decideTurn`: todo en memoria, nada de la BD. */
 type DecideInput = {
+  signal?: AbortSignal;
   organizationId: string;
   /** "agent" en conversaciones reales; "lab" en el Laboratorio y la vista previa. */
   kind: "agent" | "lab";
@@ -190,6 +191,7 @@ type TurnPlan =
  */
 export async function runAgentTurn(conversationId: string, opts: TurnOptions = {}): Promise<void> {
   const plan = await loadTurnContext(conversationId, opts);
+  opts.signal?.throwIfAborted();
   switch (plan.kind) {
     case "silent":
       return;
@@ -218,6 +220,7 @@ export async function runAgentTurn(conversationId: string, opts: TurnOptions = {
       return;
     case "decide": {
       const decision = await decideTurn(plan.input);
+      opts.signal?.throwIfAborted();
       await executeAction(plan.conversation, plan.input, decision);
       // PR B: qué agente respondió (solo turnos reales que el modelo decidió).
       if (decision.ok && !plan.conversation.isTest) await noteTurnAgent(plan.conversation, plan.agentId);
@@ -351,6 +354,7 @@ async function loadTurnContext(conversationId: string, opts: TurnOptions): Promi
     conversation,
     agentId: agent.agentId,
     input: {
+      signal: opts.signal,
       organizationId,
       // Fase 3: el Laboratorio cuenta aparte ("lab") pero contra el mismo tope.
       kind: conversation.isTest ? "lab" : "agent",
@@ -404,7 +408,7 @@ export async function decideTurn(input: DecideInput): Promise<TurnDecision> {
     input.kind,
     agentActionSchema(input.agenda),
     messages,
-    { agentId: input.agentId }
+    { agentId: input.agentId, signal: input.signal }
   );
   const meta: DecisionMeta = {
     ms: Date.now() - started,

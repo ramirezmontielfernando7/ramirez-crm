@@ -1,3 +1,4 @@
+import { saveOrganizationSetting } from "./organization-setting";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { normalizeTeamSla } from "@/lib/team-sla";
@@ -27,12 +28,7 @@ export async function getTeamSla(organizationId: string): Promise<number> {
 }
 
 export async function saveTeamSla(organizationId: string, minutes: number): Promise<number> {
-  const meta = await metadataOf(organizationId);
   const value = normalizeTeamSla(minutes);
-  meta.teamSlaMinutes = value;
-  await getDb()
-    .update(schema.organization)
-    .set({ metadata: JSON.stringify(meta) })
-    .where(eq(schema.organization.id, organizationId));
+  await saveOrganizationSetting(organizationId, { teamSlaMinutes: value });
   return value;
 }

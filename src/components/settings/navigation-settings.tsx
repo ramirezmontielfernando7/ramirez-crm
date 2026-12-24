@@ -150,7 +150,7 @@ export function NavigationSettingsClient() {
       <SettingsHeader
         mobileTitle
         title="Navegación"
-        description="Qué entradas del menú ve cada rol y en qué orden. Es solo apariencia: lo que un rol no puede abrir no aparece aunque lo marques, y ocultar algo no le quita el permiso."
+        description="Elige qué opciones ve cada rol y en qué orden. Los cambios del menú no modifican los permisos. Solo se muestran las opciones a las que el rol tiene acceso."
       />
 
       <div role="tablist" aria-label="Rol" className="flex flex-wrap gap-1.5">
@@ -172,13 +172,13 @@ export function NavigationSettingsClient() {
         ))}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_16rem]">
-        <Card>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_16rem]">
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle>Menú de {ROLE_LABEL[role]}</CardTitle>
             <CardDescription>
-              Arrastra por la manija o usa ↑ ↓ (con el teclado: Tab hasta la manija, Espacio para tomarla,
-              flechas para moverla y Espacio para soltarla).
+              Usa las flechas para cambiar el orden o arrastra una opción. Con el teclado, enfoca la manija, pulsa Espacio,
+              mueve la opción con las flechas y pulsa Espacio de nuevo para soltarla.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -257,7 +257,7 @@ export function NavigationSettingsClient() {
                 variant="outline"
                 onClick={() => void reset()}
                 disabled={busy || (!data.roles[role].customized && !dirty)}
-                className="ml-auto"
+                className="ml-auto h-auto min-h-9 max-w-full whitespace-normal"
               >
                 <RotateCcw className="h-4 w-4" strokeWidth={1.8} />
                 Restaurar valores por defecto
@@ -308,7 +308,7 @@ function SortableRow(props: {
           {...attributes}
           {...listeners}
           aria-label={`Mover ${name} (posición ${index + 1} de ${total})`}
-          className="cursor-grab touch-none rounded p-1 text-text-3 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
+          className="cursor-grab touch-none rounded p-2 text-text-3 lg:p-1 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
         >
           <GripVertical className="h-4 w-4" strokeWidth={1.8} />
         </button>
@@ -320,7 +320,7 @@ function SortableRow(props: {
             onClick={() => onMove(item.key, -1)}
             disabled={index === 0}
             aria-label={`Subir ${name}`}
-            className="rounded p-1 text-text-3 hover:bg-accent hover:text-foreground disabled:opacity-30"
+            className="rounded p-2 text-text-3 hover:bg-accent hover:text-foreground disabled:opacity-30 lg:p-1"
           >
             <ArrowUp className="h-4 w-4" strokeWidth={1.8} />
           </button>
@@ -329,7 +329,7 @@ function SortableRow(props: {
             onClick={() => onMove(item.key, 1)}
             disabled={index === total - 1}
             aria-label={`Bajar ${name}`}
-            className="rounded p-1 text-text-3 hover:bg-accent hover:text-foreground disabled:opacity-30"
+            className="rounded p-2 text-text-3 hover:bg-accent hover:text-foreground disabled:opacity-30 lg:p-1"
           >
             <ArrowDown className="h-4 w-4" strokeWidth={1.8} />
           </button>
@@ -364,35 +364,36 @@ function Row({
 }) {
   const def = moduleDef(item.key);
   const Icon = NAV_ICONS[def.icon];
-  const why = !available ? "Este rol no puede abrirlo (módulo apagado o sin permiso): no se verá" : locked ? "El Propietario no puede ocultarse Ajustes" : note;
+  const why = !available ? "No visible. Módulo desactivado o sin permiso." : locked ? "Ajustes siempre está visible para el propietario." : note;
   return (
     <li
       ref={rowRef}
       style={style}
       data-nav-key={item.key}
       className={cn(
-        "flex items-center gap-2 rounded-md border bg-background px-2 py-1.5",
+        "flex min-w-0 flex-wrap items-center gap-2 rounded-md border bg-background px-2 py-1.5",
         dragging && "relative z-10 shadow-pop",
         (!available || item.hidden) && "bg-subtle"
       )}
     >
       {handle ?? <span className="w-6" />}
       <Icon className={cn("h-[17px] w-[17px] shrink-0", available ? "text-text-2" : "text-text-3")} strokeWidth={1.8} />
-      <span className="min-w-0 flex-1">
-        <span className={cn("block truncate text-[13.5px] font-semibold", !available && "text-text-3 line-through")}>
+      <span className="min-w-0 flex-[1_1_8rem] break-words">
+        <span className={cn("block text-[13.5px] font-semibold", !available && "text-text-3 line-through")}>
           {def.label}
         </span>
-        {why && <span className="block truncate text-[11.5px] text-text-3">{why}</span>}
+        {why && <span className="block text-xs text-text-3">{why}</span>}
       </span>
-      {locked && <Lock className="h-3.5 w-3.5 text-text-3" strokeWidth={1.8} aria-hidden />}
-      {arrows}
-      <Switch
-        size="sm"
-        checked={!item.hidden}
-        disabled={locked}
-        onCheckedChange={(show) => onToggle(item.key, show)}
-        label={`${def.label} visible`}
-      />
+      <span className="ml-auto inline-flex shrink-0 items-center gap-2">
+        {locked && <Lock className="h-3.5 w-3.5 text-text-3" strokeWidth={1.8} aria-hidden />}
+        {arrows}
+        <Switch
+          checked={!item.hidden}
+          disabled={locked}
+          onCheckedChange={(show) => onToggle(item.key, show)}
+          label={`${def.label} visible`}
+        />
+      </span>
     </li>
   );
 }
@@ -402,7 +403,7 @@ function Preview({ role, visible }: { role: Role; visible: NavLayoutItem[] }) {
   const main = visible.filter((i) => !moduleDef(i.key).pinnedBottom);
   const settings = visible.some((i) => i.key === "settings");
   return (
-    <section aria-label={`Vista previa del menú de ${ROLE_LABEL[role]}`} className="space-y-2">
+    <section aria-label={`Vista previa del menú de ${ROLE_LABEL[role]}`} className="min-w-0 space-y-2">
       <h3 className="kicker">Vista previa</h3>
       <div className="flex gap-2">
         <div className="nav-dark flex min-h-[18rem] w-44 flex-col rounded-md border bg-subtle p-2 text-foreground">
@@ -433,7 +434,7 @@ function Preview({ role, visible }: { role: Role; visible: NavLayoutItem[] }) {
           {settings && <NAV_ICONS.Settings className="m-1.5 h-[15px] w-[15px] text-text-3" strokeWidth={1.8} />}
         </div>
       </div>
-      <p className="text-[11.5px] text-text-3">Expandido y en íconos. Oculto y en el teléfono se abre la misma lista.</p>
+      <p className="text-[11.5px] text-text-3">Vista del menú completo y reducido a iconos. El teléfono muestra las mismas opciones.</p>
     </section>
   );
 }

@@ -147,7 +147,7 @@ export function QuickReplyPicker({
           {onKnowledge ? (
             <button type="button" onClick={onKnowledge} className="flex items-center gap-1 font-semibold text-text-2 hover:text-brand-text">
               <BookOpen className="h-3.5 w-3.5" strokeWidth={1.7} />
-              Buscar en Conocimientos
+              Buscar en la Biblioteca
             </button>
           ) : (
             <span />

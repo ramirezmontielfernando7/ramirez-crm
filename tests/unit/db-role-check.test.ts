@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * usuario que respeta el aislamiento entre empresas (RLS).
  */
 
-const { fila } = vi.hoisted(() => ({ fila: { current: null as null | { user: string; superuser: boolean; bypass: boolean } } }));
-vi.mock("@/lib/db", () => ({ getSql: () => async () => (fila.current ? [fila.current] : []) }));
+const { fila } = vi.hoisted(() => ({ fila: { current: null as null | { user: string; superuser: boolean; bypass: boolean; policies?: boolean } } }));
+vi.mock("@/lib/db", () => ({ getSql: () => async () => (fila.current ? [{ policies: true, ...fila.current }] : []) }));
 
 import { checkDbRole, lastDbRoleCheck } from "@/server/db-role-check";
 
@@ -37,4 +37,21 @@ describe("DF-12: usuario de la base de la app", () => {
     fila.current = { user: "otro", superuser: false, bypass: true };
     await expect(checkDbRole()).rejects.toThrow(/aislamiento entre empresas/);
   });
+});
+
+it("una comprobación inconclusa invalida el resultado previo y bloquea el modo estricto", async () => {
+  fila.current = { user: "app", superuser: false, bypass: false };
+  await checkDbRole();
+  fila.current = null;
+  expect(await checkDbRole()).toBeNull();
+  expect(lastDbRoleCheck()).toBeNull();
+  process.env.DB_ROLE_STRICT = "true";
+  await expect(checkDbRole()).rejects.toThrow(/no se pudo verificar/);
+});
+
+it("un usuario sin privilegios no basta si falta una política crítica", async () => {
+  fila.current = { user: "app", superuser: false, bypass: false, policies: false };
+  expect(await checkDbRole()).toMatchObject({ safe: false });
+  process.env.DB_ROLE_STRICT = "true";
+  await expect(checkDbRole()).rejects.toThrow(/políticas/);
 });

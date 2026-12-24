@@ -162,7 +162,7 @@ export function OrgAiCard({ orgId }: { orgId: string }) {
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2 className="text-sm font-semibold">Tope mensual de IA · total de la empresa</h2>
-            <p className="text-xs text-text-3">Es el límite de todo: agentes, creador, asistente y lectura de documentos suman aquí. Avisos al 80 % y al 100 %.</p>
+            <p className="text-xs text-text-3">El gasto es estimado. Puede superar el presupuesto por solicitudes en curso o consumo que el proveedor no reporte.</p>
           </div>
           <Badge variant="secondary" data-testid="platform-org-ai-cap-origin">
             {capOrigin}
@@ -219,18 +219,23 @@ export function OrgAiCard({ orgId }: { orgId: string }) {
             <option value="block">Bloquear</option>
             <option value="warn">Solo avisar</option>
           </select>
-          <span className="text-xs text-text-3">Bloquear pasa los chats a una persona.</span>
+          <span className="text-xs text-text-3">{poolMode === "warn"
+            ? "Solo avisar permite que la IA siga funcionando al alcanzar el presupuesto."
+            : "Bloquear impide iniciar nuevas llamadas cuando el gasto registrado alcanza el presupuesto."}</span>
         </div>
         <div>
           <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
             <span>
-              Este mes: <strong data-testid="platform-org-ai-spent">{formatUsd2(view.spentThisMonth)}</strong>
+              Este mes (estimado): <strong data-testid="platform-org-ai-spent">{formatUsd2(view.spentThisMonth)}</strong>
               {effectiveCap !== null ? ` de ${formatUsd2(effectiveCap)}` : " (sin tope)"}
             </span>
             <span className="text-xs text-text-2">
               {pct !== null ? `${pct} % · ` : ""}se renueva el {renewal()}
             </span>
           </div>
+          {view.usagePending && (
+            <p role="status" className="mt-1 text-xs text-text-2">Hay consumo pendiente de contabilizar.</p>
+          )}
           {pct !== null && (
             <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
               <div

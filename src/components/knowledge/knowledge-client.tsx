@@ -71,7 +71,7 @@ export function KnowledgeClient({ documents = true }: { documents?: boolean } = 
     }>(`/api/knowledge?${params}`);
     setLoaded(true);
     if (!res.ok) {
-      setError(`No se pudo cargar Conocimientos: ${res.error}`);
+      setError(`No se pudo cargar la Biblioteca: ${res.error}`);
       return;
     }
     setError(null);
@@ -168,7 +168,7 @@ export function KnowledgeClient({ documents = true }: { documents?: boolean } = 
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar por título o contenido…"
-              aria-label="Buscar en Conocimientos"
+              aria-label="Buscar en la Biblioteca"
               className="pl-8"
             />
           </div>
@@ -270,7 +270,7 @@ export function KnowledgeClient({ documents = true }: { documents?: boolean } = 
             <EmptyState
               className="mt-4"
               icon={BookOpen}
-              title="No pudimos cargar tus conocimientos"
+              title="No pudimos cargar el contenido de la Biblioteca."
               description="Tu material sigue guardado. Revisa tu conexión e inténtalo de nuevo."
               action={<Button variant="outline" onClick={() => void refetch()}>Reintentar</Button>}
             />

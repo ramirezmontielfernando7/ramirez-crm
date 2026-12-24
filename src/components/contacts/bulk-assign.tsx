@@ -1,5 +1,7 @@
 "use client";
 
+import { batchDate } from "@/lib/operation-date";
+
 import { useState } from "react";
 import { fetchJson, jsonInit } from "@/lib/fetch-json";
 import type { BulkOptions } from "@/lib/contact-bulk";
@@ -86,11 +88,11 @@ export function BulkAssign({ filters, assignees, tags, stages, options, selected
       <label className="block">Base importada
         <select className={field} value={batch} onChange={e => setBatch(e.target.value)}>
           <option value="">Todas las bases</option>
-          {options.batches.map(b => <option key={b.id} value={b.id}>{b.fileName} · {new Date(b.createdAt).toLocaleString("es-MX")} · {fmt(b.memberCount)}</option>)}
+          {options.batches.map(b => <option key={b.id} value={b.id}>{b.fileName} · {batchDate(b.createdAt)} · {fmt(b.memberCount)}</option>)}
         </select>
       </label>
       <details className="rounded-lg border p-3">
-        <summary className="cursor-pointer">Etiquetas · {params.has("untagged") ? "Sin etiqueta" : params.getAll("tag").map(id => tags.find(t => t.id === id)?.name ?? id).join(", ") || "Todas"}</summary>
+        <summary className="cursor-pointer">Etiquetas · {params.has("untagged") ? "Sin etiquetas" : params.getAll("tag").map(id => tags.find(t => t.id === id)?.name ?? id).join(", ") || "Todas"}</summary>
         <p className="my-2 text-xs">Basta con tener una de las etiquetas marcadas.</p>
         <div className="max-h-40 space-y-2 overflow-auto">
           <label className="block"><input type="checkbox" checked={params.has("untagged")} onChange={e => {
@@ -98,7 +100,7 @@ export function BulkAssign({ filters, assignees, tags, stages, options, selected
             p.delete("tag");
             if (e.target.checked) p.set("untagged", "true"); else p.delete("untagged");
             setParams(p);
-          }} /> Sin etiqueta</label>
+          }} /> Sin etiquetas</label>
           {tags.map(t => <label key={t.id} className="block"><input type="checkbox" checked={params.getAll("tag").includes(t.id)} onChange={e => {
             const p = new URLSearchParams(params);
             p.delete("untagged");
@@ -119,7 +121,7 @@ export function BulkAssign({ filters, assignees, tags, stages, options, selected
       <div>
         <strong>Destinatarios · {users.length}</strong>
         <p className="mb-2 text-xs text-muted-foreground">Elige uno o varios. Se reparten por turnos en el orden en que los marques.</p>
-        {!assignees.length && <p>Sin destinatarios disponibles.</p>}
+        {!assignees.length && <p>No hay integrantes disponibles para recibir esta asignación. Revisa los miembros del equipo y sus permisos.</p>}
         <div className="max-h-48 overflow-auto">
           {assignees.map(a => <label key={a.userId} className="flex items-center gap-2 border-b py-2">
             <input type="checkbox" checked={users.includes(a.userId)} onChange={e => setUsers(e.target.checked ? [...users,a.userId] : users.filter(id => id !== a.userId))} />

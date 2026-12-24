@@ -1,0 +1,98 @@
+{
+  "surface-base": [
+    "#f5f5f7",
+    "#10172a",
+    "#f5f7fb",
+    "#0b1530"
+  ],
+  "surface": [
+    "#ffffff",
+    "#1c263c",
+    "#ffffff",
+    "#151d31"
+  ],
+  "surface-sunken": [
+    "#f5f5f7",
+    "#141c30",
+    "#eef2f9",
+    "#0e1424"
+  ],
+  "radius-control": [
+    "8px"
+  ],
+  "radius-card": [
+    "12px",
+    "14px"
+  ],
+  "radius-panel": [
+    "16px",
+    "18px"
+  ],
+  "text-2": [
+    "#48484d",
+    "#bac6e3",
+    "#a9b8dc",
+    "#3d475f",
+    "#bcc7e0",
+    "#c3cde6"
+  ],
+  "text-3": [
+    "#606067",
+    "#aab8d8",
+    "#7688b0",
+    "#56607a",
+    "#9aa6c2",
+    "#a9b6d3"
+  ],
+  "text-4": [
+    "#a1a1a6",
+    "#7888ad",
+    "#55648a",
+    "#8c96ae",
+    "#7684a6",
+    "#7d8bb0"
+  ],
+  "accent": [
+    "#0e7c80",
+    "#12999d"
+  ],
+  "accent-hover": [
+    "#0b6a6d",
+    "#38a9ad"
+  ],
+  "accent-soft": [
+    "#cfe9ea",
+    "#184f5f"
+  ],
+  "accent-tint": [
+    "#ebf6f6",
+    "#1a3f51"
+  ],
+  "accent-wash": [
+    "color-mix(in srgb, var(--accent) 11%, var(--surface))",
+    "color-mix(in srgb, var(--accent) 22%, var(--surface))"
+  ],
+  "accent-text": [
+    "#0a5e61",
+    "#80c8cb"
+  ],
+  "accent-fg": [
+    "#ffffff",
+    "#0f1419"
+  ],
+  "accent-ink": [
+    "var(--accent)",
+    "var(--accent-text)",
+    "var(--accent-text)"
+  ],
+  "accent-veil": [
+    "rgba(255, 255, 255, 0.22)",
+    "rgba(0, 0, 0, 0.22)"
+  ],
+  "radius-sm": [
+    "var(--radius-control)"
+  ],
+  "radius-lg": [
+    "var(--radius-panel)"
+  ]
+}

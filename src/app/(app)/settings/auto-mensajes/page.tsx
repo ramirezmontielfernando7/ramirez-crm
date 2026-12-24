@@ -11,7 +11,7 @@ export default async function AutoRepliesSettingsPage() {
     <div className="space-y-6">
       <SettingsHeader
         title="Mensajes automáticos"
-        description="Saluda, avisa que estás cerrado y no dejes un chat sin respuesta. Sin IA y sin costo extra."
+        description="Configura mensajes de bienvenida, avisos fuera de horario y recordatorios para chats pendientes. Estas reglas funcionan sin IA."
       />
       <AutoRepliesSettings />
     </div>

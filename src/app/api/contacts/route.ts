@@ -67,10 +67,23 @@ export const GET = withAuth(async (session, req: Request) => {
     ...contactFilterConditions(filter),
   ];
 
+  // La página se corta antes de resolver asesor y último chat. En la primera
+  // búsqueda el total viaja en la misma consulta, con idénticos permisos.
+  const countInPage = !!search && page === 1;
+  const pageIds = db.select({
+    id: schema.contact.id,
+    matches: (countInPage ? sql<number>`count(*) over ()` : sql<number>`0`).as("matches"),
+  }).from(schema.contact)
+    .where(scopedContacts(schema.contact.organizationId, scope, schema.contact.id, ...conditions))
+    .orderBy(desc(schema.contact.updatedAt), desc(schema.contact.id))
+    .limit(pageSize)
+    .offset((page - 1) * pageSize)
+    .as("page_ids");
   const [rows, totals] = await Promise.all([
     db
       .select({
         contact: schema.contact,
+        matches: pageIds.matches,
         // Quién lo atiende y cuándo fue el último mensaje del chat de la
         // EMPRESA (los de «Mi número» no cuentan): columnas «Asesor» y
         // «Último mensaje» de la tabla. Columnas con su tabla escrita a mano:
@@ -88,20 +101,17 @@ export const GET = withAuth(async (session, req: Request) => {
         )`,
       })
       .from(schema.contact)
-      .where(
-        scopedContacts(schema.contact.organizationId, scope, schema.contact.id, ...conditions)
-      )
-      .orderBy(desc(schema.contact.updatedAt), desc(schema.contact.id))
-      .limit(pageSize)
-      .offset((page - 1) * pageSize),
-    db
+      .innerJoin(pageIds, eq(pageIds.id, schema.contact.id))
+      .where(scopedContacts(schema.contact.organizationId, scope, schema.contact.id))
+      .orderBy(desc(schema.contact.updatedAt), desc(schema.contact.id)),
+    countInPage ? [] : db
       .select({ n: count() })
       .from(schema.contact)
       .where(
         scopedContacts(schema.contact.organizationId, scope, schema.contact.id, ...conditions)
       ),
   ]);
-  const total = Number(totals[0]?.n ?? 0);
+  const total = Number(countInPage ? rows[0]?.matches ?? 0 : totals[0]?.n ?? 0);
 
   const visible = rows.map((r) => r.contact);
   const extraById = new Map(rows.map((r) => [r.contact.id, r]));

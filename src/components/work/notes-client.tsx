@@ -46,6 +46,13 @@ export function NotesClient({ initialNoteId, draftLink }: { initialNoteId: strin
   const [error, setError] = useState<string | null>(null);
   /** La nota del enlace `?nota=` no se pudo abrir (no es un fallo de la lista). */
   const [linkError, setLinkError] = useState<string | null>(null);
+  const editor = useRef({ dirty: false, saving: false });
+  const changeNote = useCallback((target: Selected) => {
+    if (editor.current.saving) return;
+    if (editor.current.dirty && !window.confirm("Hay cambios sin guardar. ¿Descartarlos y salir de la nota?")) return;
+    editor.current = { dirty: false, saving: false };
+    setSelected(target);
+  }, []);
   const [selected, setSelected] = useState<Selected>(draftLink ? { kind: "new", link: draftLink } : null);
   const seq = useRef(0);
 
@@ -80,11 +87,14 @@ export function NotesClient({ initialNoteId, draftLink }: { initialNoteId: strin
   // `?nota=<id>`: abrir esa nota (también la de un chat, si se puede ver).
   useEffect(() => {
     if (!initialNoteId) return;
+    let live = true;
     void fetchJson<{ note: NoteDto }>(`/api/work/notes/${encodeURIComponent(initialNoteId)}`).then((res) => {
-      if (res.ok) setSelected({ kind: "note", note: res.data.note });
+      if (!live) return;
+      if (res.ok) changeNote({ kind: "note", note: res.data.note });
       else setLinkError(res.status === 404 ? "Esa nota no existe o no la puedes ver" : res.error);
     });
-  }, [initialNoteId]);
+    return () => { live = false; };
+  }, [initialNoteId, changeNote]);
 
   function replace(note: NoteDto) {
     setNotes((prev) => prev.map((n) => (n.id === note.id ? note : n)));
@@ -114,7 +124,7 @@ export function NotesClient({ initialNoteId, draftLink }: { initialNoteId: strin
               {a ? "Archivadas" : "Notas"}
             </button>
           ))}
-          <Button size="sm" className="ml-auto" onClick={() => setSelected({ kind: "new", link: null })}>
+          <Button size="sm" className="ml-auto" disabled={selected?.kind === "new"} onClick={() => changeNote({ kind: "new", link: null })}>
             <Plus className="mr-1 h-4 w-4" strokeWidth={1.8} />
             Nueva nota
           </Button>
@@ -145,11 +155,11 @@ export function NotesClient({ initialNoteId, draftLink }: { initialNoteId: strin
               {pinned.length > 0 && (
                 <>
                   <p className="kicker mb-2 mt-1">Fijadas</p>
-                  <NoteGrid notes={pinned} activeId={activeId} onOpen={(n) => setSelected({ kind: "note", note: n })} />
+                  <NoteGrid notes={pinned} activeId={activeId} onOpen={(n) => n.id !== activeId && changeNote({ kind: "note", note: n })} />
                   {others.length > 0 && <p className="kicker mb-2 mt-5">Otras</p>}
                 </>
               )}
-              <NoteGrid notes={others} activeId={activeId} onOpen={(n) => setSelected({ kind: "note", note: n })} />
+              <NoteGrid notes={others} activeId={activeId} onOpen={(n) => n.id !== activeId && changeNote({ kind: "note", note: n })} />
             </>
           )}
         </div>
@@ -162,7 +172,8 @@ export function NotesClient({ initialNoteId, draftLink }: { initialNoteId: strin
               key={`new-${selected.link?.contactId ?? ""}`}
               note={null}
               link={selected.link}
-              onClose={() => setSelected(null)}
+              editor={editor}
+              onClose={() => changeNote(null)}
               onSaved={(n) => {
                 setSelected({ kind: "note", note: n });
                 void refetch();
@@ -175,12 +186,14 @@ export function NotesClient({ initialNoteId, draftLink }: { initialNoteId: strin
               key={selected.note.id}
               note={selected.note}
               link={null}
-              onClose={() => setSelected(null)}
+              editor={editor}
+              onClose={() => changeNote(null)}
               onSaved={(n) => {
                 replace(n);
                 void refetch();
               }}
               onRemoved={() => {
+                editor.current = { dirty: false, saving: false };
                 setSelected(null);
                 void refetch();
               }}
@@ -255,6 +268,7 @@ export function NoteCard({ note, active, onOpen, compact = false }: { note: Note
 }
 
 function NoteEditor({
+  editor,
   note,
   link,
   onClose,
@@ -262,6 +276,7 @@ function NoteEditor({
   onRemoved,
   justCreated,
 }: {
+  editor: React.MutableRefObject<{ dirty: boolean; saving: boolean }>;
   note: NoteDto | null;
   link: DraftLink | null;
   onClose: () => void;
@@ -283,6 +298,34 @@ function NoteEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(justCreated);
+  const dirty = title !== (note?.title ?? "") || body !== (note?.body ?? "") ||
+    color !== (note?.color ?? "ninguno") || (contact?.id ?? null) !== (note?.contact?.id ?? link?.contactId ?? null);
+  useEffect(() => {
+    editor.current = { dirty, saving };
+    if (!dirty && !saving) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    // Next cambia de pantalla sin descargar la página. Interceptar solo
+    // enlaces internos que desmontan el editor en esta misma pestaña.
+    const leave = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const anchor = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+      if (!anchor || anchor.hasAttribute("download") || (anchor.target && anchor.target !== "_self")) return;
+      if (anchor.origin !== location.origin || (anchor.pathname === location.pathname && anchor.search === location.search)) return;
+      if (!saving && window.confirm("Hay cambios sin guardar. ¿Descartarlos y salir de la nota?")) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    document.addEventListener("click", leave, true);
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      document.removeEventListener("click", leave, true);
+      window.removeEventListener("beforeunload", warn);
+    };
+  }, [dirty, saving, editor]);
+
   const retry = useRef<{ key: string; id: string } | null>(null);
 
   async function send(path: string, method: "POST" | "PATCH", payload: Record<string, unknown>) {
@@ -303,6 +346,7 @@ function NoteEditor({
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    if (saving || !editable) return;
     if (!title.trim() && !body.trim()) {
       setError("Escribe algo en la nota");
       return;
@@ -318,13 +362,16 @@ function NoteEditor({
     if (!note) payload.id = retryIdFor(retry, "nte", JSON.stringify(payload));
     const n = await send(note ? `/api/work/notes/${note.id}` : "/api/work/notes", note ? "PATCH" : "POST", payload);
     if (!n) return;
+    setTitle(n.title ?? "");
+    setBody(n.body);
     retry.current = null;
     setSaved(true);
     onSaved(n);
   }
 
   async function toggle(field: "pinned" | "archived") {
-    if (!note) return;
+    if (!note || saving) return;
+    if (field === "archived" && dirty && !window.confirm("¿Descartar los cambios sin guardar de esta nota?")) return;
     const n = await send(`/api/work/notes/${note.id}`, "PATCH", { [field]: !note[field] });
     if (!n) return;
     if (field === "archived") onRemoved();
@@ -332,8 +379,12 @@ function NoteEditor({
   }
 
   async function remove() {
-    if (!note || !window.confirm("¿Borrar esta nota? No se puede deshacer.")) return;
+    if (!note || saving || !window.confirm(dirty
+      ? "¿Borrar esta nota y descartar tus cambios sin guardar? No se puede deshacer."
+      : "¿Borrar esta nota? No se puede deshacer.")) return;
+    setSaving(true);
     const res = await fetchJson(`/api/work/notes/${note.id}`, { method: "DELETE" });
+    setSaving(false);
     if (!res.ok) {
       setError(res.error);
       return;
@@ -376,7 +427,7 @@ function NoteEditor({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        <fieldset disabled={!editable} className="flex flex-col gap-3">
+        <fieldset disabled={!editable || saving} className="flex flex-col gap-3">
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -465,7 +516,8 @@ function NoteEditor({
               {error}
             </p>
           )}
-          {saved && !error && (
+          {dirty && !saving && <p role="status" className="text-sm">Cambios sin guardar</p>}
+          {saved && !dirty && !error && (
             <p role="status" className="text-sm text-success-text">
               Guardada · solo para el equipo, nunca se envía al cliente
             </p>

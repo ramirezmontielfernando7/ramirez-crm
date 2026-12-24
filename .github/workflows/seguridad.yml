@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
       - name: Instalar y correr gitleaks
@@ -36,6 +36,7 @@ jobs:
           GITLEAKS_VERSION: "8.28.0"
         run: |
           curl -sSfL -o g.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb  g.tgz" | sha256sum -c -
           tar xzf g.tgz gitleaks
           ./gitleaks detect --source . --config .gitleaks.toml --redact --no-banner -v
 
@@ -44,23 +45,34 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: aquasecurity/trivy-action@v0.33.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: aquasecurity/trivy-action@b6643a29fecd7f34b3597bc6acb0a98b03d33ff8 # v0.33.1
         with:
           scan-type: fs
           scanners: vuln
           severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
+          ignore-unfixed: false
+          format: json
+          output: trivy-fs.json
+          exit-code: "0"
           skip-dirs: node_modules
           version: v0.69.3
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: trivy-fs-${{ github.sha }}
+          path: trivy-fs.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Bloquear riesgos graves con actualización disponible
+        run: jq -e '[.Results[]?.Vulnerabilities[]? | select((.FixedVersion // "") != "")] | length == 0' trivy-fs.json
 
   semgrep:
     name: Semgrep · código
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Instalar y correr semgrep
         env:
           SEMGREP_VERSION: "1.185.0"

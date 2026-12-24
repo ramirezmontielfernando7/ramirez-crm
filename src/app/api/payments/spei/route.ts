@@ -61,6 +61,9 @@ export const GET = withAuth(
       from: z.string().datetime().optional(), to: z.string().datetime().optional(),
     }).safeParse(Object.fromEntries(new URL(req.url).searchParams));
     if (!query.success) return apiError(400, "invalid", "Filtros de pagos inválidos.");
+    if (query.data.from && query.data.to && Date.parse(query.data.from) >= Date.parse(query.data.to)) {
+      return apiError(400, "invalid_range", "El intervalo de pagos no es válido.");
+    }
     const id = query.data.conversation;
     const chat = id ? await getConversation(paymentAccess(session.access), id) : null;
     if (id && !chat) return apiError(404, "missing", "Chat no disponible");

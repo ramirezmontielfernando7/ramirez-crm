@@ -1,3 +1,4 @@
+import { boundedText } from "@/lib/bounded-body";
 import { desc } from "drizzle-orm";
 import { z } from "zod";
 import { apiError, withAuth } from "@/lib/api";
@@ -76,7 +77,9 @@ export const POST = withAuth(async (session, req: Request) => {
       "Configura tu proveedor de IA para correr el Laboratorio"
     );
   }
-  const raw = (await req.text().catch(() => "")).trim();
+  const content = await boundedText(req);
+  if (typeof content !== "string") return content;
+  const raw = content.trim();
   let json: unknown = {};
   if (raw) {
     try {

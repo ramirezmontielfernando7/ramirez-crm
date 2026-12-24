@@ -129,4 +129,14 @@ describe("useEvents — conexión compartida", () => {
     expect(re).toHaveBeenCalledTimes(1);
     off();
   });
+
+  it("la señal de sincronización solicita una recarga a todos sin duplicar el canal", async () => {
+    const { subscribeEvents } = await import("@/components/use-events");
+    const onReconnect = vi.fn();
+    const off = subscribeEvents({ current: { onReconnect } });
+    FakeEventSource.instances[0]!.emit("sync.required", {});
+    expect(onReconnect).toHaveBeenCalledOnce();
+    expect(FakeEventSource.instances).toHaveLength(1);
+    off();
+  });
 });

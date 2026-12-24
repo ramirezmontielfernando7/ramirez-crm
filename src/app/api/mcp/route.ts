@@ -35,7 +35,7 @@ export async function POST(req: Request): Promise<Response> {
   const auth = await requireMcpToken(req);
   if (!auth.ok) return withCors(auth.response);
   const read = await readRpcBody(req);
-  if (!read.ok) return withCors(Response.json(read.error, { status: 400 }));
+  if (!read.ok) return withCors(Response.json(read.error, { status: read.status ?? 400 }));
   const reply = await handleRpc(read.body, auth);
   if (!reply) return withCors(new Response(null, { status: 202 }));
   if (wantsStream(req)) {

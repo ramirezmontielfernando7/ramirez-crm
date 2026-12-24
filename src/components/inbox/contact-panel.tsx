@@ -294,17 +294,11 @@ export function ContactPanel({
 
   /** Manda SOLO lo que cambió: el servidor hace merge (ver `server/bot/ficha`). */
   async function saveFicha(patch: Record<string, FichaValue | null>) {
-    setFicha((prev) => {
-      const next = { ...prev };
-      for (const [k, v] of Object.entries(patch)) {
-        if (v === null) delete next[k];
-        else next[k] = v;
-      }
-      return next; // optimista: el refetch de abajo confirma
-    });
-    const res = await fetchJson(`/api/contacts/${contactId}`, jsonInit("PATCH", { ficha: patch }));
-    if (!res.ok) setError(`No se guardó la ficha: ${res.error}`);
-    // Con o sin error, la verdad del servidor reemplaza al optimista.
+    const res = await fetchJson<{ contact: { ficha: FichaDto } }>(
+      `/api/contacts/${contactId}`, jsonInit("PATCH", { ficha: patch })
+    );
+    if (!res.ok || !res.data?.contact) throw new Error("No se pudo confirmar el cambio.");
+    setFicha(res.data.contact.ficha ?? {});
     void refreshLive();
   }
 
@@ -392,7 +386,7 @@ export function ContactPanel({
                   <span className="relative inline-flex items-center">
                     <StageDot stage={stage} />
                     <select
-                      aria-label="Etapa del pipeline"
+                      aria-label="Etapa del embudo"
                       value={currentStageId ?? ""}
                       onChange={(e) => {
                         const st = stages.find((x) => x.id === e.target.value);
@@ -597,7 +591,7 @@ export function ContactPanel({
               </p>
             ) : brain && !agentReady && externalDown(brain) ? (
               <p className="mt-2 text-[11px] leading-relaxed text-warning-text">
-                Tu cerebro externo no está en línea: nadie contesta en automático hasta que vuelva.{" "}
+                El servicio de IA externo está desconectado. La atención automática está en pausa.{" "}
                 <Link href="/settings/quien-contesta" className="font-medium underline underline-offset-2">
                   Ver en Ajustes →
                 </Link>

@@ -425,12 +425,12 @@ export function PipelineClient() {
       )}
       {searchError && (
         <p role="status" className="mx-3 mt-3 text-sm text-warning-text sm:mx-4">
-          No pudimos buscar en todo el pipeline; solo se buscó entre los prospectos que ya se ven.
+          La búsqueda completa del embudo no está disponible. Estos resultados solo incluyen las oportunidades que ya están cargadas.
         </p>
       )}
       {loadError && stages.length === 0 && (
         <div role="alert" className="m-6 rounded-lg border bg-card p-6 text-center text-sm">
-          <p className="font-medium">No pudimos cargar tu pipeline.</p>
+          <p className="font-medium">No pudimos cargar el embudo.</p>
           <p className="mt-1 text-muted-foreground">Revisa tu conexión e intenta de nuevo.</p>
           <Button className="mt-4" size="sm" onClick={() => void refetch()}>
             Reintentar
@@ -509,7 +509,7 @@ export function PipelineClient() {
         <StageManager
           stages={stages}
           onClose={() => setManaging(false)}
-          onChanged={() => void refetch()}
+          onChanged={refetch}
         />
       )}
 
@@ -517,6 +517,7 @@ export function PipelineClient() {
           después queda encima, y el motivo de pérdida debe tapar al cajón. */}
       {abierto && (
         <LeadDrawer
+          key={abierto.id}
           lead={abierto}
           stages={stages}
           currency={currency}

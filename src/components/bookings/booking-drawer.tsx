@@ -209,7 +209,7 @@ export function BookingDrawer({
             <section className="border-b p-4">
               <div className="space-y-2 rounded-sm bg-subtle p-3">
                 <p className="text-sm text-text-2">
-                  Esta cita quedó sin enlace: el proveedor no respondió.
+                  La cita está agendada, pero no se pudo crear el enlace de reunión. Selecciona «Reintentar enlace» para volver a solicitarlo.
                 </p>
                 <Button
                   size="sm"

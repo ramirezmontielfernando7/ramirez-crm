@@ -808,7 +808,7 @@ export function AccessSection() {
       >
         <ul className="divide-y rounded-md border" data-testid="platform-members">
           {members === null && <li className="px-3 py-2 text-sm text-text-2">Cargando…</li>}
-          {members?.length === 0 && <li className="px-3 py-2 text-sm text-text-2">Sin personas.</li>}
+          {members?.length === 0 && <li className="px-3 py-2 text-sm text-text-2">Esta organización aún no tiene miembros.</li>}
           {members?.map((m) => (
             <li key={m.userId} className="space-y-2 px-3 py-2">
               <div className="flex flex-wrap items-center gap-2 text-sm">

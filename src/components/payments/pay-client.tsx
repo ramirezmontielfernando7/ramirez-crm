@@ -63,7 +63,7 @@ export function PayClient({
   }
   if (state === "inactive") {
     return (
-      <p className="mt-5 text-sm text-text-3">Este link ya no está disponible. Pídele a quien te lo mandó uno nuevo.</p>
+      <p className="mt-5 text-sm text-text-3">Este enlace de pago ya no está disponible. Solicita uno nuevo a la empresa que te lo envió.</p>
     );
   }
   if (state === "paid") {

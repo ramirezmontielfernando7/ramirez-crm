@@ -1,5 +1,7 @@
 "use client";
 
+import { batchDate } from "@/lib/operation-date";
+
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, CirclePause, ContactRound, History, ListChecks, Trash2, X } from "lucide-react";
 import { BULK_ACTIONS, BULK_LABELS, type BulkAction, type BulkOptions, type BulkPreview, type BulkRequest, type BulkScope } from "@/lib/contact-bulk";
@@ -12,7 +14,6 @@ import { Input } from "@/components/ui/input";
 const names = { batch: "Carga", tag: "Etiqueta", selection: "Selección", history: "Recuperar" };
 const icons = { pause: CirclePause, trashLead: Trash2, trashContact: ContactRound };
 const fmt = (n: number) => n.toLocaleString("es-MX");
-const date = (v: string) => new Date(v).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" });
 
 export function BulkDialog({ selected, initialTag, onClose, onSaved, distribution }: {
   distribution?: Distribution;
@@ -155,9 +156,9 @@ export function BulkDialog({ selected, initialTag, onClose, onSaved, distributio
                 <select className="block h-11 w-full min-w-0 truncate rounded-lg border border-input bg-card px-2 text-sm" aria-label={names[mode]}
                   disabled={busy} value={id} onChange={(e) => setId(e.target.value)}>
                   <option value="">{undo ? "Selecciona una acción…" : mode === "tag" ? "Selecciona una etiqueta…" : "Selecciona una carga…"}</option>
-                  {mode === "batch" && options.batches.map((b) => <option key={b.id} value={b.id}>{b.fileName} · {date(b.createdAt)} · {fmt(b.createdCount)} nuevos de {fmt(b.memberCount)} · {b.id.slice(-6)}</option>)}
+                  {mode === "batch" && options.batches.map((b) => <option key={b.id} value={b.id}>{b.fileName} · {batchDate(b.createdAt)} · {fmt(b.createdCount)} nuevos de {fmt(b.memberCount)} · {b.id.slice(-6)}</option>)}
                   {mode === "tag" && options.tags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                  {undo && options.history.map((h) => <option key={h.id} value={h.id}>{BULK_LABELS[h.action].undo} · {h.label} · {date(h.createdAt)} · {fmt(h.affected)}</option>)}
+                  {undo && options.history.map((h) => <option key={h.id} value={h.id}>{BULK_LABELS[h.action].undo} · {h.label} · {batchDate(h.createdAt)} · {fmt(h.affected)}</option>)}
                 </select>
                 <span className="block text-xs leading-relaxed text-muted-foreground">
                   {mode === "batch" ? "Solo altas exclusivas de esa carga. Para archivos anteriores, usa una etiqueta manual o selecciona los contactos." :

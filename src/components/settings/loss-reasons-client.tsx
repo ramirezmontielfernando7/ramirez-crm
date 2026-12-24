@@ -88,7 +88,7 @@ export function LossReasonsClient() {
     <div className="space-y-6">
       <SettingsHeader
         title="Motivos de pérdida"
-        description="Las opciones al marcar un trato como perdido y las que cuenta la gráfica de pérdidas. Cambiar un nombre también lo cambia en el historial; quitar uno no se lo quita a los tratos que ya lo usaban."
+        description="Define los motivos disponibles al marcar una oportunidad como perdida. Los cambios de nombre también se reflejan en el historial y en el informe de pérdidas."
       />
 
       <Card>
@@ -206,8 +206,8 @@ export function LossReasonsClient() {
       {archived.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>Quitados</CardTitle>
-            <CardDescription>Ya no se ofrecen, pero los tratos que los tienen los conservan.</CardDescription>
+            <CardTitle>Desactivados</CardTitle>
+            <CardDescription>Ya no se pueden seleccionar para nuevas oportunidades. Las oportunidades anteriores conservan su motivo.</CardDescription>
           </CardHeader>
           <CardContent>
             <ul className="divide-y">

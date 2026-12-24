@@ -63,18 +63,25 @@ export const PATCH = withAuth(
 export const DELETE = withAuth(
   async (session, _req: Request, ctx: Params) => {
     const { id } = await ctx.params;
-    const member = await findMember(session.organizationId, id);
-    if (!member) return apiError(404, "not_found", "Miembro no encontrado");
-    if (member.role === "owner" || member.userId === session.userId) {
-      return apiError(422, "owner_locked", "No puedes quitar al propietario");
-    }
+    const notifications: (() => void)[] = [];
+    const error = await withTenant(session.organizationId, async (tx) => {
+      const [member] = await tx.select().from(schema.member)
+        .where(scoped(schema.member.organizationId, session.organizationId, eq(schema.member.id, id)))
+        .for("update");
+      if (!member) return apiError(404, "not_found", "Miembro no encontrado");
+      if (member.role === "owner" || member.userId === session.userId) {
+        return apiError(422, "owner_locked", "No puedes quitar al propietario");
+      }
 
-    await releaseAllFrom(session.organizationId, member.userId, session.userId);
-    await getDb()
-      .delete(schema.member)
-      .where(
-        scoped(schema.member.organizationId, session.organizationId, eq(schema.member.id, id))
-      );
+      const result = await releaseAllFrom(session.organizationId, member.userId, session.userId,
+        (notify) => notifications.push(notify));
+      if (!result.ok) return apiError(409, "release_failed", "No se pudieron liberar los chats. Actualiza el equipo.");
+      await tx.delete(schema.member)
+        .where(scoped(schema.member.organizationId, session.organizationId, eq(schema.member.id, id)));
+      return null;
+    });
+    if (error) return error;
+    for (const notify of notifications) notify();
     return Response.json({ ok: true });
   },
   { permission: "users.manage" }

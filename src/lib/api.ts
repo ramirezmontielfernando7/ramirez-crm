@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/bounded-body";
 import { z } from "zod";
 import { requireSession, UnauthorizedError, type SessionContext } from "@/lib/auth/session";
 import { can, type Permission } from "@/lib/auth/permissions";
@@ -13,6 +14,15 @@ export function apiError(
   message: string
 ): Response {
   return Response.json({ error: { code, message } }, { status });
+}
+
+/** Una incidencia del servicio de sesión se puede reintentar sin volver a entrar. */
+export function sessionUnavailable(err: unknown): Response {
+  log.error("no se pudo comprobar la sesión", { err });
+  return Response.json(
+    { error: { code: "session_unavailable", message: "No pudimos comprobar tu sesión. Vuelve a intentarlo." } },
+    { status: 503, headers: { "Retry-After": "5", "Cache-Control": "no-store" } }
+  );
 }
 
 /** 403 estándar de la matriz de permisos (020). */
@@ -38,7 +48,7 @@ export function withAuth<Args extends unknown[]>(
       if (err instanceof UnauthorizedError) {
         return apiError(401, "unauthorized", "No autenticado");
       }
-      throw err;
+      return sessionUnavailable(err);
     }
     if (options.permission && !can(session, options.permission)) {
       return forbidden();
@@ -92,7 +102,9 @@ export async function parseBody<T>(
 ): Promise<{ ok: true; data: T } | { ok: false; response: Response }> {
   let raw: unknown;
   try {
-    raw = await req.json();
+    const read = await boundedJson(req);
+    if (!read.ok) return read;
+    raw = read.data;
   } catch {
     return {
       ok: false,

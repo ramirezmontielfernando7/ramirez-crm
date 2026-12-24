@@ -27,12 +27,17 @@ export function SetPasswordForm({ token, kind }: { token: string; kind: "activar
   const router = useRouter();
 
   useEffect(() => {
+    const controller = new AbortController();
     void (async () => {
-      const res = await fetch(`/api/account-link/${encodeURIComponent(token)}`);
+      const res = await fetch(`/api/account-link/${encodeURIComponent(token)}`, { signal: controller.signal });
       const json = (await res.json().catch(() => null)) as { name?: string; email?: string; error?: { message?: string } } | null;
-      if (!res.ok) setInvalid(json?.error?.message ?? "El enlace no es válido.");
+      if (controller.signal.aborted) return;
+      if (!res.ok || !json) setInvalid(json?.error?.message ?? "El enlace no es válido.");
       else setInfo({ name: json?.name ?? "", email: json?.email ?? "" });
-    })();
+    })().catch(() => {
+      if (!controller.signal.aborted) setInvalid("No se pudo comprobar el enlace. Revisa tu conexión y recarga la página.");
+    });
+    return () => controller.abort();
   }, [token]);
 
   async function submit(e: React.FormEvent) {
@@ -47,10 +52,14 @@ export function SetPasswordForm({ token, kind }: { token: string; kind: "activar
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ password }),
-    });
+    }).catch(() => null);
     setSaving(false);
+    if (!res) {
+      setError("No se pudo confirmar el cambio. Comprueba tu conexión e intenta entrar con tu nueva contraseña antes de repetirlo.");
+      return;
+    }
     const json = (await res.json().catch(() => null)) as { email?: string | null; error?: { message?: string } } | null;
-    if (!res.ok) {
+    if (!res.ok || !json) {
       setError(json?.error?.message ?? "No se pudo guardar la contraseña.");
       return;
     }
@@ -63,7 +72,7 @@ export function SetPasswordForm({ token, kind }: { token: string; kind: "activar
   async function enter() {
     if (!loginEmail) return;
     setEntering(true);
-    const { error: err } = await signIn.email({ email: loginEmail, password });
+    const { error: err } = await signIn.email({ email: loginEmail, password }).catch(() => ({ error: true }));
     if (err) {
       setEntering(false);
       setEnterFailed(true);
@@ -81,7 +90,7 @@ export function SetPasswordForm({ token, kind }: { token: string; kind: "activar
       </CardHeader>
       <CardContent className="space-y-4">
         {invalid && (
-          <p className="text-sm text-destructive" data-testid="set-password-invalid">
+          <p role="alert" className="text-sm text-destructive" data-testid="set-password-invalid">
             {invalid}
           </p>
         )}
@@ -105,14 +114,14 @@ export function SetPasswordForm({ token, kind }: { token: string; kind: "activar
               {info.name} · {info.email}
             </p>
             <div className="space-y-1.5">
-              <Label htmlFor="new-password">Contraseña (mínimo 8 caracteres)</Label>
-              <Input id="new-password" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} />
+              <Label htmlFor="new-password">Contraseña (de 8 a 128 caracteres)</Label>
+              <Input id="new-password" type="password" autoComplete="new-password" minLength={8} maxLength={128} required value={password} onChange={(e) => setPassword(e.target.value)} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="confirm-password">Repítela</Label>
-              <Input id="confirm-password" type="password" autoComplete="new-password" minLength={8} required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+              <Input id="confirm-password" type="password" autoComplete="new-password" minLength={8} maxLength={128} required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
             </div>
-            {error && <p className="text-sm text-destructive">{error}</p>}
+            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             <Button type="submit" className="w-full" disabled={saving}>
               {saving ? "Guardando…" : "Guardar contraseña"}
             </Button>

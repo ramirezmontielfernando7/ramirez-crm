@@ -78,7 +78,7 @@ export function NewContactDialog({
     setSaving(false);
 
     if (!res) {
-      setError("No se pudo guardar. Revisa tu conexión.");
+      setError("No pudimos confirmar que el contacto se guardó. Revisa tu conexión y busca el contacto antes de intentarlo de nuevo.");
       return;
     }
     const data = (await res.json().catch(() => null)) as {
@@ -219,8 +219,7 @@ export function NewContactDialog({
         {error && <p className="mt-3 text-xs text-danger-text">{error}</p>}
         {stages.length === 0 && (
           <p className="mt-3 text-xs text-warning-text">
-            Tu embudo no tiene etapas abiertas. Crea una en el Pipeline antes de
-            capturar contactos.
+            Crea una etapa abierta en el embudo para guardar este contacto con su oportunidad.
           </p>
         )}
 

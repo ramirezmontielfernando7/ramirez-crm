@@ -1,4 +1,4 @@
-import { count, eq } from "drizzle-orm";
+import { count, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { TAG_COLORS } from "@/lib/tags";
 import { apiError, parseBody, withAuth } from "@/lib/api";
@@ -11,6 +11,11 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ id: string }> };
 
 const patchSchema = z.object({
+  swap: z.object({
+    id: z.string().min(1),
+    from: z.number().int().nonnegative(),
+    to: z.number().int().nonnegative(),
+  }).optional(),
   name: z.string().trim().min(1).max(60).optional(),
   position: z.number().int().min(0).optional(),
   color: z.enum(TAG_COLORS).nullable().optional(),
@@ -22,6 +27,26 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   if (!body.ok) return body.response;
 
   const db = getDb();
+  // Un solo intercambio, con orden de bloqueo estable y detección de edición concurrente.
+  const { swap } = body.data;
+  if (swap) {
+    if (swap.id === id || Object.keys(body.data).length !== 1) {
+      return apiError(422, "invalid_swap", "Elige dos etapas distintas.");
+    }
+    return db.transaction(async (tx) => {
+      const stage = schema.pipelineStage;
+      const pair = scoped(stage.organizationId, session.organizationId, inArray(stage.id, [id, swap.id]));
+      const rows = await tx.select().from(stage).where(pair).orderBy(stage.id).for("update");
+      if (rows.length !== 2) return apiError(404, "not_found", "Etapa no encontrada");
+      if (rows.some((r) => r.position !== (r.id === id ? swap.from : swap.to))) {
+        return apiError(409, "stage_changed", "El orden cambió. Actualiza el embudo antes de reintentar.");
+      }
+      const moved = await tx.update(stage)
+        .set({ position: sql`case when ${stage.id} = ${id} then ${swap.to}::integer else ${swap.from}::integer end` })
+        .where(pair).returning();
+      return Response.json({ stage: moved.find((r) => r.id === id) });
+    });
+  }
   const updated = await db
     .update(schema.pipelineStage)
     .set({

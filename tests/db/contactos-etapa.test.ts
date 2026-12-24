@@ -94,6 +94,20 @@ describe("contactos por etapa", () => {
     expect(nada).toMatchObject({ contacts: [], total: 0 });
   });
 
+  it("la primera página y el total exacto respetan el mismo alcance al buscar", async () => {
+    h.session = sessionContext(owner, A.id, "owner");
+    const first = await pedir("?q=cero&pageSize=1");
+    const second = await pedir("?q=cero&pageSize=1&page=2");
+    expect(first.total).toBe(2);
+    expect(second.total).toBe(2);
+    expect([...first.contacts, ...second.contacts].map((c) => c.name).sort()).toEqual(["Dos cero", "Uno cero"]);
+    expect(await pedir("?q=cero&pageSize=1&page=3")).toMatchObject({ total: 2, contacts: [] });
+    expect(await pedir("?q=inexistente")).toMatchObject({ total: 0, contacts: [] });
+
+    h.session = sessionContext(asesor, A.id, "asesor");
+    expect(await pedir("?q=cero&pageSize=1")).toMatchObject({ total: 1, contacts: [{ name: "Dos cero" }] });
+  });
+
   it("CSV filtra por etapa antes del límite, conserva fichas sin lead y aísla empresas y asesores", async () => {
     const exportar = (role: "owner" | "asesor", stage?: string, max = 4) =>
       runWithOrganization(A.id, () => exportContactsCsv(

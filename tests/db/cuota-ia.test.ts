@@ -1,3 +1,4 @@
+import { orgSpendSnapshot } from "@/server/ai-settings/org";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { and, eq, sql } from "drizzle-orm";
@@ -5,7 +6,7 @@ import { getSystemDb, schema } from "@/lib/db";
 import { resetEnvCacheForTests } from "@/lib/env";
 import { runWithOrganization } from "@/lib/request-context";
 import { chatJsonForOrg } from "@/server/ai-quota/llm";
-import { getUsageSummary, recordUsage, reserveTurn } from "@/server/ai-quota/quota";
+import { currentPeriod, getUsageSummary, recordUsage, reserveTurn } from "@/server/ai-quota/quota";
 import { borrarOrganizaciones, crearOrganizacion } from "./fixtures";
 
 /**
@@ -151,4 +152,28 @@ it("DF-04: una reserva huérfana se libera tras 10 min sin actividad", async () 
       .where(and(eq(schema.aiUsage.organizationId, org.id)));
     expect(await reserve()).toEqual({ ok: true });
   } finally { await borrarOrganizaciones([org.id]); }
+});
+
+it("el estimado muestra las reservas simultáneas y distingue aviso de bloqueo", async () => {
+  const { id } = await crearOrganizacion("Presupuesto estimado");
+  try {
+    await ponerTope(id, 10, 5000);
+    const now = new Date();
+    const snapshot = () => runWithOrganization(id, () => orgSpendSnapshot(id, currentPeriod(now)));
+    const reserve = (mode: "warn" | "block") =>
+      runWithOrganization(id, () => reserveTurn(id, "agent", now, 600, 1, null, mode));
+    const close = (est: number) => runWithOrganization(id, () =>
+      recordUsage(id, "agent", { promptTokens: est ? 10 : 0, completionTokens: 0 }, now, 600, est));
+    expect(await Promise.all([reserve("block"), reserve("block")])).toEqual([{ ok: true }, { ok: true }]);
+    expect(await snapshot()).toEqual({ pending: true, usd: 0 });
+    await close(1);
+    expect(await snapshot()).toEqual({ pending: true, usd: 1 });
+    await close(0); // El segundo intento no reportó uso.
+    expect(await snapshot()).toEqual({ pending: false, usd: 1 });
+    expect(await reserve("block")).toEqual({ ok: false, limit: "usd" });
+    expect(await reserve("warn")).toEqual({ ok: true });
+    await close(0);
+  } finally {
+    await borrarOrganizaciones([id]);
+  }
 });

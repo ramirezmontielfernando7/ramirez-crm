@@ -48,7 +48,7 @@ describe("chatJsonForOrg: consumo por agente", () => {
     const r = await chatJsonForOrg("org_a", "agent", S, [], { agentId: "agt_1", timeoutMs: 5 });
     expect(r.ok).toBe(true);
     expect(m.recordUsage).toHaveBeenCalledWith("org_a", "agent", USAGE, expect.any(Date), expect.any(Number), expect.any(Number), null);
-    expect(m.recordAgentUsage).toHaveBeenCalledWith("org_a", "agt_1", "agent", USAGE);
+    expect(m.recordAgentUsage).toHaveBeenCalledWith("org_a", "agt_1", "agent", USAGE, m.reserveTurn.mock.calls[0]![2]);
     expect(m.chatJson.mock.calls[0]![2]).toMatchObject({ timeoutMs: 5 });
     expect(m.chatJson.mock.calls[0]![2]).not.toHaveProperty("agentId");
   });
@@ -75,7 +75,7 @@ describe("chatJsonForOrg: consumo por agente", () => {
     const r = await chatJsonForOrg("org_a", "agent", S, [], { agentId: "agt_1" });
     expect(r.ok).toBe(false);
     expect(m.recordUsage).toHaveBeenCalledWith("org_a", "agent", { promptTokens: 0, completionTokens: 0 }, expect.any(Date), expect.any(Number), expect.any(Number), null);
-    expect(m.recordAgentUsage).toHaveBeenCalledWith("org_a", "agt_1", "agent", null);
+    expect(m.recordAgentUsage).toHaveBeenCalledWith("org_a", "agt_1", "agent", null, m.reserveTurn.mock.calls[0]![2]);
   });
 
   it("si falla al anotar al agente, el turno sigue con su resultado", async () => {

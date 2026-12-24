@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/bounded-body";
 import { z } from "zod";
 import { apiError, withAuth } from "@/lib/api";
 import { setChatAi } from "@/server/mi-numero/chats";
@@ -14,7 +15,9 @@ const Body = z.object({ on: z.boolean() }).strict();
 export const PUT = withAuth(async (session, req: Request, { params }: Params) => {
   const off = await miNumeroOff(session.organizationId);
   if (off) return off;
-  const parsed = Body.safeParse(await req.json().catch(() => null));
+  const read = await boundedJson(req).catch(() => null);
+  if (read && !read.ok) return read.response;
+  const parsed = Body.safeParse(read?.data);
   if (!parsed.success) return apiError(422, "invalid", "Falta si la IA queda encendida.");
   const { id } = await params;
   return answer(async () => {

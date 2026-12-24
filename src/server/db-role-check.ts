@@ -32,22 +32,38 @@ export function lastDbRoleCheck(): DbRoleCheck | null {
 }
 
 export async function checkDbRole(): Promise<DbRoleCheck | null> {
-  let row: { user: string; superuser: boolean; bypass: boolean } | undefined;
+  let row: { user: string; superuser: boolean; bypass: boolean; policies: boolean } | undefined;
   try {
-    [row] = await getSql()<{ user: string; superuser: boolean; bypass: boolean }[]>`
-      select current_user as "user", r.rolsuper as superuser, r.rolbypassrls as bypass
+    [row] = await getSql()<{ user: string; superuser: boolean; bypass: boolean; policies: boolean }[]>`
+      select current_user as "user", r.rolsuper as superuser, r.rolbypassrls as bypass,
+        (select count(*) = 5
+           from pg_catalog.pg_class c
+           join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+           join pg_catalog.pg_policy p on p.polrelid = c.oid
+          where n.nspname = 'public'
+            and c.relname in ('contact', 'conversation', 'message', 'lead', 'organization')
+            and c.relrowsecurity and c.relforcerowsecurity
+            and p.polname = 'aislamiento_por_organizacion' and p.polcmd = '*'
+            and p.polqual is not null and p.polwithcheck is not null
+        ) as policies
       from pg_roles r where r.rolname = current_user
     `;
   } catch (err) {
     log.error("no se pudo comprobar con qué usuario conecta la app a la base", { err });
+  }
+  if (!row) {
+    globalForCheck.__voceroDbRole = null;
+    const message = "DF-12: no se pudo verificar el aislamiento entre empresas al arrancar.";
+    if (process.env.DB_ROLE_STRICT === "true") throw new Error(message);
+    log.warn(message);
     return null;
   }
-  if (!row) return null;
-  const result: DbRoleCheck = { user: row.user, superuser: row.superuser, bypassRls: row.bypass, safe: !row.superuser && !row.bypass };
+  const result: DbRoleCheck = { user: row.user, superuser: row.superuser, bypassRls: row.bypass, safe: !row.superuser && !row.bypass && row.policies === true };
   globalForCheck.__voceroDbRole = result;
   if (!result.safe) {
-    const msg =
-      `DF-12: la app conecta a la base como «${result.user}», que ${result.superuser ? "es superusuario" : "tiene BYPASSRLS"}: ` +
+    const msg = !row.superuser && !row.bypass
+      ? "DF-12: faltan políticas de aislamiento o RLS forzado en tablas críticas. Verifica las migraciones."
+      : `DF-12: la app conecta a la base como «${result.user}», que ${result.superuser ? "es superusuario" : "tiene BYPASSRLS"}: ` +
       "el aislamiento entre empresas de la base (RLS) NO está activo. Arreglo: en el entorno pon DATABASE_URL con el usuario " +
       "vocero_app y DATABASE_URL_SYSTEM con vocero_system (y sus contraseñas VOCERO_APP_DB_PASSWORD / VOCERO_SYSTEM_DB_PASSWORD); " +
       "ver docs/roles-de-bd.md.";

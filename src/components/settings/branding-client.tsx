@@ -186,8 +186,7 @@ export function BrandingClient({
               ))}
             </select>
             <p className="text-xs text-text-3">
-              Es la única que el Pipeline suma. Los montos capturados en otra
-              moneda se muestran, pero quedan fuera del total de su columna.
+              El embudo solo suma importes en esta moneda. Las demás monedas se muestran, pero quedan fuera del total de cada columna.
             </p>
           </div>
 

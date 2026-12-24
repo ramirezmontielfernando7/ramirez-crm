@@ -366,7 +366,7 @@ export function AgentEditor({ id, documents = false, learning = false }: { id: s
         ))}
       </div>
 
-      <div className={cn("grid min-h-0 flex-1", mode === "creator" || mode === "learning" ? "lg:grid-cols-[45fr_55fr]" : "lg:grid-cols-[190px_minmax(0,1fr)_minmax(0,1fr)]")}>
+      <div className={cn("grid min-h-0 flex-1 grid-cols-1 max-lg:pb-[calc(96px+env(safe-area-inset-bottom))]", mode === "creator" || mode === "learning" ? "lg:grid-cols-[45fr_55fr]" : "lg:grid-cols-[190px_minmax(0,1fr)_minmax(0,1fr)]")}>
         {/* Índice de secciones (solo formulario) */}
         {mode !== "creator" && mode !== "learning" && (
           <nav aria-label="Secciones" className="hidden min-h-0 overflow-y-auto border-r px-3 py-4 lg:block">
@@ -397,7 +397,7 @@ export function AgentEditor({ id, documents = false, learning = false }: { id: s
         )}
 
         {/* Centro: creador, formulario o versiones */}
-        <div className={cn("flex min-h-0 flex-col", tab === "probar" && "hidden lg:flex")}>
+        <div className={cn("flex min-h-0 min-w-0 flex-col", tab === "probar" && "hidden lg:flex")}>
           {mode === "creator" && (
             <div className="min-h-0 flex-1">
               <AgentCreator config={cfg} onField={setField} initialMessage={idea} />

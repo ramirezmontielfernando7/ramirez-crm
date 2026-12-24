@@ -20,6 +20,7 @@ const HEARTBEAT_MS = 25_000;
  * cierra; si cambió el rol, desde ahí solo le llega lo que hoy puede ver.
  */
 const REVALIDATE_MS = 60_000;
+const CHECK_TIMEOUT_MS = 10_000;
 const log = logger("sse");
 const encoder = new TextEncoder();
 
@@ -63,7 +64,19 @@ export async function GET(req: Request) {
       // con una consulta, así que los eventos se encadenan para no llegar
       // desordenados; quien ve todo no paga nada.
       let queue = Promise.resolve();
+      let checking = false;
+      let suspended = false;
+      let missed = false;
+      let closed = false;
+      let deadline: ReturnType<typeof setTimeout> | undefined;
+      const sync = () => send("event: sync.required\ndata: {}\n\n");
       const unsubscribe = subscribe(organizationId, (event) => {
+        // Mientras falte autorización actual, ni el atajo de propietario
+        // ni las audiencias en memoria deben revelar eventos.
+        if (checking || suspended || closed) {
+          missed = true;
+          return;
+        }
         // 025: el chat de equipo va por audiencia, también para quien ve
         // todo (el atajo de abajo NO aplica). Se decide en memoria. 046: lo
         // de un «Mi número», igual.
@@ -81,7 +94,16 @@ export async function GET(req: Request) {
         queue = queue
           .then(() =>
             runWithOrganization(organizationId, async () => {
-              if (await canSeeEvent(access, event)) write(event);
+              if (closed || suspended || checking) {
+                missed = true;
+                return;
+              }
+              const verified = access;
+              if (await canSeeEvent(verified, event)) {
+                if (closed || suspended || checking) missed = true;
+                else if (verified !== access) sync();
+                else write(event);
+              }
             })
           )
           .catch((err: unknown) => {
@@ -94,21 +116,38 @@ export async function GET(req: Request) {
       const heartbeat = setInterval(() => send(`: ping\n\n`), HEARTBEAT_MS);
 
       const revalidate = setInterval(() => {
+        checking = true;
+        deadline = setTimeout(() => cleanup?.(), CHECK_TIMEOUT_MS);
         void sessionFromHeaders(reqHeaders)
           .then((now) => {
-            if (!now || now.userId !== userId || now.organizationId !== organizationId) {
+            if (closed || !now || now.userId !== userId || now.organizationId !== organizationId) {
               cleanup?.();
               return;
             }
             access = now.access;
+            // En réplicas distintas, los eventos locales pueden no haber
+            // llegado. Solo se transmite una señal sin datos del cliente.
+            if (missed || suspended || process.env.SSE_RECONCILE === "true") sync();
+            suspended = false;
+            missed = false;
           })
           .catch((err: unknown) => {
-            // La base no contestó: no se sabe. Se reintenta en el siguiente minuto.
+            // Se permite un reintento con el canal silenciado. Si vuelve a
+            // fallar, se exige una apertura nueva con autenticación.
+            if (suspended) cleanup?.();
+            suspended = true;
             log.warn("no se pudo revalidar la sesión de un canal SSE", { org: organizationId, err });
+          })
+          .finally(() => {
+            clearTimeout(deadline);
+            checking = false;
           });
       }, REVALIDATE_MS);
 
       cleanup = () => {
+        if (closed) return;
+        closed = true;
+        clearTimeout(deadline);
         clearInterval(heartbeat);
         clearInterval(revalidate);
         unsubscribe();

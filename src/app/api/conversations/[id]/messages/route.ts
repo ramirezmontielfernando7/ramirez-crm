@@ -19,13 +19,20 @@ export const GET = withAuth(async (session, req: Request, ctx: Params) => {
   const url = new URL(req.url);
   const sinceParam = url.searchParams.get("since");
   const since = sinceParam ? new Date(sinceParam) : undefined;
+  const page = url.searchParams.get("history") === "page";
+  const before = url.searchParams.get("before") ?? undefined;
+  if (before && before.length > 128) return apiError(422, "invalid_cursor", "Referencia de mensaje inválida");
   const messages = await listMessages(
     session.access,
     id,
-    since && !Number.isNaN(since.getTime()) ? since : undefined
+    since && !Number.isNaN(since.getTime()) ? since : undefined,
+    page ? { before, take: 51 } : undefined
   );
+  const hasOlder = page && messages.length > 50;
+  if (hasOlder) messages.shift();
   const details = await annotations(session.access, id, messages.map((row) => row.message));
   return Response.json({
+    ...(page ? { hasOlder } : {}),
     messages: messages.map(({ message, media }) => {
       const quote = message.replyToWaMessageId ? details.quoted.get(message.replyToWaMessageId) : undefined;
       const { hasQuote: _hasQuote, ...dto } = serializeMessage(message, media);

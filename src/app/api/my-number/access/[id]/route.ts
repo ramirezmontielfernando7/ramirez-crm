@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/bounded-body";
 import { z } from "zod";
 import { apiError, withAuth } from "@/lib/api";
 import { decideAccess } from "@/server/mi-numero/access";
@@ -15,7 +16,9 @@ export const PATCH = withAuth(async (session, req: Request, { params }: Params) 
   const off = await miNumeroOff(session.organizationId);
   if (off) return off;
   const { id } = await params;
-  const parsed = Body.safeParse(await req.json().catch(() => null));
+  const read = await boundedJson(req).catch(() => null);
+  if (read && !read.ok) return read.response;
+  const parsed = Body.safeParse(read?.data);
   if (!parsed.success) return apiError(422, "invalid", "Acción no válida.");
   return answer(async () => {
     await decideAccess(session.organizationId, session.userId, id, parsed.data.action);

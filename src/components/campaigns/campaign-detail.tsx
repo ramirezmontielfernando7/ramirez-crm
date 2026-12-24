@@ -403,7 +403,7 @@ export function CampaignDetail({ campaignId }: { campaignId: string }) {
                 {recipientsTab !== tab ? (
                   !recipientsError && <p className="text-sm text-muted-foreground">Cargando…</p>
                 ) : recipients.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">Nadie en esta vista.</p>
+                  <p className="text-sm text-muted-foreground">No hay destinatarios en esta categoría.</p>
                 ) : (
                   <ul className="divide-y text-sm" data-testid="campaign-recipients">
                     {recipients.map((r) => (

@@ -132,7 +132,7 @@ export function FormsClient({ canManage }: { canManage: boolean }) {
       setCopied(f.id);
       setTimeout(() => setCopied(null), 2000);
     } catch {
-      setError("No se pudo copiar. Selecciona el link y cópialo a mano.");
+      setError("No se pudo copiar el enlace. Selecciónalo y cópialo manualmente.");
     }
   }
 
@@ -154,7 +154,7 @@ export function FormsClient({ canManage }: { canManage: boolean }) {
     >
       <div className="mx-auto w-full max-w-3xl space-y-4 px-4 py-6 sm:px-0">
         <p className="text-sm text-text-2">
-          Crea un formulario, comparte su link (en tu página, redes o anuncios) y cada persona que lo llene entra como contacto y lead en tu embudo.
+          Crea un formulario y comparte su enlace en tu sitio, redes o anuncios. Elige en qué etapa del embudo recibir las oportunidades.
         </p>
         {error && (
           <p className="text-sm text-danger-text" role="alert">
@@ -224,7 +224,7 @@ export function FormsClient({ canManage }: { canManage: boolean }) {
                 <Input id="fe-btn" value={draft.buttonText} onChange={(e) => setDraft({ ...draft, buttonText: e.target.value })} maxLength={30} />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="fe-stage">Etapa donde cae el lead</Label>
+                <Label htmlFor="fe-stage">Etapa inicial de la oportunidad</Label>
                 <select id="fe-stage" value={draft.stageId} onChange={(e) => setDraft({ ...draft, stageId: e.target.value })} className="h-10 w-full rounded-md border bg-surface px-2 text-sm">
                   <option value="">La primera etapa</option>
                   {stages.map((s) => (
@@ -252,7 +252,7 @@ export function FormsClient({ canManage }: { canManage: boolean }) {
             <div className="space-y-1.5">
               <Label htmlFor="fe-consent">Casilla de permiso para escribirle por WhatsApp (opcional)</Label>
               <Input id="fe-consent" value={draft.consentText} onChange={(e) => setDraft({ ...draft, consentText: e.target.value })} maxLength={300} placeholder="Acepto recibir mensajes por WhatsApp" />
-              <p className="text-xs text-text-3">Si la dejas, quien la marque queda con permiso para campañas. Si la dejas vacía, el contacto entra sin confirmar.</p>
+              <p className="text-xs text-text-3">Si escribes este texto, el formulario mostrará una casilla de consentimiento. Los contactos que la marquen podrán incluirse en campañas. Si la casilla queda sin marcar o no configuras el texto, el consentimiento quedará sin confirmar.</p>
             </div>
             <div className="flex gap-2">
               <Button onClick={() => void save()} disabled={saving || !draft.name.trim() || !draft.title.trim()} data-testid="form-editor-save">
@@ -309,7 +309,7 @@ export function FormsClient({ canManage }: { canManage: boolean }) {
                   {submissions === null ? (
                     <p className="text-sm text-text-2">Cargando…</p>
                   ) : submissions.length === 0 ? (
-                    <p className="text-sm text-text-2">Todavía nadie lo ha llenado.</p>
+                    <p className="text-sm text-text-2">Este formulario aún no tiene envíos.</p>
                   ) : (
                     <ul className="space-y-2">
                       {submissions.map((s) => (

@@ -159,7 +159,10 @@ export function contactSearchCondition(q: string | undefined): SQL | undefined {
   // LIKE escapados para que un "%" tecleado no liste todo.
   const qLike = normalizeText(q).replace(/[\\%_]/g, "\\$&");
   return or(
-    sql`lower(translate(${schema.contact.name}, ${UNACCENT_FROM}, ${UNACCENT_TO}))
+    // Los dígitos no cambian al quitar acentos o convertir a minúsculas.
+    /^[0-9]+$/.test(qLike)
+      ? sql`${schema.contact.name} like ${`%${qLike}%`}`
+      : sql`lower(translate(${schema.contact.name}, ${UNACCENT_FROM}, ${UNACCENT_TO}))
         like ${`%${qLike}%`}`,
     // Un dígito suelto barrería el directorio entero: mínimo 3.
     qDigits.length >= 3

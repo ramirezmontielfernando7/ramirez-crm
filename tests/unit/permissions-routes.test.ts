@@ -498,6 +498,7 @@ const PLATAFORMA: [string, Method][] = [
   ["platform/organizations/[id]/summary", "GET"],
   ["platform/admins", "GET"],
   ["platform/webhooks", "GET"],
+  ["platform/webhooks", "POST"],
   // Conexión directa (PR 1): servidores del dispositivo vinculado.
   ["platform/direct-servers", "GET"],
   ["platform/direct-servers", "POST"],

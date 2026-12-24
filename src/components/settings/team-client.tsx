@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Copy, KeyRound, MessageCircle, UserPlus } from "lucide-react";
 import { ContactAvatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -19,7 +19,7 @@ type Member = {
   name: string;
   email: string;
   createdAt: string;
-  /** 020: cuántos chats tiene asignados. */
+  /** 020: cuántos contactos tiene asignados. */
   assignedCount: number;
 };
 
@@ -69,7 +69,7 @@ function LinkCard({ link, onClose }: { link: InviteLink; onClose: () => void }) 
             {link.kind === "invite" ? `Invitación lista para ${link.name}` : `Enlace listo para ${link.name}`}
           </p>
           <p className="mt-0.5 text-success-text opacity-90">
-            Mándaselo ahora: no se vuelve a mostrar. Vale hasta el {caduca} y se usa una sola vez.
+            Comparte este enlace de un solo uso por un canal privado. Caduca el {caduca} y no volverá a mostrarse.
           </p>
         </div>
         <button type="button" onClick={onClose} className="text-xs text-success-text underline-offset-2 hover:underline">
@@ -96,6 +96,14 @@ function LinkCard({ link, onClose }: { link: InviteLink; onClose: () => void }) 
   );
 }
 
+/** Un destino desconocido nunca significa liberar la cartera. Solo la opción vacía lo permite. */
+export function planTransfer<T extends { userId: string }>(members: T[], from: T, destination: string) {
+  if (destination === from.userId) return null;
+  if (destination === "") return { from, to: null };
+  const to = members.find((m) => m.userId === destination);
+  return to ? { from, to } : null;
+}
+
 export function TeamClient() {
   const viewer = useViewer();
   const canManage = viewer.can("users.manage");
@@ -111,6 +119,18 @@ export function TeamClient() {
   const [link, setLink] = useState<InviteLink | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [actionsFor, setActionsFor] = useState<string | null>(null);
+  const [transfer, setTransfer] = useState<{ from: Member; to: Member | null } | null>(null);
+  const [transferring, setTransferring] = useState(false);
+  const inFlight = useRef(false);
+  const transferDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = transferDialog.current;
+    if (!transfer || !dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [transfer]);
+
   const [showForm, setShowForm] = useState(false);
 
   const refetch = useCallback(async () => {
@@ -197,23 +217,35 @@ export function TeamClient() {
     );
   }
 
-  function reassignAll(m: Member, toUserId: string) {
-    const to = toUserId === "" ? null : toUserId;
-    const toName = members.find((x) => x.userId === to)?.name;
-    void request(
-      "/api/assignments/bulk",
-      {
+  async function confirmTransfer() {
+    if (inFlight.current || !transfer || !canAssign) return;
+    inFlight.current = true;
+    setTransferring(true);
+    setError(null);
+    setNotice(null);
+    const { from, to } = transfer;
+    try {
+      const res = await fetch("/api/assignments/bulk", {
         method: "POST",
-        body: JSON.stringify({ fromUserId: m.userId, toUserId: to }),
-      },
-      toName
-        ? `Los chats de ${m.name} pasaron a ${toName}.`
-        : `Los chats de ${m.name} quedaron sin asignar.`
-    );
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ fromUserId: from.userId, toUserId: to?.userId ?? null }),
+      }).catch(() => null);
+      const data = (await res?.json().catch(() => null)) as { changed?: number; error?: { message?: string } } | null;
+      if (!res?.ok || typeof data?.changed !== "number") {
+        setError(data?.error?.message ?? "No pudimos confirmar el cambio. Revisa los recuentos antes de reintentar.");
+      } else {
+        setNotice(`Contactos actualizados de ${from.name}: ${data.changed}. Destino: ${to?.name ?? "Sin asignar"}.`);
+      }
+      await refetch();
+    } finally {
+      inFlight.current = false;
+      setTransferring(false);
+      setTransfer(null);
+    }
   }
 
   function remove(m: Member) {
-    if (!window.confirm(`¿Quitar a ${m.name} del equipo? Sus chats quedarán sin asignar.`)) {
+    if (!window.confirm(`¿Quitar a ${m.name} del equipo? Sus contactos quedarán sin asignar.`)) {
       return;
     }
     void request(
@@ -234,7 +266,7 @@ export function TeamClient() {
               : load === "loading"
                 ? "Cargando tu equipo… "
                 : ""}
-            Los roles se explican con palabras, no con una matriz.
+            Consulta los permisos de cada rol al final de la lista.
           </p>
         </div>
         {canManage && (
@@ -250,8 +282,7 @@ export function TeamClient() {
           <CardHeader>
             <CardTitle>Invitar a alguien del equipo</CardTitle>
             <CardDescription>
-              Te damos un enlace para mandárselo por WhatsApp. Con él pone su
-              propia contraseña; vale 72 horas y un solo uso.
+              Recibirás un enlace de un solo uso para compartir por WhatsApp. La persona tendrá 72 horas para crear su contraseña.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -290,7 +321,7 @@ export function TeamClient() {
               </select>
               <p className="text-xs text-muted-foreground">{ROLE_HINT[role]}</p>
             </div>
-            {error && <p className="text-sm text-destructive">{error}</p>}
+            {error && <p role="alert" className="text-sm text-danger-text">{error}</p>}
             <Button
               disabled={
                 saving || !name.trim() || !email.trim()
@@ -307,11 +338,11 @@ export function TeamClient() {
       {link && <LinkCard link={link} onClose={() => setLink(null)} />}
 
       {notice && (
-        <p className="rounded-md border border-success-soft bg-success-tint p-3 text-sm text-success-text">
+        <p role="status" className="rounded-md border border-success-soft bg-success-tint p-3 text-sm text-success-text">
           {notice}
         </p>
       )}
-      {!canManage && error && <p className="text-sm text-destructive">{error}</p>}
+      {(!showForm || !canManage) && error && <p role="alert" className="text-sm text-danger-text">{error}</p>}
       {load === "error" && (
         <LoadError
           message={members.length ? "No pudimos actualizar la lista del equipo; ves la última que cargó." : "No pudimos cargar tu equipo."}
@@ -319,30 +350,61 @@ export function TeamClient() {
         />
       )}
 
+      {transfer && (
+        <dialog
+          ref={transferDialog}
+          aria-labelledby="team-transfer-title"
+          onCancel={(e) => { e.preventDefault(); if (!inFlight.current) setTransfer(null); }}
+          className="m-auto w-[calc(100%-2rem)] max-w-md space-y-3 rounded-xl border bg-card p-5 text-sm text-foreground backdrop:bg-overlay"
+        >
+          <h3 id="team-transfer-title" className="text-lg font-semibold">Reasignar toda la cartera</h3>
+          <p className="break-words">Origen: {transfer.from.name} ({transfer.from.email})</p>
+          <p className="break-words">Destino: {transfer.to ? `${transfer.to.name} (${transfer.to.email})` : "Sin asignar"}</p>
+          <p>Contactos asignados al cargar la lista: {transfer.from.assignedCount}. El cambio afectará a toda la cartera que siga asignada al confirmar.</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" disabled={transferring} onClick={() => setTransfer(null)}>Cancelar</Button>
+            <Button disabled={transferring} onClick={() => void confirmTransfer()}>{transferring ? "Reasignando…" : "Confirmar"}</Button>
+          </div>
+        </dialog>
+      )}
+
       <div className="overflow-x-auto rounded-xl border bg-card">
-        <table className="w-full min-w-[640px] text-sm">
-          <thead>
+        <table className="w-full text-sm max-lg:block lg:min-w-[640px]">
+          <thead className="max-lg:sr-only">
             <tr className="border-b bg-muted/40 text-left text-xs font-medium text-muted-foreground">
               <th className="px-4 py-3">Persona</th>
               <th className="px-4 py-3">Rol</th>
-              <th className="px-4 py-3">Chats asignados</th>
+              <th className="px-4 py-3">Contactos asignados</th>
               <th className="px-4 py-3">En el equipo desde</th>
               <th className="px-4 py-3 text-right">Acciones</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="max-lg:block">
             {members.map((m) => (
-              <tr key={m.id} className="border-b last:border-b-0">
+              <tr key={m.id} className="border-b last:border-b-0 max-lg:grid max-lg:grid-cols-1 max-lg:[&>td]:py-2">
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-3">
                     <ContactAvatar name={m.name} seed={m.id} size="sm" />
                     <div className="min-w-0">
-                      <p className="truncate font-medium">{m.name}</p>
-                      <p className="truncate text-xs text-muted-foreground">{m.email}</p>
+                      <p className="break-words font-medium">{m.name}</p>
+                      <p className="break-all text-xs text-muted-foreground">{m.email}</p>
                     </div>
                   </div>
                 </td>
                 <td className="px-4 py-3">
+                  {m.role !== "owner" && (canManage || (canAssign && m.assignedCount > 0)) && (
+                    <Button
+                      className="float-right lg:hidden"
+                      size="sm"
+                      variant="outline"
+                      aria-label={`Acciones de ${m.name}`}
+                      aria-expanded={actionsFor === m.id}
+                      aria-controls={`team-actions-${m.id}`}
+                      onClick={() => setActionsFor(actionsFor === m.id ? null : m.id)}
+                    >
+                      Acciones
+                    </Button>
+                  )}
                   {m.role !== "owner" && canManage ? (
                     <select
                       value={m.role}
@@ -360,30 +422,31 @@ export function TeamClient() {
                     <Badge variant={m.role === "owner" ? "default" : "secondary"}>{roleLabel(m.role)}</Badge>
                   )}
                 </td>
-                <td className="px-4 py-3 text-muted-foreground">{m.assignedCount}</td>
+                <td className="px-4 py-3 text-muted-foreground"><span className="lg:hidden">Contactos asignados: </span>{m.assignedCount}</td>
                 <td className="px-4 py-3 text-muted-foreground">
+                  <span className="lg:hidden">En el equipo desde: </span>
                   {new Date(m.createdAt).toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric" })}
                 </td>
-                <td className="px-4 py-3">
+                <td id={`team-actions-${m.id}`} className={`px-4 py-3 ${actionsFor === m.id ? "" : "max-lg:hidden"}`}>
                   {/* 020: acciones por persona. Solo aparecen si el rol puede. */}
                   {m.role !== "owner" && (canManage || canAssign) && (
                     <div className="flex flex-wrap items-center justify-end gap-2">
                       {canAssign && m.assignedCount > 0 && (
                         <select
                           value="__"
-                          onChange={(e) => reassignAll(m, e.target.value)}
-                          aria-label={`Reasignar todos los chats de ${m.name}`}
+                          onChange={(e) => setTransfer(planTransfer(members, m, e.target.value))}
+                          aria-label={`Reasignar todos los contactos de ${m.name}`}
                           className="h-8 min-w-0 max-w-[11rem] rounded-md border border-input bg-card px-2 text-xs"
                         >
                           <option value="__" disabled>
-                            Reasignar todos sus chats a…
+                            Reasignar cartera a…
                           </option>
                           <option value="">Sin asignar</option>
                           {members
                             .filter((x) => x.userId !== m.userId)
                             .map((x) => (
                               <option key={x.userId} value={x.userId}>
-                                {x.name}
+                                {x.name} ({x.email})
                               </option>
                             ))}
                         </select>

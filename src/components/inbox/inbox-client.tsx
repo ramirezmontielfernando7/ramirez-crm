@@ -21,6 +21,8 @@ import { numberColorFor, numberLabelFor, useWhatsAppNumbers } from "@/components
 import { useEvents } from "@/components/use-events";
 import { ConversationList } from "./conversation-list";
 import { MessageThread } from "./message-thread";
+import { refreshWindow } from "@/lib/message-window";
+import { createChatDrafts } from "@/lib/chat-drafts";
 import { Composer } from "./composer";
 import { contactLabel } from "@/lib/phone-search";
 import { useConversationActions } from "./conversation-actions";
@@ -147,6 +149,7 @@ export function InboxClient({
       localStorage.setItem("vocero.panelOpen", String(open));
     }
   }, []);
+  const [drafts] = useState(createChatDrafts);
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
   // Teléfono: con un chat abierto se esconde la barra inferior (ver globals.css).
@@ -441,26 +444,74 @@ export function InboxClient({
     [reloadList, refetchCounts]
   );
 
+  const loadedMessages = useRef(messages);
+  loadedMessages.current = messages;
   const historyRequest = useRef(0);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const olderRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => olderRequest.current?.abort(), [selectedId]);
+  const firstLoaded = useRef<string | null>(null);
+  const fetchOlder = useCallback(async () => {
+    const id = selectedIdRef.current;
+    const before = firstLoaded.current;
+    if (!id || !before || loadingOlder || olderRequest.current) return;
+    const controller = new AbortController();
+    olderRequest.current = controller;
+    setLoadingOlder(true);
+    try {
+      const r = await fetchJson<{ messages: MessageDto[]; hasOlder: boolean }>(
+        `/api/conversations/${id}/messages?history=page&before=${encodeURIComponent(before)}`, { signal: controller.signal }
+      );
+      if (controller.signal.aborted || selectedIdRef.current !== id || before !== firstLoaded.current) return;
+      if (!r.ok) {
+        setHeaderNotice("No pudimos cargar los mensajes anteriores. Intenta de nuevo.");
+        return;
+      }
+      firstLoaded.current = r.data.messages[0]?.id ?? before;
+      setHasOlder(r.data.hasOlder);
+      setMessages((current) => {
+        const ids = new Set(current.map((m) => m.id));
+        return [...r.data.messages.filter((m) => !ids.has(m.id)), ...current];
+      });
+    } finally {
+      if (olderRequest.current === controller) {
+        olderRequest.current = null;
+        setLoadingOlder(false);
+      }
+    }
+  }, [loadingOlder]);
   /** true solo si el historial de ESE chat llegó y se pintó. */
   const refetchMessages = useCallback(async (conversationId: string): Promise<boolean> => {
     if (selectedIdRef.current !== conversationId) return false;
     const request = ++historyRequest.current;
     const res = await fetch(
-      `/api/conversations/${conversationId}/messages`
+      `/api/conversations/${conversationId}/messages?history=page`
     ).catch(() => null);
     if (request !== historyRequest.current || selectedIdRef.current !== conversationId) return false;
     if (!res?.ok) {
       if (selectedIdRef.current === conversationId) setHeaderNotice("No pudimos cargar los mensajes de este chat. Intenta de nuevo.");
       return false;
     }
-    const data = (await res.json().catch(() => null)) as { messages: MessageDto[] } | null;
+    const data = (await res.json().catch(() => null)) as { messages: MessageDto[]; hasOlder: boolean } | null;
     if (!data) {
       setHeaderNotice("No pudimos cargar los mensajes de este chat. Intenta de nuevo.");
       return false;
     }
     if (request !== historyRequest.current || selectedIdRef.current !== conversationId) return false;
-    setMessages(data.messages);
+    // Actualizar la ventana reciente sin perder las páginas anteriores.
+    const first = data.messages[0]?.id;
+    if (!data.hasOlder || !firstLoaded.current) {
+      firstLoaded.current = first ?? null;
+      setHasOlder(data.hasOlder);
+      setMessages(data.messages);
+    } else {
+      if (!loadedMessages.current.some((m) => m.id === first)) {
+        firstLoaded.current = first ?? null;
+        setHasOlder(true);
+      }
+      setMessages((current) => refreshWindow(current, data.messages));
+    }
     return true;
   }, []);
 
@@ -517,6 +568,11 @@ export function InboxClient({
       setSelectedId(id);
       setReplying(null);
       setOpenConv(conv ?? conversationsRef.current?.find((c) => c.id === id) ?? null);
+      olderRequest.current?.abort();
+      olderRequest.current = null;
+      setLoadingOlder(false);
+      firstLoaded.current = null;
+      setHasOlder(false);
       setMessages([]);
       // V-INB-05: se marca leído solo si el historial de verdad se mostró;
       // si falló, el chat sigue como no leído (nadie vio esos mensajes).
@@ -979,14 +1035,18 @@ export function InboxClient({
                   <span className="truncate text-text-2">{selected.opportunityTitle}</span>
                 </div>
               )}
-              <MessageThread messages={thread} incomingName={selected.contact.name}
+              <MessageThread key={selected.id} messages={thread} onOlder={hasOlder ? fetchOlder : undefined} loadingOlder={loadingOlder} incomingName={selected.contact.name}
                 onReply={setReplying} onReact={selected.channel === "whatsapp" ? reactToMessage : undefined} />
             </m.div>
             <Composer
+              key={`composer:${selected.id}`}
+              drafts={drafts}
               conversation={selected}
               freeTextOutsideWindow={freeTextOutsideWindow(direct, selected)}
               directHint={!direct?.metaless}
-              onSend={sendText}
+              onSend={(message) => selectedIdRef.current === selected.id
+                ? sendText(message)
+                : Promise.resolve("Cambiaste de conversación. El mensaje no se envió.")}
               reply={replying?.conversationId === selected.id ? {
                 sender: replying.direction === "out" ? "Tú" : selected.contact.name,
                 preview: quotePreview(replying.text, replying.type),

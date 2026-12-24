@@ -81,7 +81,7 @@ const GROUPS: readonly Group[] = [
       },
       { id: "team", label: "Equipo y permisos", icon: Users, keywords: "miembros roles personas invitar asesores chats nuevos", pages: [{ slug: "team", label: "Miembros y roles" }] },
       { id: "ads", label: "Anuncios (Meta)", icon: Target, keywords: "capi atribución anuncios", pages: [{ slug: "ads", label: "Anuncios (CAPI)" }] },
-      { id: "datos", label: "Mis datos", icon: Download, keywords: "exportar descargar respaldo contactos chats csv zip cancelar", pages: [{ slug: "mis-datos", label: "Mis datos" }] },
+      { id: "datos", label: "Datos del negocio", icon: Download, keywords: "mis datos exportar descargar respaldo contactos chats csv zip cancelar", pages: [{ slug: "mis-datos", label: "Datos del negocio" }] },
       { id: "uso", label: "Uso y plan", icon: Wallet, keywords: "consumo ia plan límites", pages: [{ slug: "uso", label: "Uso y plan" }] },
     ],
   },
@@ -209,6 +209,7 @@ export function SettingsShell({
   const current = groups.flatMap((g) => g.items).find(isActive);
   // Teléfono: lista de secciones en «/settings» y cada sección en su propia pantalla.
   const mobileList = pathname === "/settings";
+  const nestedAppearance = pathWithin(`${P}/marca`, pathname) || pathWithin(`${P}/navegacion`, pathname);
 
   const q = norm(query.trim());
   const shown = groups
@@ -277,10 +278,11 @@ export function SettingsShell({
         <div className={cn("min-w-0 max-w-4xl", mobileList && "max-lg:hidden")}>
           {current && (
             <div className="mb-3 flex items-center gap-2 lg:hidden" data-testid="settings-detail-head">
-              <Link href="/settings" aria-label="Volver a Ajustes" className="-ml-2 flex h-10 w-10 items-center justify-center rounded-full active:bg-row-hover">
-                <ArrowLeft className="h-[22px] w-[22px]" strokeWidth={1.8} />
+              <Link href="/settings" aria-label="Volver a Ajustes" className="-ml-2 inline-flex min-h-10 items-center gap-1 rounded-full px-2 text-sm font-medium active:bg-row-hover">
+                <ArrowLeft aria-hidden className="h-[22px] w-[22px]" strokeWidth={1.8} />
+                {nestedAppearance && "Volver a Ajustes"}
               </Link>
-              <h2 className="text-[18px] font-semibold">{current.item.label}</h2>
+              {!nestedAppearance && <h2 className="text-[18px] font-semibold">{current.item.label}</h2>}
             </div>
           )}
           {/* Ronda 3: en Canales y conexiones el teléfono vinculado se abre desde su tarjeta, no como pestaña. */}

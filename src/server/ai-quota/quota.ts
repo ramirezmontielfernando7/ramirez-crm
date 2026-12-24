@@ -70,7 +70,7 @@ class AssistantBudgetExceeded extends Error {}
  * intentos de 60 s). Si la fila no se tocó en 10 min, ninguna reserva sigue
  * viva (el proceso murió antes de reconciliar, p. ej. un redeploy): cuenta 0.
  */
-const STALE_RESERVATION_MS = 10 * 60_000;
+export const STALE_RESERVATION_MS = 10 * 60_000;
 function liveReserved() {
   const staleBefore = new Date(Date.now() - STALE_RESERVATION_MS).toISOString();
   return sql`(case when ${schema.aiUsage.updatedAt} < ${staleBefore}::timestamp then 0 else ${schema.aiUsage.reservedTokens} end)`;

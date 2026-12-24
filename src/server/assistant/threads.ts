@@ -296,8 +296,8 @@ export async function getAnswerMeta(
 }
 
 /** Guarda el meta de una respuesta (el estado de sus acciones propuestas). */
-export async function saveAnswerMeta(organizationId: string, threadId: string, messageId: string, meta: AssistantMessageMeta): Promise<void> {
-  await getDb()
+export async function saveAnswerMeta(organizationId: string, threadId: string, messageId: string, meta: AssistantMessageMeta, expected: AssistantMessageMeta): Promise<boolean> {
+  const [saved] = await getDb()
     .update(schema.assistantMessage)
     .set({ sources: meta })
     .where(
@@ -305,9 +305,12 @@ export async function saveAnswerMeta(organizationId: string, threadId: string, m
         schema.assistantMessage.organizationId,
         organizationId,
         eq(schema.assistantMessage.threadId, threadId),
-        eq(schema.assistantMessage.id, messageId)
+        eq(schema.assistantMessage.id, messageId),
+        eq(schema.assistantMessage.role, "assistant"),
+        eq(schema.assistantMessage.sources, expected)
       )
-    );
+    ).returning({ id: schema.assistantMessage.id });
+  return !!saved;
 }
 
 /** Archiva (o desarchiva) hilos de esta persona. El Chat general no se archiva. Devuelve cuántos. */

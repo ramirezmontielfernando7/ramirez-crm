@@ -666,6 +666,13 @@
       "when": 1797984000000,
       "tag": "0095_permisos_pagos",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1798070400000,
+      "tag": "0096_contactos_orden_activos",
+      "breakpoints": true
     }
   ]
 }

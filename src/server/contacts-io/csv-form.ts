@@ -1,3 +1,4 @@
+import { readUploadForm } from "@/server/uploads/body";
 import { apiError } from "@/lib/api";
 import {
   decodeCsvBytes,
@@ -24,12 +25,9 @@ export async function readCsvForm(
   if (declared > IMPORT_MAX_BYTES + 64 * 1024) {
     return fail(413, "too_large", `El archivo pesa más de ${MB} MB: divídelo en varios`);
   }
-  let form: FormData;
-  try {
-    form = await req.formData();
-  } catch {
-    return fail(422, "invalid_body", "Sube el archivo como formulario (campo `file`)");
-  }
+  const upload = await readUploadForm(req, IMPORT_MAX_BYTES, () => apiError(413, "too_large", `El archivo pesa más de ${MB} MB: divídelo en varios`));
+  if (!upload.ok) return upload;
+  const form = upload.form;
   const file = form.get("file");
   if (!(file instanceof File)) return fail(422, "missing_file", "Falta el archivo CSV (campo `file`)");
   if (file.size === 0) return fail(422, "empty", "El archivo está vacío");

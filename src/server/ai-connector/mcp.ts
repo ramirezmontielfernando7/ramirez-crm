@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/bounded-body";
 import {
   negotiateProtocolVersion,
   parseRpc,
@@ -132,9 +133,11 @@ async function oneAtATime<T>(key: string, fn: () => Promise<T>): Promise<T> {
 }
 
 /** El cuerpo de la solicitud, o la respuesta de error de JSON-RPC lista. */
-export async function readRpcBody(req: Request): Promise<{ ok: true; body: unknown } | { ok: false; error: object }> {
+export async function readRpcBody(req: Request): Promise<{ ok: true; body: unknown } | { ok: false; error: object; status?: number }> {
   try {
-    const body: unknown = await req.json();
+    const read = await boundedJson(req);
+    if (!read.ok) return { ok: false, status: 413, error: rpcError(null, RPC_INVALID_REQUEST, "Solicitud demasiado grande") };
+    const body = read.data;
     if (Array.isArray(body)) {
       return { ok: false, error: rpcError(null, RPC_INVALID_REQUEST, "Lotes JSON-RPC no admitidos: un mensaje por solicitud") };
     }

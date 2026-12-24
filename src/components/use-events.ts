@@ -133,6 +133,12 @@ function open() {
       dispatch(key, data);
     });
   }
+  es.addEventListener("sync.required", () => {
+    // No se reutiliza ningún evento perdido. Cada suscriptor vuelve a
+    // consultar sus rutas normales con los permisos de la sesión vigente.
+    dispatch("onConnect", undefined);
+    dispatch("onReconnect", undefined);
+  });
   es.onerror = () => {
     hadError = true;
   };

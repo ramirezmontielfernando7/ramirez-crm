@@ -151,8 +151,8 @@ export function AssistantLauncher() {
         <button
           type="button"
           onClick={() => void show()}
-          aria-label="Abrir el asistente (Ctrl+K)"
-          title="Asistente · Ctrl+K"
+          aria-label="Abrir el asistente"
+          title="Abrir el asistente"
           data-testid="assistant-launcher"
           className="fixed bottom-4 right-4 z-40 hidden h-10 w-10 items-center justify-center rounded-full bg-surface text-brand-text opacity-60 shadow-card transition-opacity hover:opacity-100 lg:flex focus-visible:opacity-100"
           onContextMenu={(e) => {
@@ -271,7 +271,7 @@ export function AssistantLauncher() {
             </div>
             {!hidden && (
               <button type="button" onClick={hideButton} className="mt-1 text-[11px] text-text-4 hover:text-text-3" data-testid="assistant-quick-hide">
-                Ocultar el botón (Ctrl+K sigue funcionando)
+                Ocultar el botón del asistente
               </button>
             )}
           </div>

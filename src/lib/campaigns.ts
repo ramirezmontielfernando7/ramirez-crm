@@ -67,7 +67,7 @@ export type ExclusionReason =
   | "recentMarketing";
 
 export const EXCLUSION_LABEL: Record<ExclusionReason, string> = {
-  noConsent: "Sin consentimiento (opt_in)",
+  noConsent: "Sin permiso para recibir mensajes",
   optOut: "Pidieron no recibir mensajes (opt_out)",
   invalid: "Número inválido",
   duplicate: "Duplicados",

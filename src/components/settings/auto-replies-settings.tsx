@@ -231,7 +231,7 @@ export function AutoRepliesSettings() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Chats olvidados</CardTitle>
+          <CardTitle>Chats pendientes de respuesta</CardTitle>
           <CardDescription>
             Si un cliente lleva mucho sin respuesta, le avisamos al asesor asignado (y a quien ve todo, si no
             hay asesor). Solo avisa dentro del horario del negocio. Los mensajes automáticos no cuentan como

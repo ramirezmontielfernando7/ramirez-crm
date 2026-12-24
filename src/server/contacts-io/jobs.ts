@@ -197,39 +197,71 @@ async function processJob(organizationId: string, id: string, now: Date) {
   for (const notify of notices) notify();
 }
 
-/** Solo IDs globales, como en los otros trabajadores. Cada acción de datos usa el rol de la app y RLS. */
-export async function contactImportTick(now = new Date()) {
-  const due = await getSystemDb()
-    .select({ id: schema.contactImportJob.id, organizationId: schema.contactImportJob.organizationId })
-    .from(schema.contactImportJob)
-    .where(or(lte(j.expiresAt, now), and(active(), lte(j.availableAt, now))))
-    .orderBy(j.availableAt).limit(20);
-  for (const { id, organizationId } of due) {
-    if (isShuttingDown()) break;
-    await runWithOrganization(organizationId, async () => {
-      const expired = await getDb().delete(j)
-        .where(scoped(j.organizationId, organizationId, eq(j.id, id), lte(j.expiresAt, now)))
-        .returning({ id: j.id });
-      if (!expired.length) await processJob(organizationId, id, new Date());
-    });
-  }
-}
-
 const worker = globalThis as typeof globalThis & {
   __contactImportTimer?: NodeJS.Timeout;
-  __contactImportBusy?: boolean;
+  __contactImportRunning?: Set<string>;
+  __contactImportPolling?: boolean;
 };
 
+/** Cada carga ocupa una conexión en la transacción y otra para publicar avance. */
+function slots() {
+  const max = Number(process.env.DB_POOL_MAX);
+  return Number.isInteger(max) && max > 0 && max < 5 ? 1 : 2;
+}
+
+/** Solo IDs globales. Se da el primer turno de cada empresa antes de su
+ * segundo trabajo, incluso cuando una sola empresa ocupa todo un lote.
+ * No bloquear el sondeo hasta que termine una importación grande. */
+export async function contactImportTick(now = new Date()) {
+  const running = worker.__contactImportRunning ??= new Set<string>();
+  if (worker.__contactImportPolling || running.size >= slots() || isShuttingDown()) return;
+  worker.__contactImportPolling = true;
+  const tasks: Promise<void>[] = [];
+  try {
+    const due = await getSystemDb()
+      .select({ id: schema.contactImportJob.id, organizationId: schema.contactImportJob.organizationId })
+      .from(schema.contactImportJob)
+      .where(and(
+        or(lte(j.expiresAt, now), and(active(), lte(j.availableAt, now))),
+        running.size ? notInArray(j.organizationId, [...running]) : undefined,
+      ))
+      .orderBy(
+        sql`row_number() over (partition by ${j.organizationId} order by ${j.availableAt}, ${j.id})`,
+        j.availableAt, j.id,
+      ).limit(20);
+
+    for (const { id, organizationId } of due) {
+      if (isShuttingDown() || running.size >= slots()) break;
+      if (running.has(organizationId)) continue;
+      running.add(organizationId);
+      const started = Date.now();
+      tasks.push(runWithOrganization(organizationId, async () => {
+        // Una acumulación de filas caducadas no debe consumir un turno por
+        // archivo. El reclamo condicional no encuentra el ID si ya se purgó.
+        await getDb().delete(j)
+          .where(scoped(j.organizationId, organizationId, lte(j.expiresAt, now)));
+        await processJob(organizationId, id, new Date());
+      }).finally(() => {
+        running.delete(organizationId);
+        log.info("fin del turno de importación", { id, ms: Date.now() - started });
+      }));
+    }
+  } finally {
+    worker.__contactImportPolling = false;
+  }
+  // El apagado ordenado debe esperar también al trabajo que sigue en curso.
+  const completed = await Promise.allSettled(tasks);
+  for (const result of completed) if (result.status === "rejected") throw result.reason;
+}
+
 export async function runContactImportWorker() {
-  if (worker.__contactImportBusy || isShuttingDown()) return;
-  worker.__contactImportBusy = true;
+  if (isShuttingDown()) return;
   const task = beginTask("contacts:import");
   try {
     await contactImportTick();
   } catch {
     log.warn("no se pudo revisar la cola de contactos; se reintentará");
   } finally {
-    worker.__contactImportBusy = false;
     task.end();
   }
 }

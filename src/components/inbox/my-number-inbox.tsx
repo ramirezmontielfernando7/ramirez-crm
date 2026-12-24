@@ -16,6 +16,7 @@ import { useEvents } from "@/components/use-events";
 import { useViewer } from "@/components/viewer-context";
 import { useAssignees } from "@/components/assignment/use-assignees";
 import { AssigneeCapsule, StageCapsule, TagsCapsule } from "./chat-capsules";
+import { createChatDrafts } from "@/lib/chat-drafts";
 import { Composer } from "./composer";
 import { ContactPanel } from "./contact-panel";
 import { useInboxCatalogs } from "./use-inbox-catalogs";
@@ -67,6 +68,7 @@ export function MyNumberInbox({ own = true, team = false }: { own?: boolean; tea
   const [messages, setMessages] = useState<MessageDto[] | null>(null);
   // DF-15: el hilo llega por bloques; `olderMore` = hay mensajes anteriores por pedir.
   const [olderMore, setOlderMore] = useState(false);
+  const [drafts] = useState(createChatDrafts);
   const loadingOlder = useRef(false);
   // DF-15: la lista llega por bloques (los más recientes) y la búsqueda va al servidor.
   const [listLimit, setListLimit] = useState(CHATS_PAGE);
@@ -503,6 +505,7 @@ export function MyNumberInbox({ own = true, team = false }: { own?: boolean; tea
                   <ClientAskBar busy={busy} onYes={() => void markClient(selected, false)} onNo={() => void dismissAsk(selected)} />
                 )}
                 <Composer
+                  drafts={drafts}
                   key={selectedId}
                   numberChat
                   conversation={{

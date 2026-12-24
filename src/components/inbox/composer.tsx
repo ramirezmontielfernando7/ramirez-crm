@@ -1,7 +1,7 @@
 ﻿"use client";
 
 import { usePhone } from "@/lib/use-phone";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import dynamic from "next/dynamic";
 import { AnimatePresence, m } from "framer-motion";
 import {
@@ -34,7 +34,7 @@ import { QuickReplyPicker } from "./quick-reply-picker";
 
 /**
  * 008 — Panel secundario del clip: formulario de ubicación o contacto.
- * 024 — `knowledge`: el buscador de Conocimientos (botón de libro).
+ * 024 — `knowledge`: el buscador de la Biblioteca (botón de libro).
  * `quick`: las respuestas rápidas (botón del rayo o `/atajo` en el editor).
  */
 type AttachPanel = "location" | "contact" | "knowledge" | "quick" | null;
@@ -101,6 +101,7 @@ function parseCoords(raw: string): { latitude: number; longitude: number } | nul
 }
 
 export function Composer({
+  drafts,
   conversation,
   onSend,
   onSent,
@@ -110,6 +111,7 @@ export function Composer({
   reply,
   onCancelReply,
 }: {
+  drafts: ReturnType<typeof import("@/lib/chat-drafts").createChatDrafts>;
   conversation: Pick<ConversationDto, "id" | "contact" | "windowOpen" | "windowRemainingMs">;
   onSend: (text: string) => Promise<string | null>;
   onSent: () => void;
@@ -137,7 +139,9 @@ export function Composer({
   const [quickReplies, setQuickReplies] = useState<QuickReplyDto[]>([]);
   const [quickSlash, setQuickSlash] = useState(false);
   const [quickActive, setQuickActive] = useState(0);
-  const [text, setText] = useState("");
+  const text = useSyncExternalStore(drafts.subscribe, () => drafts.read(conversation.id), () => "");
+  // Incluso un fallo tardío vuelve al hilo desde el que se envió.
+  const setText = (update: React.SetStateAction<string>) => drafts.write(conversation.id, update);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [templates, setTemplates] = useState<TemplateDto[]>([]);
@@ -373,7 +377,7 @@ export function Composer({
     onSent();
   }
 
-  /** 024 — Una entrada de Conocimientos: se envía tal cual o va al editor. */
+  /** 024 — Una entrada de la Biblioteca: se envía tal cual o va al editor. */
   async function pickKnowledge(entry: KnowledgeEntryDto, action: KnowledgePickAction) {
     setError(null);
     if (action === "insert") {
@@ -567,7 +571,7 @@ export function Composer({
             <input
               value={placeName}
               onChange={(e) => setPlaceName(e.target.value)}
-              placeholder="Oficina AISHIA"
+              placeholder="Oficina central"
               className="mt-1 w-full rounded-md border border-border-strong bg-background px-2.5 py-1.5 text-sm outline-none transition-[border-color,box-shadow] focus:border-brand focus:ring-[3px] focus:ring-brand-soft"
             />
           </label>
@@ -800,6 +804,19 @@ export function Composer({
               )}
             </AnimatePresence>
           </div>
+          <WritingAssist
+            text={text}
+            busy={rewriting}
+            onBusy={(b) => {
+              setRewriting(b);
+              if (b) setError(null);
+            }}
+            onResult={(next) => {
+              setUndoText(text);
+              setText(next);
+            }}
+            onError={(msg) => setError(msg)}
+          />
           {knowledgeOn && (
           <button
             type="button"
@@ -807,8 +824,8 @@ export function Composer({
               setPopover(null);
               setPanel(panel === "knowledge" ? null : "knowledge");
             }}
-            aria-label="Conocimientos"
-            title="Enviar algo de Conocimientos"
+            aria-label="Biblioteca"
+            title="Enviar algo de la Biblioteca"
             className={cn(
               "flex h-[30px] items-center gap-1.5 whitespace-nowrap rounded-[8px] px-2 text-[13px] font-medium text-text-2 transition-colors hover:bg-secondary hover:text-foreground",
               panel === "knowledge" && "bg-[var(--accent-wash)] text-brand-text"
@@ -837,19 +854,6 @@ export function Composer({
             <Zap className="h-4 w-4" strokeWidth={1.75} />
             <span className="tool-label">Respuestas</span>
           </button>
-          <WritingAssist
-            text={text}
-            busy={rewriting}
-            onBusy={(b) => {
-              setRewriting(b);
-              if (b) setError(null);
-            }}
-            onResult={(next) => {
-              setUndoText(text);
-              setText(next);
-            }}
-            onError={(msg) => setError(msg)}
-          />
           <div ref={emojiRef} className="relative">
             <button
               type="button"

@@ -1,3 +1,4 @@
+import { saveOrganizationSetting } from "./organization-setting";
 import { cache } from "react";
 import { eq } from "drizzle-orm";
 import { runWithOrganization } from "@/lib/request-context";
@@ -92,16 +93,5 @@ export async function saveBranding(
   organizationId: string,
   branding: Branding
 ): Promise<void> {
-  const db = getDb();
-  const rows = await db
-    .select({ metadata: schema.organization.metadata })
-    .from(schema.organization)
-    .where(eq(schema.organization.id, organizationId))
-    .limit(1);
-  const meta = parseMetadata(rows[0]?.metadata ?? null);
-  meta.branding = normalizeBranding(branding);
-  await db
-    .update(schema.organization)
-    .set({ metadata: JSON.stringify(meta) })
-    .where(eq(schema.organization.id, organizationId));
+  await saveOrganizationSetting(organizationId, { branding: normalizeBranding(branding) });
 }

@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { getSystemDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -8,7 +8,8 @@ import { processMessagesValue } from "@/server/inbox/ingest";
 import type { WebhookValue } from "@/server/inbox/webhook";
 import { sendText } from "@/server/inbox/send";
 import { reauthenticate, REAUTH_MAX_FAILURES, type PlatformAdmin } from "@/server/platform-admin/admins";
-import { listPlatformAudit } from "@/server/platform-admin/audit";
+import { listPlatformAudit, recentPlanRequestCount } from "@/server/platform-admin/audit";
+import * as connectorKeys from "@/server/ai-connector/keys";
 import { generateToken, hashToken, resolveToken } from "@/server/ai-connector/keys";
 import { consumeAccountLink, createAccountLink, inspectAccountLink } from "@/server/platform-admin/links";
 import {
@@ -129,6 +130,21 @@ describe("alta de organizaciones", () => {
     expect(await consumeAccountLink({ token, password: "una-contraseña-larga", ip: null, userAgent: null })).toMatchObject({ ok: true });
     expect(await resolveToken(suya)).toBeNull();
     expect(await resolveToken(ajena)).not.toBeNull();
+  });
+
+  it("si falla la revocación se revierte también el consumo del enlace", async () => {
+    const r = await createOrganization({ name: "Reintento", ownerName: "R", ownerEmail: `r.${Date.now()}@reintento.test` }, ACTOR, null);
+    creadas.push(r.organizationId);
+    const token = r.activationUrl.split("/").pop()!;
+    const input = { token, password: "contraseña-de-prueba", ip: null, userAgent: null };
+    const revoke = vi.spyOn(connectorKeys, "revokeConnectionsOfUser").mockRejectedValueOnce(new Error("fallo simulado"));
+    try {
+      await expect(consumeAccountLink(input)).rejects.toThrow("fallo simulado");
+    } finally {
+      revoke.mockRestore();
+    }
+    expect(await inspectAccountLink(token)).toMatchObject({ ok: true });
+    expect(await consumeAccountLink(input)).toMatchObject({ ok: true });
   });
 
   it("dos usos a la vez del mismo enlace: solo uno gana", async () => {
@@ -282,4 +298,39 @@ describe("reautenticación del administrador y enlace de restablecimiento", () =
     const link = await createAccountLink(persona.id, "reset", admin.userId, new Date(Date.now() - 3 * 3600_000));
     expect(await consumeAccountLink({ token: link.url.split("/").pop()!, password: "algo-largo-123", ip: null, userAgent: null })).toEqual({ ok: false, reason: "expired" });
   });
+});
+
+it("la bitácora y el indicador abarcan 1.000 eventos con fechas empatadas sin mezclar organizaciones", async () => {
+  const org = newId("platformAudit");
+  const end = Date.UTC(2021, 2, 31);
+  const day = 86_400_000;
+  const entries = Array.from({ length: 1000 }, (_, n) => ({
+    id: newId("platformAudit"),
+    targetOrgId: org,
+    actorEmail: ACTOR.email,
+    action: n % 2 ? "plan.requested" : "organization.created",
+    at: new Date(end - (1 + n % 30) * day),
+  }));
+  await getSystemDb().insert(schema.platformAuditLog).values([
+    ...entries,
+    { ...entries[1]!, id: newId("platformAudit"), targetOrgId: org + "_otra" },
+    { ...entries[1]!, id: newId("platformAudit"), at: new Date(end - 31 * day) },
+  ]);
+  expect(await recentPlanRequestCount(org, new Date(end))).toBe(500);
+  const filter = { organizationId: org, from: new Date(end - 30 * day), until: new Date(end), limit: 200 };
+  const seen = new Set<string>();
+  let before: string | undefined;
+  for (let n = 0; n < 5; n++) {
+    const page = await listPlatformAudit({ ...filter, before });
+    expect(page).toHaveLength(200);
+    for (const entry of page) seen.add(entry.id);
+    before = page.at(-1)!.id;
+  }
+  expect(seen).toEqual(new Set(entries.map((entry) => entry.id)));
+  expect(await listPlatformAudit({ ...filter, before })).toHaveLength(0);
+  const plans = await listPlatformAudit({
+    ...filter, actor: ACTOR.email.toUpperCase(), action: "plan.requested", limit: 500,
+  });
+  expect(plans).toHaveLength(500);
+  expect(await listPlatformAudit({ ...filter, actor: "otro@plataforma.test" })).toHaveLength(0);
 });

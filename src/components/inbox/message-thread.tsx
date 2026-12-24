@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Ellipsis, Reply, SmilePlus } from "lucide-react";
 import type { MessageDto } from "@/lib/types";
 import { validCustomerReaction } from "@/lib/customer-message-annotations";
@@ -28,8 +28,8 @@ type MessageActions = {
 };
 
 export const MessageThread = memo(function MessageThread({
-  messages, incomingName, onReply, onReact,
-}: MessageActions & { messages: MessageDto[]; incomingName?: string }) {
+  messages, incomingName, onReply, onReact, onOlder, loadingOlder,
+}: MessageActions & { messages: MessageDto[]; incomingName?: string; onOlder?: () => void; loadingOlder?: boolean }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const loaded = new Set(messages.map((message) => message.id));
 
@@ -51,10 +51,23 @@ export const MessageThread = memo(function MessageThread({
     seen.current = { first, ids: new Set(messages.map((m) => m.id)) };
   }, [messages, first]);
 
-  useEffect(() => {
+  const anchor = useRef<{ id: string; top: number } | null>(null);
+  const last = messages.at(-1)?.id;
+  const lastShown = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length]);
+    if (!el) return;
+    const saved = anchor.current;
+    if (saved && saved.id !== first) {
+      const item = el.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(saved.id)}"]`);
+      if (item) el.scrollTop += item.getBoundingClientRect().top - saved.top;
+      anchor.current = null;
+    } else if (lastShown.current !== last && !saved) {
+      el.scrollTop = el.scrollHeight;
+    }
+    if (!loadingOlder) anchor.current = null;
+    lastShown.current = last;
+  }, [first, last, loadingOlder]);
 
   return (
     <div
@@ -62,6 +75,16 @@ export const MessageThread = memo(function MessageThread({
       data-message-thread
       className="thread-bg flex flex-1 flex-col overflow-y-auto px-3 py-5 sm:px-8"
     >
+      {onOlder && (
+        <button type="button" disabled={loadingOlder} className="mx-auto mb-3 min-h-10 shrink-0 rounded-lg bg-card px-4 text-sm text-brand-text"
+          onClick={() => {
+            const item = scrollRef.current?.querySelector<HTMLElement>("[data-message-id]");
+            if (first && item) anchor.current = { id: first, top: item.getBoundingClientRect().top };
+            onOlder();
+          }}>
+          {loadingOlder ? "Cargando…" : "Ver mensajes anteriores"}
+        </button>
+      )}
       {messages.map((m, i) => {
         const prev = messages[i - 1];
         const newDay =

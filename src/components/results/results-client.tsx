@@ -1,5 +1,7 @@
 "use client";
 
+import { navigateTabs } from "@/components/ui/tab-navigation";
+
 import { useEffect, useState } from "react";
 import type {
   AdsBlockDto,
@@ -47,7 +49,7 @@ async function cargar<T>(
     res = await fetch(url, { signal });
   } catch {
     if (signal.aborted) return;
-    set(() => ({ data: null, loading: false, error: "No se pudo cargar. Revisa tu conexión." }));
+    set(() => ({ data: null, loading: false, error: "No pudimos cargar los resultados. Inténtalo de nuevo. Si el problema continúa, contacta a soporte." }));
     return;
   }
   const body = (await res.json().catch(() => null)) as
@@ -151,6 +153,10 @@ export function ResultsClient({
               key={t.key}
               type="button"
               role="tab"
+              id={`results-tab-${t.key}`}
+              aria-controls="results-panel"
+              tabIndex={tab === t.key ? 0 : -1}
+              onKeyDown={navigateTabs}
               aria-selected={tab === t.key}
               onClick={() => setTab(t.key)}
               className={cn(
@@ -165,7 +171,7 @@ export function ResultsClient({
       }
       actions={<div className="hidden items-center gap-2 sm:flex">{filtros}</div>}
     >
-      <div tabIndex={0} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 focus-visible:outline-none sm:p-6">
+      <div role="tabpanel" id="results-panel" aria-labelledby={`results-tab-${tab}`} tabIndex={0} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 focus-visible:outline-none sm:p-6">
         <div className="flex flex-wrap items-center gap-2 sm:hidden">{filtros}</div>
         {tab === "ventas" && (
           <>

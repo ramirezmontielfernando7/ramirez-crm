@@ -266,7 +266,7 @@ export function AgendaClient() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="buffer">Respiro entre citas (min)</Label>
+            <Label htmlFor="buffer">Intervalo entre citas (minutos)</Label>
             <Input
               id="buffer"
               type="number"
@@ -277,7 +277,7 @@ export function AgendaClient() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="notice">Aviso mínimo (horas)</Label>
+            <Label htmlFor="notice">Antelación mínima para reservar (horas)</Label>
             <Input
               id="notice"
               type="number"
@@ -403,8 +403,7 @@ export function AgendaClient() {
           {slots === null && !slotsFailed && <p className="text-sm text-text-3">Calculando…</p>}
           {slots?.length === 0 && (
             <p className="text-sm text-text-3">
-              Sin huecos: revisa el horario, el aviso mínimo o si ya está todo
-              ocupado.
+              No hay horarios disponibles. Revisa el horario de atención, la antelación mínima y las citas o bloqueos existentes.
             </p>
           )}
           {slots && slots.length > 0 && (

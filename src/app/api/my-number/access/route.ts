@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/bounded-body";
 import { z } from "zod";
 import { apiError, withAuth } from "@/lib/api";
 import { accessOverview, requestAccess } from "@/server/mi-numero/access";
@@ -19,7 +20,9 @@ const Body = z.object({ from: z.string().min(1).max(64), target: z.string().min(
 export const POST = withAuth(async (session, req: Request) => {
   const off = await miNumeroOff(session.organizationId);
   if (off) return off;
-  const parsed = Body.safeParse(await req.json().catch(() => null));
+  const read = await boundedJson(req).catch(() => null);
+  if (read && !read.ok) return read.response;
+  const parsed = Body.safeParse(read?.data);
   if (!parsed.success) return apiError(422, "invalid", "Falta el chat.");
   return answer(async () => {
     await requestAccess(session.organizationId, session.userId, parsed.data.from, parsed.data.target);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -44,6 +44,7 @@ import { ImportDialog } from "./import-dialog";
 import { BulkDialog } from "./bulk-dialog";
 import { NewContactDialog } from "./new-contact-dialog";
 import { StartConversation } from "./start-conversation";
+import { changeSelection, MAX_SELECTION, pageSelection } from "./selection";
 import { PageShell } from "@/components/ui/page-shell";
 import { EmptyState } from "@/components/ui/empty-state";
 
@@ -55,7 +56,7 @@ const ROW_ICON = "max-md:h-auto max-md:w-full max-md:flex-col max-md:gap-0.5 max
 export function ContactsClient() {
   const router = useRouter();
   const [contacts, setContacts] = useState<ContactDto[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const [loadedQuery, setLoadedQuery] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [stage, setStage] = useState("all");
   const [stages, setStages] = useState<string[]>([]);
@@ -63,13 +64,12 @@ export function ContactsClient() {
   const [managing, setManaging] = useState(false);
   const [editing, setEditing] = useState<ContactDto | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const toggle = (id: string) =>
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const selection = pageSelection(selected, contacts);
+  function confirmAcrossPages(action: string) {
+    return selection.outside === 0 || window.confirm(
+      `¿${action} la selección completa? Son ${selected.size} contactos, incluidos ${selection.outside} fuera de esta página.`
+    );
+  }
   const [creando, setCreando] = useState(false);
   const [escribiendo, setEscribiendo] = useState<ContactDto | null>(null);
   // 021: filtros por etiqueta, fuente y consentimiento (los mismos del CSV).
@@ -130,6 +130,9 @@ export function ContactsClient() {
     return params;
   }, [query, stage, showArchived, tagFilter, sourceFilter, originFilter, consentFilter, assigneeFilter]);
 
+  const queryKey = JSON.stringify([filterParams().toString(), page]);
+  const loaded = loadedQuery === queryKey;
+
   // Al cambiar un filtro se vuelve a la primera página.
   useEffect(() => {
     setPage(1);
@@ -145,14 +148,18 @@ export function ContactsClient() {
     params.set("pageSize", String(PAGE_SIZE));
     const res = await fetchJson<{ contacts: ContactDto[]; total?: number }>(`/api/contacts?${params}`);
     if (seq !== reqSeq.current) return; // llegó tarde: ya hay una consulta más nueva
-    setLoaded(true);
+    setLoadedQuery(queryKey);
     if (!res.ok) {
+      setContacts([]);
       setError(`No se pudo cargar la lista: ${res.error}`);
       return;
     }
     setError(null);
     const data = res.data;
     setTotal(data.total ?? data.contacts.length);
+    if (data.total !== undefined && page > 1 && !data.contacts.length) {
+      setPage(Math.min(page, Math.max(1, Math.ceil(data.total / PAGE_SIZE))));
+    }
     // A quién llamar primero: alta arriba, sin prioridad al final. El orden lo
     // decide esta lista, no el servidor, porque es una preferencia de trabajo y
     // no un dato del contacto.
@@ -161,7 +168,7 @@ export function ContactsClient() {
         (a, b) => priorityRank(a.priority ?? null) - priorityRank(b.priority ?? null)
       )
     );
-  }, [filterParams, page]);
+  }, [filterParams, page, queryKey]);
 
   // Siempre la versión vigente: un guardado que empezó con otros filtros no
   // debe disparar una consulta con los filtros viejos.
@@ -329,7 +336,7 @@ export function ContactsClient() {
           </Button>
         )}
         <span data-pm="total" className="ml-auto text-[12.5px] tabular-nums text-text-3">
-          {total.toLocaleString("es-MX")} {total === 1 ? "contacto" : "contactos"}
+          {loaded && contacts.length > 0 ? total.toLocaleString("es-MX") + (total === 1 ? " contacto" : " contactos") : null}
         </span>
       </div>
 
@@ -344,9 +351,9 @@ export function ContactsClient() {
             Solo se muestran sincronizaciones confirmadas de WhatsApp Business. Los contactos anteriores sin registro pueden no aparecer.
           </p>
         )}
-        {contacts.length === 0 ? (
+        {!loaded ? <p role="status">Cargando contactos…</p> : contacts.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center text-center">
-            {!loaded ? null : error ? (
+            {error ? (
               <EmptyState
                 icon={SearchX}
                 title="No pudimos cargar tus contactos"
@@ -383,8 +390,11 @@ export function ContactsClient() {
               data-pm="bulk-bar"
               className="mb-3 flex flex-wrap items-center gap-3 rounded-lg bg-brand-tint px-4 py-2.5 text-sm"
             >
-              <span className="font-semibold text-brand-text">
+              <span role="status" className="font-semibold text-brand-text">
                 {selected.size} {selected.size === 1 ? "seleccionado" : "seleccionados"}
+                {selection.outside > 0 && ` (${selection.outside} fuera de esta página)`}
+                {(!selection.canAddPage || selected.size === MAX_SELECTION) &&
+                  ` · Puedes seleccionar hasta ${MAX_SELECTION} contactos.`}
               </span>
               {canAssign && assignees.length > 0 && (
                 <label className="relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-input bg-card px-3 text-sm font-medium hover:bg-accent">
@@ -394,7 +404,7 @@ export function ContactsClient() {
                     value=""
                     onChange={async (e) => {
                       const v = e.target.value;
-                      if (!v) return;
+                      if (!v || !confirmAcrossPages(v === "none" ? "Dejar sin responsable" : "Asignar")) return;
                       const err = await assignContacts([...selected], v === "none" ? null : v);
                       if (err) setError(`No se pudo asignar: ${err}`);
                       setSelected(new Set());
@@ -416,6 +426,7 @@ export function ContactsClient() {
                 variant="outline"
                 size="sm"
                 onClick={async () => {
+                  if (!confirmAcrossPages("Archivar")) return;
                   const ids = [...selected];
                   await Promise.all(ids.map((id) => patch(id, { archived: true })));
                   setSelected(new Set());
@@ -440,9 +451,14 @@ export function ContactsClient() {
               <span role="columnheader">
                 <input
                   type="checkbox"
-                  aria-label="Seleccionar todos"
-                  checked={contacts.length > 0 && selected.size === contacts.length}
-                  onChange={(e) => setSelected(e.target.checked ? new Set(contacts.map((c) => c.id)) : new Set())}
+                  aria-label="Seleccionar todos los contactos de esta página"
+                  ref={(el) => { if (el) el.indeterminate = selection.mixed; }}
+                  checked={selection.all}
+                  disabled={!selection.canAddPage}
+                  onChange={(e) => {
+                    const checked = e.currentTarget.checked;
+                    setSelected((prev) => changeSelection(prev, contacts.map((c) => c.id), checked));
+                  }}
                 />
               </span>
               <span role="columnheader">Nombre</span>
@@ -472,7 +488,11 @@ export function ContactsClient() {
                       type="checkbox"
                       aria-label={`Seleccionar a ${c.name}`}
                       checked={selected.has(c.id)}
-                      onChange={() => toggle(c.id)}
+                      disabled={!selected.has(c.id) && selected.size >= MAX_SELECTION}
+                      onChange={(e) => {
+                        const checked = e.currentTarget.checked;
+                        setSelected((prev) => changeSelection(prev, [c.id], checked));
+                      }}
                     />
                   </span>
                   <div role="cell" className="flex min-w-0 flex-1 items-center gap-2.5 md:flex-none">
@@ -535,7 +555,10 @@ export function ContactsClient() {
                   {/* Las acciones de la fila aparecen al pasar el ratón (como en
                       la maqueta, la tabla queda limpia); en el teléfono, siempre. */}
                   <div role="cell" className="grid shrink-0 grid-cols-4 items-start gap-0.5 max-md:w-full md:ml-auto md:flex md:items-center md:opacity-0 md:transition-opacity md:focus-within:opacity-100 md:group-hover:opacity-100">
-                    <Button data-pm="row-secondary" variant="ghost" size="sm" className={`px-2 ${ROW_ICON}`} onClick={() => setEditing(c)}>
+                    <Button data-pm="row-secondary" variant="ghost" size="sm" className={`px-2 ${ROW_ICON}`} onClick={(e) => {
+                      e.currentTarget.focus({ preventScroll: true });
+                      setEditing(c);
+                    }}>
                       <Pencil className="h-4 w-4 md:hidden" />
                       <span className="max-md:text-xs">Editar</span>
                     </Button>
@@ -577,10 +600,10 @@ export function ContactsClient() {
           </div>
           </>
         )}
-        {total > 0 && (
+        {loaded && contacts.length > 0 && total > 0 && (
           <nav
             aria-label="Páginas de contactos"
-            className="mt-3 flex items-center justify-between gap-3 text-[12.5px] text-text-3"
+            className="mt-3 flex items-center justify-between gap-3 text-[12.5px] text-text-3 lg:pr-14"
           >
             <span className="tabular-nums">
               {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} de{" "}
@@ -632,8 +655,9 @@ export function ContactsClient() {
         <EditDialog
           contact={editing}
           onClose={() => setEditing(null)}
-          onSave={async (patchBody) => {
-            if (await patch(editing.id, patchBody)) setEditing(null);
+          onSaved={() => {
+            setEditing(null);
+            void refetchRef.current();
           }}
           onTagsChanged={() => {
             void refetch();
@@ -753,35 +777,103 @@ function FilterChip({
 function EditDialog({
   contact,
   onClose,
-  onSave,
+  onSaved,
   onTagsChanged,
 }: {
   contact: ContactDto;
   onClose: () => void;
-  onSave: (patch: { name: string; notes: string }) => Promise<void>;
+  onSaved: () => void;
   /** 021: etiquetas y consentimiento se guardan al momento, aparte. */
   onTagsChanged: () => void;
 }) {
   const [name, setName] = useState(contact.name);
   const [notes, setNotes] = useState(contact.notes ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inFlight = useRef(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const nameChanged = name.trim() !== contact.name;
+  const notesChanged = notes !== (contact.notes ?? "");
+
+  useLayoutEffect(() => {
+    const el = dialog.current;
+    const trigger = document.activeElement;
+    el?.showModal();
+    nameInput.current?.focus();
+    return () => {
+      el?.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
+    };
+  }, []);
+
+  function requestClose() {
+    if (inFlight.current) return;
+    if ((nameChanged || notesChanged) && !window.confirm("¿Descartar los cambios sin guardar en el nombre o las notas?")) return;
+    onClose();
+  }
+
+  async function save() {
+    if (inFlight.current || !name.trim()) return;
+    if (!nameChanged && !notesChanged) return onClose();
+    inFlight.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      // Guardar solo los campos editados. Un cambio de nota no debe marcar el nombre como manual.
+      const res = await fetchJson(`/api/contacts/${contact.id}`, jsonInit("PATCH", {
+        ...(nameChanged && { name: name.trim() }),
+        ...(notesChanged && { notes }),
+      }));
+      if (!res.ok) {
+        const target = nameChanged ? "el contacto" : "la nota";
+        setError(res.status === 401 ? "Tu sesión venció. Copia los cambios antes de volver a entrar."
+          : res.status === 403 || res.status === 404 ? `${res.error}. Tus cambios siguen aquí.`
+          : `No pudimos guardar ${target}. Tus cambios siguen aquí. Vuelve a intentarlo.`);
+        return;
+      }
+      onSaved();
+    } finally {
+      inFlight.current = false;
+      setSaving(false);
+    }
+  }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-overlay p-4"
-      onClick={onClose}
+    <dialog
+      ref={dialog}
+      aria-labelledby="edit-contact-title"
+      className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-lg border bg-popover p-0 text-foreground shadow-xl backdrop:bg-overlay"
+      onCancel={(e) => { e.preventDefault(); requestClose(); }}
+      onKeyDown={(e) => {
+        if (e.key !== "Tab" || e.defaultPrevented) return;
+        const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(
+          "button, input, select, textarea, a[href], [tabindex]"
+        )).filter((element) => element.tabIndex >= 0 && !element.matches(":disabled") &&
+          element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible");
+        const first = controls[0];
+        const last = controls.at(-1);
+        if (!first || !last) return;
+        if (document.activeElement === (e.shiftKey ? first : last)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
+      }}
+      onClick={(e) => { if (e.target === e.currentTarget) requestClose(); }}
     >
-      <div
-        className="max-h-[85dvh] w-full max-w-md overflow-y-auto rounded-lg border bg-popover p-5 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h3 className="mb-4 font-semibold">Editar contacto</h3>
-        <div className="space-y-3">
+      <div className="p-5">
+        <h3 id="edit-contact-title" className="mb-4 font-semibold">Editar contacto</h3>
+        <form id="edit-contact-form" className="space-y-3" onSubmit={(e) => { e.preventDefault(); void save(); }}>
           <div className="space-y-1.5">
             <label className="text-sm font-medium" htmlFor="edit-name">
               Nombre
             </label>
             <Input
               id="edit-name"
+              ref={nameInput}
+              required
+              maxLength={120}
+              readOnly={saving}
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
@@ -793,26 +885,29 @@ function EditDialog({
             <Textarea
               id="edit-notes"
               rows={4}
+              maxLength={4000}
+              readOnly={saving}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
             />
           </div>
-          <div className="border-t pt-3">
-            <ContactTagsCard contactId={contact.id} bare onChanged={onTagsChanged} />
-          </div>
+        </form>
+        <div className="mt-3 border-t pt-3">
+          <p className="mb-2 text-sm text-text-2">
+            Las etiquetas y el consentimiento se guardan al cambiarlos y se conservan al cerrar.
+          </p>
+          <ContactTagsCard contactId={contact.id} bare onChanged={onTagsChanged} />
         </div>
+        {error && <p role="alert" className="mt-3 rounded-md bg-danger-tint p-2 text-sm text-danger-text">{error}</p>}
         <div className="mt-4 flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
-            Cancelar
+          <Button variant="ghost" disabled={saving} onClick={requestClose}>
+            Cerrar
           </Button>
-          <Button
-            disabled={!name.trim()}
-            onClick={() => void onSave({ name: name.trim(), notes })}
-          >
-            Guardar
+          <Button type="submit" form="edit-contact-form" disabled={saving || !name.trim()}>
+            {saving ? "Guardando…" : "Guardar nombre y notas"}
           </Button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

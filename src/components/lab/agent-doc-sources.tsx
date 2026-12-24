@@ -53,7 +53,7 @@ export function AgentDocSources({ value, onChange }: { value: DocSources; onChan
           />
           <span>
             Todos los documentos de la empresa
-            <span className="block text-xs text-muted-foreground">De todos los grupos. Es lo que hace un agente sin configurar.</span>
+            <span className="block text-xs text-muted-foreground">Incluye los documentos de todos los grupos. Esta es la configuración predeterminada.</span>
           </span>
         </label>
         <label className="flex cursor-pointer items-start gap-2 text-sm">

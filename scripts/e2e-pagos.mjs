@@ -3,11 +3,11 @@
  * real con mocks (Stripe de mentira en /api/dev/stripe-mock):
  *
  *  1. Apagado de fábrica: sin el módulo, /pagos y /api/payments son 404 y el
- *     chat no ofrece «Enviar link de pago».
+ *     chat no ofrece «Enviar enlace de pago».
  *  2. Encendido por la plataforma: el Propietario conecta Stripe (una llave
  *     mala se rechaza con un mensaje claro; la buena se guarda CIFRADA y el
  *     aviso automático queda registrado); la Coordinadora no puede conectar.
- *  3. Desde el chat: «Enviar link de pago» con monto y concepto → el link sale
+ *  3. Desde el chat: «Enviar enlace de pago» con monto y concepto → el link sale
  *     como mensaje del chat.
  *  4. Quien recibe el link (sin sesión) lo abre, ve concepto y monto, toca
  *     «Pagar» y llega a Stripe con tarjeta + OXXO + transferencia SPEI.
@@ -218,7 +218,7 @@ async function main() {
   const WH = st?.secret;
   await shot(pagos.p, "pagos-2-conectado");
 
-  console.log("\n== 3 · Enviar link de pago desde el chat ==");
+  console.log("\n== 3 · Enviar enlace de pago desde el chat ==");
   const members = await O.call("GET", "/api/payments/permissions");
   const member = members.json.members.find((m) => m.name === ASESOR.name);
   const delegate = (permissions, revision) => O.call("PUT", "/api/payments/permissions", {
@@ -235,10 +235,10 @@ async function main() {
   const bandeja = await S.pagina(`/inbox?contact=${chat?.contact}`);
   await abrirDetalles(bandeja.p);
   const boton = bandeja.p.getByTestId("panel-enviar-pago");
-  ok("el panel «Detalles» tiene «Enviar link de pago»", await hasta(async () => (await boton.count()) > 0, 60000));
+  ok("el panel «Detalles» tiene «Enviar enlace de pago»", await hasta(async () => (await boton.count()) > 0, 60000));
   await shot(bandeja.p, "pagos-3-panel");
   await boton.click();
-  const dialogo = bandeja.p.getByRole("dialog", { name: "Enviar link de pago" });
+  const dialogo = bandeja.p.getByRole("dialog", { name: "Enviar enlace de pago" });
   await dialogo.getByLabel("Concepto").waitFor({ timeout: 30000 });
   await dialogo.getByRole("button", { name: "Pro $1,999/mes" }).click();
   const rap = [await dialogo.getByLabel("Monto (MXN)").inputValue(), await dialogo.getByLabel("Concepto").inputValue(), await dialogo.getByText(/cada mes/).count()];
@@ -250,7 +250,7 @@ async function main() {
   ok("el diálogo repite cuánto se cobrará", (await dialogo.getByText(/Se cobrará/).innerText()).includes("1,500.50"));
   await shot(bandeja.p, "pagos-4-dialogo");
   await dialogo.getByTestId("pago-enviar").click();
-  ok("el diálogo se cierra al enviar", await hasta(async () => (await bandeja.p.getByRole("dialog", { name: "Enviar link de pago" }).count()) === 0, 30000));
+  ok("el diálogo se cierra al enviar", await hasta(async () => (await bandeja.p.getByRole("dialog", { name: "Enviar enlace de pago" }).count()) === 0, 30000));
   const [link] = await sql`select id, token, kind, amount_cents, concept, contact_id, conversation_id, created_by, opens from payment_link where organization_id = ${orgId} and concept = ${concepto}`;
   ok("en la base: link único de $1,500.50, ligado al contacto y al chat, creado por la Asesora", link?.kind === "one_time" && link?.amount_cents === 150050 && link?.contact_id === chat?.contact && link?.conversation_id === chat?.conv && link?.created_by === asesora?.id, JSON.stringify(link));
   const [msg] = await sql`select text, direction from message where organization_id = ${orgId} and conversation_id = ${chat?.conv} and text like ${"%" + concepto + "%"}`;

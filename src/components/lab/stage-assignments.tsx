@@ -100,8 +100,7 @@ export function StageAssignments() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
         <p className="text-sm text-muted-foreground">
-          Elige qué agente atiende a los clientes de cada etapa del pipeline. Las etapas sin agente propio las atiende el
-          agente general. Solo puedes asignar agentes publicados.
+          Asigna un agente publicado a cada etapa del embudo. Las etapas sin agente propio usan el agente general.
         </p>
 
         {data.assignable.length === 0 && (
@@ -120,9 +119,9 @@ export function StageAssignments() {
         )}
 
         {data.stages.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Tu pipeline no tiene etapas todavía.</p>
+          <p className="text-sm text-muted-foreground">Aún no hay etapas en el embudo.</p>
         ) : (
-          <ul className="divide-y rounded-lg border bg-card" aria-label="Etapas del pipeline">
+          <ul className="divide-y rounded-lg border bg-card" aria-label="Etapas del embudo">
             {data.stages.map((s) => {
               const working = s.agent && !s.agent.problem ? s.agent : null;
               const selectId = `stage-agent-${s.stageId}`;

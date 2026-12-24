@@ -13,7 +13,7 @@
  * Requiere: app corriendo con WA_MOCK_ENABLED=true y Playwright.
  */
 import { chromium } from "playwright";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -29,6 +29,7 @@ const RUTAS = [
   "/lab",
   "/bookings",
   "/campaigns",
+  ...(process.env.E2E_PAGOS === "true" ? ["/pagos"] : []),
   "/settings",
   "/settings/team",
   "/settings/templates",
@@ -103,17 +104,44 @@ for (const tema of TEMAS) {
     for (const ruta of RUTAS) {
       if (ruta === "/login") await ctx.clearCookies({ name: /session/ });
       try {
-        await page.goto(BASE + ruta, { waitUntil: "networkidle", timeout: 30000 });
+        const res = await page.goto(BASE + ruta, { waitUntil: "domcontentloaded", timeout: 30000 });
+        const final = new URL(page.url());
+        const redirects = {
+          "/settings/uso": "/inbox?uso=1",
+          "/settings/templates": "/campaigns/templates",
+          "/agent": "/lab",
+        };
+        const expected = final.pathname === ruta || redirects[ruta] === final.pathname + final.search;
+        if (!res?.ok() || !expected || final.origin !== new URL(BASE).origin) {
+          ok(ruta + " destino accesible", false, "HTTP " + res?.status() + " en " + final.pathname);
+          continue;
+        }
+        if (final.pathname !== ruta) console.log("    Redirección", ruta, final.pathname);
+
       } catch {
-        /* networkidle puede no llegar: se audita lo que haya */
+        ok(ruta + " carga de pantalla", false, "No se pudo completar la navegación");
+        continue;
       }
       await page.waitForTimeout(600);
+      const viewport = await page.evaluate(() => ({
+        theme: document.documentElement.dataset.theme,
+        overflow: document.documentElement.scrollWidth - innerWidth,
+      }));
+      ok(ruta + " tema y ancho", viewport.theme === tema && viewport.overflow <= 1, JSON.stringify(viewport));
+      if (process.env.A11Y_SNAPSHOTS === "true" && process.env.WA_MOCK_ENABLED === "true") {
+        mkdirSync(".tmp/a11y", { recursive: true });
+        await page.screenshot({
+          path: `.tmp/a11y/${tema}-${opts.viewport.width}-${ruta.slice(1).replaceAll("/", "-")}.png`,
+          animations: "disabled", caret: "hide",
+        });
+      }
       await page.addScriptTag({ content: AXE });
       const res = await page.evaluate(() =>
         window.axe.run(document, {
           runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"] },
         })
       );
+      console.log("    Comprobaciones por revisar manualmente", res.incomplete.map(v => v.id + "=" + v.nodes.length).join(", "));
       const graves = res.violations.filter(
         (v) => !v.tags.includes("best-practice") || PRACTICAS_VIGILADAS.has(v.id)
       );
@@ -141,5 +169,5 @@ for (const tema of TEMAS) {
 }
 
 await browser.close();
-console.log(failures ? `\n${failures} pantallas con fallas` : "\nTodo accesible ✓");
+console.log(failures ? `\n${failures} pantallas con fallas` : "\nControles automáticos aprobados ✓");
 process.exit(failures ? 1 : 0);

@@ -7,7 +7,7 @@ import type { CampaignDto } from "@/lib/campaigns";
 import { formatMoney, formatPct, pct, type CampaignMetricsDto } from "@/lib/campaign-metrics";
 import { fetchJson } from "@/lib/fetch-json";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { useEvents } from "@/components/use-events";
 import { CampaignStatusBadge } from "./status-badge";
 import { CampaignsShell } from "./campaigns-tabs";
@@ -50,6 +50,7 @@ export function CampaignsClient({ today }: { today: string }) {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
+  const [pauseError, setPauseError] = useState<{ id: string; message: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const refetch = useCallback(async () => {
@@ -90,15 +91,17 @@ export function CampaignsClient({ today }: { today: string }) {
   });
 
   async function pause(id: string) {
+    if (busyId !== null) return;
+    setPauseError(null);
     setBusyId(id);
     const res = await fetchJson(`/api/campaigns/${id}/state`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ action: "pause" }),
     });
+    if (!res.ok) setPauseError({ id, message: res.error });
+    await refetch();
     setBusyId(null);
-    if (!res.ok) setError(res.error);
-    void refetch();
   }
 
   const metricsById = useMemo(() => new Map((metrics?.campaigns ?? []).map((c) => [c.id, c])), [metrics]);
@@ -118,11 +121,9 @@ export function CampaignsClient({ today }: { today: string }) {
   return (
     <CampaignsShell
       actions={
-        <Link href="/campaigns/new">
-          <Button size="sm">
-            <Plus className="mr-1.5 h-4 w-4" strokeWidth={1.8} />
-            Nueva campaña
-          </Button>
+        <Link href="/campaigns/new" className={buttonVariants({ size: "sm" })}>
+          <Plus className="mr-1.5 h-4 w-4" strokeWidth={1.8} aria-hidden />
+          Nueva campaña
         </Link>
       }
     >
@@ -213,8 +214,8 @@ export function CampaignsClient({ today }: { today: string }) {
             </div>
 
             <div className="overflow-x-auto rounded-lg border bg-card">
-              <table className="w-full min-w-[860px] text-sm" data-testid="campaigns-table">
-                <thead className="bg-subtle text-left text-xs text-text-3">
+              <table className="w-full text-sm max-lg:block lg:min-w-[860px]" data-testid="campaigns-table">
+                <thead className="bg-subtle text-left text-xs text-text-3 max-lg:sr-only">
                   <tr>
                     <th className="px-4 py-2.5 font-medium">Campaña</th>
                     <th className="px-3 py-2.5 font-medium">Estado</th>
@@ -225,17 +226,20 @@ export function CampaignsClient({ today }: { today: string }) {
                     <th className="px-4 py-2.5" />
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="max-lg:block">
                   {visible.map((c) => {
                     const started = c.status !== "draft" && c.status !== "scheduled";
                     const deliveredPct = started ? pct(c.delivery.delivered, c.counts.sent) : null;
                     const m = metricsById.get(c.id);
                     return (
-                      <tr key={c.id} data-pm="row" className="border-t align-top transition-colors hover:bg-accent/50">
-                        <td className="px-4 py-3">
-                          <Link href={`/campaigns/${c.id}`} className="font-medium hover:underline">
+                      <tr key={c.id} data-pm="row" className="border-t align-top transition-colors hover:bg-accent/50 max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:items-center max-lg:py-2 max-lg:[&>td]:py-1">
+                        <td className="px-4 py-3 max-lg:col-span-full max-lg:[overflow-wrap:anywhere]">
+                          <Link href={`/campaigns/${c.id}`} className="font-medium text-brand-text underline underline-offset-2 max-lg:inline-block max-lg:py-2">
                             {c.name}
                           </Link>
+                          {pauseError?.id === c.id && c.status === "sending" && (
+                            <p role="alert" className="mt-1 text-xs text-danger-text">{pauseError.message}</p>
+                          )}
                           {c.status === "paused" && c.pauseReason && (
                             <p className={cn("mt-0.5 text-[11px]", c.autoPaused ? "text-danger-text" : "text-text-3")}>
                               {c.pauseReason}
@@ -248,8 +252,10 @@ export function CampaignsClient({ today }: { today: string }) {
                             <p className="mt-0.5 text-[11px] text-text-3">{fmtWhen(c.scheduledAt)}</p>
                           )}
                         </td>
-                        <td className="px-3 py-3 text-right tabular-nums">{c.total > 0 ? nf.format(c.total) : "—"}</td>
-                        <td className="px-3 py-3">
+                        <td className="px-3 py-3 text-right tabular-nums max-lg:col-span-full max-lg:text-left">
+                          <span className="lg:hidden">Público: </span>{c.total > 0 ? nf.format(c.total) : "—"}
+                        </td>
+                        <td className="px-3 py-3 max-lg:hidden">
                           {deliveredPct === null ? (
                             <span className="text-text-3">—</span>
                           ) : (
@@ -261,23 +267,12 @@ export function CampaignsClient({ today }: { today: string }) {
                             </div>
                           )}
                         </td>
-                        <td className="px-3 py-3 text-right tabular-nums">
+                        <td className="px-3 py-3 text-right tabular-nums max-lg:hidden">
                           {m && m.sent > 0 ? formatPct(m.replied, m.sent) : <span className="text-text-3">—</span>}
                         </td>
-                        <td className="px-3 py-3 font-mono text-xs text-text-2">{c.template?.name ?? "—"}</td>
-                        <td className="px-4 py-3 text-right">
-                          {c.status === "sending" ? (
-                            <Button size="sm" variant="outline" disabled={busyId === c.id} onClick={() => void pause(c.id)}>
-                              <Pause className="mr-1.5 h-3.5 w-3.5" />
-                              Pausar
-                            </Button>
-                          ) : (
-                            <Link href={`/campaigns/${c.id}`}>
-                              <Button size="sm" variant="outline">
-                                {c.status === "paused" ? "Revisar" : "Abrir"}
-                              </Button>
-                            </Link>
-                          )}
+                        <td className="px-3 py-3 font-mono text-xs text-text-2 max-lg:hidden">{c.template?.name ?? "—"}</td>
+                        <td className="px-4 py-3 text-right max-lg:col-start-2 max-lg:row-start-2">
+                          <CampaignAction campaign={c} busy={busyId !== null} onPause={pause} />
                         </td>
                       </tr>
                     );
@@ -296,5 +291,30 @@ export function CampaignsClient({ today }: { today: string }) {
         )}
       </div>
     </CampaignsShell>
+  );
+}
+
+export function CampaignAction({ campaign, busy, onPause }: {
+  campaign: Pick<CampaignDto, "status" | "name" | "id">;
+  busy: boolean;
+  onPause: (id: string) => void;
+}) {
+  if (campaign.status === "sending") {
+    return (
+      <Button size="sm" variant="outline" disabled={busy} aria-label={`Pausar ${campaign.name}`} onClick={() => onPause(campaign.id)}>
+        <Pause className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+        Pausar
+      </Button>
+    );
+  }
+  const action = campaign.status === "paused" ? "Revisar" : "Abrir";
+  return (
+    <Link
+      href={`/campaigns/${campaign.id}`}
+      aria-label={`${action} ${campaign.name}`}
+      className={buttonVariants({ size: "sm", variant: "outline" })}
+    >
+      {action}
+    </Link>
   );
 }

@@ -1,3 +1,4 @@
+import { browserOAuth, oauthText, preflight } from "@/server/ai-connector/browser-oauth";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { registerClient, registerSchema } from "@/server/ai-connector/oauth";
 
@@ -11,13 +12,15 @@ const REGISTER_BUDGET = { windowMs: 10 * 60_000, max: 20 };
  * usan CIMD. Público como manda el estándar: registrar no da acceso a nada;
  * la persona todavía tiene que entrar y aceptar.
  */
-export async function POST(req: Request): Promise<Response> {
+async function handlePost(req: Request): Promise<Response> {
   if (!checkRateLimit(`oauth-register:${clientIp(req.headers)}`, REGISTER_BUDGET).allowed) {
     return Response.json({ error: "rate_limited", error_description: "Demasiados registros" }, { status: 429 });
   }
   let raw: unknown;
   try {
-    raw = await req.json();
+    const body = await oauthText(req);
+    if (typeof body !== "string") return body;
+    raw = JSON.parse(body);
   } catch {
     return Response.json({ error: "invalid_client_metadata", error_description: "JSON no válido" }, { status: 400 });
   }
@@ -46,14 +49,5 @@ export async function POST(req: Request): Promise<Response> {
   );
 }
 
-/** Preflight CORS (clientes en navegador). */
-export async function OPTIONS(): Promise<Response> {
-  return new Response(null, {
-    status: 204,
-    headers: {
-      "access-control-allow-origin": "*",
-      "access-control-allow-methods": "POST, OPTIONS",
-      "access-control-allow-headers": "content-type",
-    },
-  });
-}
+export const POST = browserOAuth(handlePost);
+export const OPTIONS = preflight;

@@ -1,3 +1,4 @@
+import { PAYMENT_PAGE_SIZE as LIST_LIMIT, type PaymentPage } from "@/lib/payments-page";
 import { account, customer, syncCash, type Intent } from "./spei";
 import { chargeEvidence, stripeDate } from "./payment-evidence";
 import { randomBytes } from "node:crypto";
@@ -22,6 +23,7 @@ import {
   type PaymentKind,
   type PaymentLinkDto,
   type PaymentsOverviewDto,
+  type CheckoutSync,
   type PaymentSubscriptionDto,
 } from "@/lib/payments";
 import { contactLabel } from "@/lib/phone-search";
@@ -961,14 +963,17 @@ async function syncSession(organizationId: string, scope: StripeScope & { secret
  * cuando el aviso automático (webhook) no llegó o tarda: el botón «Actualizar»
  * de Pagos y el panel del chat lo usan. Un fallo de Stripe no tumba nada.
  */
-export async function syncPendingCheckouts(organizationId: string, linkIds?: string[]): Promise<number> {
-  if (linkIds && linkIds.length === 0) return 0;
+export async function syncPendingCheckouts(organizationId: string, linkIds?: string[], batch?: { access: Access; before?: string }): Promise<CheckoutSync> {
+  const empty = { checked: 0, failed: 0, next: null, unavailable: false };
+  if (linkIds && linkIds.length === 0) return empty;
   const creds = await getOrgCredentials(organizationId, "stripe", { requireUsable: true });
-  if (!creds.ok || !creds.value.accountId) return 0;
+  if (!creds.ok || !creds.value.accountId) return { ...empty, unavailable: true };
   const scope = { ...creds.value, accountId: creds.value.accountId };
+  const c = schema.paymentCheckout, l = schema.paymentLink;
   const rows = await getDb()
-    .select({ sessionId: schema.paymentCheckout.stripeSessionId })
+    .select({ id: c.id, sessionId: schema.paymentCheckout.stripeSessionId })
     .from(schema.paymentCheckout)
+    .innerJoin(l, eq(l.id, c.linkId))
     .where(
       scoped(
         schema.paymentCheckout.organizationId,
@@ -978,14 +983,20 @@ export async function syncPendingCheckouts(organizationId: string, linkIds?: str
         or(inArray(schema.paymentCheckout.status, ["open", "awaiting"]),
           sql`(${schema.paymentCheckout.status} = 'paid' and
             (${schema.paymentCheckout.net} is null or ${schema.paymentCheckout.paidAt} is null))`),
+        batch ? scopedContacts(l.organizationId, batch.access, l.contactId) : undefined,
+        batch?.before ? sql`(${c.createdAt},${c.id}) < (
+          select anchor.created_at,anchor.id from payment_checkout anchor
+          where anchor.organization_id=${organizationId} and anchor.id=${batch.before}
+            and anchor.stripe_account=${scope.accountId} and anchor.stripe_live=${scope.livemode})` : undefined,
         linkIds ? inArray(schema.paymentCheckout.linkId, linkIds) : undefined,
       ),
     )
-    .orderBy(desc(schema.paymentCheckout.createdAt))
-    .limit(SYNC_MAX);
+    .orderBy(desc(c.createdAt), desc(c.id))
+    .limit(SYNC_MAX + 1);
+  const current = rows.slice(0, SYNC_MAX);
   let ok = 0;
   await Promise.all(
-    rows.map(async (r) => {
+    current.map(async (r) => {
       try {
         await syncSession(organizationId, scope, r.sessionId);
         ok += 1;
@@ -997,7 +1008,7 @@ export async function syncPendingCheckouts(organizationId: string, linkIds?: str
       }
     }),
   );
-  return ok;
+  return { checked: ok, failed: current.length - ok, next: rows.length > SYNC_MAX ? current[SYNC_MAX - 1]!.id : null, unavailable: false };
 }
 
 /**
@@ -1114,28 +1125,48 @@ export async function linksOfConversation(
 
 /* ------------------------------- listados ------------------------------ */
 
-const LIST_LIMIT = 100;
+
 
 /** Todo lo de la sección Pagos (con lo que esta sesión puede ver de clientes). */
-export async function overview(access: Access): Promise<PaymentsOverviewDto> {
+export async function overview(access: Access, options: PaymentPage = { page: 0, history: 0 }): Promise<PaymentsOverviewDto> {
   const org = access.organizationId;
   const db = getDb();
   const connection = await billingConnection(org);
   const current = currentMode(connection);
+
+  const { tab, page, history } = options;
+  const l = schema.paymentLink, c = schema.paymentCheckout, sub = schema.paymentSubscription;
+  // Una venta fija liquidada deja de estar pendiente. En las demás se conserva
+  // únicamente el último intento abierto, antes de contar y paginar.
+  const pending = sql`${c.status} in ('open','awaiting') and (
+    ${l.kind} <> 'one_time' or not exists (
+      select 1 from payment_checkout recent
+      where recent.organization_id=${c.organizationId} and recent.link_id=${c.linkId}
+        and recent.stripe_account=${c.stripeAccount} and recent.stripe_live=${c.stripeLive}
+        and (recent.status='paid' or (recent.status in ('open','awaiting')
+          and (recent.created_at,recent.id) > (${c.createdAt},${c.id})))
+    ))`;
+  const paid = eq(c.status, "paid");
+  const [[linkCount], [checkoutCount], [subCount]] = await Promise.all([
+    db.select({ links: sql<number>`count(*) filter (where ${current(l)})::int`,
+      history: sql<number>`count(*) filter (where ${l.stripeAccount} is null or ${l.stripeLive} is null)::int` })
+      .from(l).where(scopedContacts(l.organizationId, access, l.contactId)),
+    db.select({ pending: sql<number>`count(*) filter (where ${pending})::int`,
+      paid: sql<number>`count(*) filter (where ${paid})::int` })
+      .from(c).innerJoin(l, eq(l.id, c.linkId)).where(scopedContacts(c.organizationId, access, l.contactId, current(c), current(l))),
+    db.select({ subs: count() }).from(sub).leftJoin(l, eq(l.id, sub.linkId)).where(scopedContacts(sub.organizationId, access, l.contactId, current(sub))),
+  ]);
+  const totals = { links: linkCount?.links ?? 0, history: linkCount?.history ?? 0,
+    pending: checkoutCount?.pending ?? 0, paid: checkoutCount?.paid ?? 0, subs: subCount?.subs ?? 0 };
+  const offset = (index: number, n: number) => Math.max(0, Math.min(index, Math.ceil(n / LIST_LIMIT) - 1)) * LIST_LIMIT;
   const links = await db
     .select({ link: schema.paymentLink, contactName: schema.contact.name, contactPhone: schema.contact.phone })
     .from(schema.paymentLink)
     .leftJoin(schema.contact, eq(schema.contact.id, schema.paymentLink.contactId))
-    .where(
-      scopedContacts(
-        schema.paymentLink.organizationId,
-        access,
-        schema.paymentLink.contactId,
-        current(schema.paymentLink),
-      ),
-    )
-    .orderBy(desc(schema.paymentLink.createdAt))
-    .limit(LIST_LIMIT);
+    .where(scopedContacts(l.organizationId, access, l.contactId, current(l)))
+    .orderBy(desc(schema.paymentLink.createdAt), desc(schema.paymentLink.id))
+    .limit(tab && tab !== "links" ? 0 : LIST_LIMIT)
+    .offset(offset(page, totals.links));
   const linkIds = links.map((l) => l.link.id);
   const paidByLink = new Map<string, number>();
   if (linkIds.length > 0) {
@@ -1174,17 +1205,11 @@ export async function overview(access: Access): Promise<PaymentsOverviewDto> {
     .from(schema.paymentCheckout)
     .innerJoin(schema.paymentLink, eq(schema.paymentLink.id, schema.paymentCheckout.linkId))
     .leftJoin(schema.contact, eq(schema.contact.id, schema.paymentLink.contactId))
-    .where(
-      scopedContacts(
-        schema.paymentCheckout.organizationId,
-        access,
-        schema.paymentLink.contactId,
-        current(schema.paymentCheckout),
-        current(schema.paymentLink),
-      ),
-    )
-    .orderBy(desc(schema.paymentCheckout.createdAt))
-    .limit(LIST_LIMIT);
+    .where(scopedContacts(c.organizationId, access, l.contactId, current(c), current(l),
+    tab === "paid" ? paid : tab === "pending" ? pending : undefined))
+    .orderBy(desc(schema.paymentCheckout.createdAt), desc(schema.paymentCheckout.id))
+    .limit(tab && tab !== "paid" && tab !== "pending" ? 0 : LIST_LIMIT)
+    .offset(tab === "paid" || tab === "pending" ? offset(page, totals[tab]) : page * LIST_LIMIT);
 
   const subs = await db
     .select({
@@ -1196,30 +1221,25 @@ export async function overview(access: Access): Promise<PaymentsOverviewDto> {
     .from(schema.paymentSubscription)
     .leftJoin(schema.paymentLink, eq(schema.paymentLink.id, schema.paymentSubscription.linkId))
     .leftJoin(schema.contact, eq(schema.contact.id, schema.paymentLink.contactId))
-    .where(
-      scopedContacts(
-        schema.paymentSubscription.organizationId,
-        access,
-        schema.paymentLink.contactId,
-        current(schema.paymentSubscription),
-      ),
-    )
-    .orderBy(desc(schema.paymentSubscription.createdAt))
-    .limit(LIST_LIMIT);
+    .where(scopedContacts(sub.organizationId, access, l.contactId, current(sub)))
+    .orderBy(desc(schema.paymentSubscription.createdAt), desc(schema.paymentSubscription.id))
+    .limit(tab && tab !== "subs" ? 0 : LIST_LIMIT)
+    .offset(offset(page, totals.subs));
 
   const legacyLinks = await db.select({
     id: schema.paymentLink.id, kind: schema.paymentLink.kind, concept: schema.paymentLink.concept,
     amountCents: schema.paymentLink.amountCents, currency: schema.paymentLink.currency,
     createdAt: schema.paymentLink.createdAt,
   }).from(schema.paymentLink)
-    .where(scopedContacts(schema.paymentLink.organizationId, access, schema.paymentLink.contactId,
-      or(isNull(schema.paymentLink.stripeAccount), isNull(schema.paymentLink.stripeLive))))
-    .orderBy(desc(schema.paymentLink.createdAt))
-    .limit(LIST_LIMIT);
+    .where(scopedContacts(l.organizationId, access, l.contactId, or(isNull(l.stripeAccount), isNull(l.stripeLive))))
+    .orderBy(desc(schema.paymentLink.createdAt), desc(schema.paymentLink.id))
+    .limit(tab && tab !== "links" ? 0 : LIST_LIMIT)
+    .offset(offset(history, totals.history));
 
   const nameOf = (name: string | null, phone: string | null) => (name || phone ? contactLabel({ name, phone }) : null);
   return {
     connection,
+    totals,
     legacyLinks: legacyLinks.map((link) => ({ ...link, createdAt: link.createdAt.toISOString() })),
     links: links.map(({ link, contactName, contactPhone }): PaymentLinkDto => ({
       id: link.id,

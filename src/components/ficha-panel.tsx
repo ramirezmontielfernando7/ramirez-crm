@@ -31,12 +31,19 @@ export function FichaPanel({
   const [valorNuevo, setValorNuevo] = useState("");
   const [guardando, setGuardando] = useState(false);
 
+  const [error, setError] = useState(false);
   const entradas = fichaEntries(ficha);
 
   async function guardar(patch: Record<string, FichaValue | null>) {
+    if (guardando) return false;
+    setError(false);
     setGuardando(true);
     try {
       await onSave(patch);
+      return true;
+    } catch {
+      setError(true);
+      return false;
     } finally {
       setGuardando(false);
     }
@@ -44,26 +51,26 @@ export function FichaPanel({
 
   async function confirmarEdicion(clave: string) {
     const valor = parseFichaValue(borrador, ficha[clave]);
-    setEditando(null);
     // Vacío no borra: para eso está el bote de basura. Un campo que se vacía
     // solo, porque alguien seleccionó y salió, se lleva un dato que costó una
     // conversación.
-    if (valor === "" || valor === ficha[clave]) return;
-    await guardar({ [clave]: valor });
+    if (valor === "" || valor === ficha[clave] || await guardar({ [clave]: valor })) setEditando(null);
   }
 
   async function agregar() {
     const clave = claveNueva.trim();
     const valor = valorNuevo.trim();
     if (!clave || !valor) return;
+    if (!(await guardar({ [clave]: valor }))) return;
     setAgregando(false);
     setClaveNueva("");
     setValorNuevo("");
-    await guardar({ [clave]: valor });
   }
 
   return (
     <section className="border-b p-4">
+      {error && <p role="alert" className="mb-2 text-sm text-danger-text">No pudimos confirmar los cambios de la ficha. Vuelve a intentarlo.</p>}
+      <fieldset disabled={guardando} className="min-w-0">
       <div className="mb-2 flex items-center justify-between">
         <p className="kicker">
           Ficha
@@ -81,8 +88,7 @@ export function FichaPanel({
 
       {entradas.length === 0 && !agregando && (
         <p className="text-xs leading-relaxed text-text-3">
-          Todavía vacía. Aquí aparece lo que tu agente va averiguando del lead
-          mientras conversa — y puedes escribirlo tú.
+          La ficha está vacía. Aquí verás los datos que el agente registre durante la conversación. También puedes añadirlos manualmente.
         </p>
       )}
 
@@ -203,6 +209,7 @@ export function FichaPanel({
           </div>
         </div>
       )}
+      </fieldset>
     </section>
   );
 }

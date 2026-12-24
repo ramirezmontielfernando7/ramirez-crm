@@ -58,50 +58,58 @@ export const GET = withAuth(async (session, req: Request) => {
 
   // 0088: el chat donde nació la ficha (si lo hay y no es de prueba).
   const origin = alias(schema.conversation, "origin_conv");
-  const leads = await db
-    .select({
-      lead: schema.lead,
-      contact: schema.contact,
-      conversationId: schema.conversation.id,
-      originId: origin.id,
-      originViaNumber: sql<boolean>`${origin.directNumberId} is not null`,
-      assigneeName: sql<string | null>`(
-        select u."name" from "user" u where u."id" = ${schema.contact.assignedUserId}
-      )`,
-    })
-    .from(schema.lead)
-    .innerJoin(ranked, eq(ranked.id, schema.lead.id))
-    .innerJoin(schema.contact, eq(schema.lead.contactId, schema.contact.id))
-    .leftJoin(
-      schema.conversation,
-      and(
-        eq(schema.conversation.contactId, schema.contact.id),
-        companyChat()
-      )
-    )
-    .leftJoin(
-      origin,
-      and(eq(origin.id, schema.lead.conversationId), eq(origin.isTest, false))
-    )
-    // 020: el asesor ve SOLO sus tarjetas; las etapas son de todos.
-    .where(and(scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId, activeProspectContact()), sql`${ranked.rn} > ${offset}`, lte(ranked.rn, offset + take)))
-    .orderBy(asc(schema.lead.position), asc(schema.lead.id));
-
   // La moneda del negocio viaja con el tablero: el cliente suma sus columnas y
   // necesita saber cuál es la única sumable, sin adivinarla ni pedirla aparte.
   const { currency } = await getBranding(session.organizationId);
-  // Totales de TODA cada columna (no solo de las tarjetas que viajan).
-  const sums = await db
-    .select({
-      stageId: schema.lead.stageId,
-      n: sql<number>`count(*)::int`,
-      sinMonto: sql<number>`(count(*) filter (where ${schema.lead.amountCents} is null))::int`,
-      otraMoneda: sql<number>`(count(*) filter (where ${schema.lead.amountCents} is not null and coalesce(${schema.lead.currency}, ${currency}) <> ${currency}))::int`,
-      totalCents: sql<number>`coalesce(sum(${schema.lead.amountCents}) filter (where ${schema.lead.amountCents} is not null and coalesce(${schema.lead.currency}, ${currency}) = ${currency}), 0)::float8`,
-    })
-    .from(schema.lead)
-    .where(scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId, activeLead()))
-    .groupBy(schema.lead.stageId);
+  // Tras una importación, las estadísticas de la organización pueden tardar
+  // en actualizarse. Evitar barridos repetidos durante la carga del tablero.
+  const { leads, sums } = await db.transaction(async (tx) => {
+    const [plan] = await tx.execute<{ previous: string }>(sql`select current_setting('enable_nestloop') as previous`);
+    if (plan?.previous === "on") await tx.execute(sql`set local enable_nestloop = off`);
+    const leads = await tx
+      .select({
+        lead: schema.lead,
+        contact: schema.contact,
+        conversationId: schema.conversation.id,
+        originId: origin.id,
+        originViaNumber: sql<boolean>`${origin.directNumberId} is not null`,
+        assigneeName: sql<string | null>`(
+          select u."name" from "user" u where u."id" = ${schema.contact.assignedUserId}
+        )`,
+      })
+      .from(schema.lead)
+      .innerJoin(ranked, eq(ranked.id, schema.lead.id))
+      .innerJoin(schema.contact, eq(schema.lead.contactId, schema.contact.id))
+      .leftJoin(
+        schema.conversation,
+        and(
+          eq(schema.conversation.contactId, schema.contact.id),
+          companyChat()
+        )
+      )
+      .leftJoin(
+        origin,
+        and(eq(origin.id, schema.lead.conversationId), eq(origin.isTest, false))
+      )
+      // 020: el asesor ve SOLO sus tarjetas; las etapas son de todos.
+      .where(and(scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId, activeProspectContact()), sql`${ranked.rn} > ${offset}`, lte(ranked.rn, offset + take)))
+      .orderBy(asc(schema.lead.position), asc(schema.lead.id));
+    // Totales de TODA cada columna (no solo de las tarjetas que viajan).
+    const sums = await tx
+      .select({
+        stageId: schema.lead.stageId,
+        n: sql<number>`count(*)::int`,
+        sinMonto: sql<number>`(count(*) filter (where ${schema.lead.amountCents} is null))::int`,
+        otraMoneda: sql<number>`(count(*) filter (where ${schema.lead.amountCents} is not null and coalesce(${schema.lead.currency}, ${currency}) <> ${currency}))::int`,
+        totalCents: sql<number>`coalesce(sum(${schema.lead.amountCents}) filter (where ${schema.lead.amountCents} is not null and coalesce(${schema.lead.currency}, ${currency}) = ${currency}), 0)::float8`,
+      })
+      .from(schema.lead)
+      .where(scopedContacts(schema.lead.organizationId, session.access, schema.lead.contactId, activeLead()))
+      .groupBy(schema.lead.stageId);
+    if (plan?.previous === "on") await tx.execute(sql`set local enable_nestloop = on`);
+    return { leads, sums };
+  });
+
   // Etiquetas de cada tarjeta (ronda 3): una sola consulta para todo el tablero.
   const tagsByContact = await tagsForContacts(
     session.organizationId,

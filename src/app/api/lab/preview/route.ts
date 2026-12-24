@@ -1,3 +1,4 @@
+import { boundedText } from "@/lib/bounded-body";
 import { z } from "zod";
 import { apiError, withAuth } from "@/lib/api";
 import { isAiConfigured } from "@/lib/env";
@@ -48,7 +49,8 @@ export const POST = withAuth(async (session, req: Request) => {
     );
   }
 
-  const raw = await req.text();
+  const raw = await boundedText(req, MAX_BODY_CHARS * 4);
+  if (typeof raw !== "string") return raw;
   if (raw.length > MAX_BODY_CHARS) return apiError(413, "body_too_large", "La conversación de prueba es demasiado larga; reiníciala");
   let json: unknown;
   try {

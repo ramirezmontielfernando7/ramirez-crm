@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { getSystemDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 
@@ -78,9 +78,36 @@ export async function recordPlatformAudit(input: {
 
 type AuditEntry = typeof schema.platformAuditLog.$inferSelect;
 
-/** Lo más reciente primero; de una organización o de toda la plataforma. */
-export async function listPlatformAudit(opts: { organizationId?: string; limit?: number } = {}): Promise<AuditEntry[]> {
-  const q = sys().select().from(schema.platformAuditLog);
-  const filtered = opts.organizationId ? q.where(eq(schema.platformAuditLog.targetOrgId, opts.organizationId)) : q;
-  return filtered.orderBy(desc(schema.platformAuditLog.at)).limit(Math.min(opts.limit ?? 100, 500));
+export type AuditFilters = {
+  organizationId?: string;
+  action?: string;
+  actor?: string;
+  from?: Date;
+  until?: Date;
+};
+
+/** Cursor por ID para preservar también los microsegundos de PostgreSQL. */
+export async function listPlatformAudit(opts: AuditFilters & { limit?: number; before?: string } = {}): Promise<AuditEntry[]> {
+  const a = schema.platformAuditLog;
+  const cursor = opts.before
+    ? sys().select({ at: a.at, id: a.id }).from(a).where(eq(a.id, opts.before))
+    : undefined;
+  return sys().select().from(a).where(and(
+    opts.organizationId ? eq(a.targetOrgId, opts.organizationId) : undefined,
+    opts.actor ? sql`lower(${a.actorEmail}) = lower(${opts.actor})` : undefined,
+    opts.action ? eq(a.action, opts.action) : undefined,
+    opts.from ? gte(a.at, opts.from) : undefined,
+    opts.until ? lt(a.at, opts.until) : undefined,
+    cursor ? sql`(${a.at}, ${a.id}) < ${cursor}` : undefined,
+  )).orderBy(desc(a.at), desc(a.id)).limit(Math.min(opts.limit ?? 100, 500));
+}
+
+export async function recentPlanRequestCount(organizationId?: string, now = new Date()): Promise<number> {
+  const a = schema.platformAuditLog;
+  const [result] = await sys().select({ n: count() }).from(a).where(and(
+    eq(a.action, "plan.requested"),
+    organizationId ? eq(a.targetOrgId, organizationId) : undefined,
+    gte(a.at, new Date(now.getTime() - 30 * 86_400_000)), lt(a.at, now),
+  ));
+  return result?.n ?? 0;
 }

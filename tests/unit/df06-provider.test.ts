@@ -19,3 +19,28 @@ it("DF-06: respuestas vacías cuentan cada intento", async () => {
  const fetcher = vi.fn(async () => Response.json({ choices: [{ message: { content: null } }], usage: { prompt_tokens: 10, completion_tokens: 3 } })); vi.stubGlobal("fetch", fetcher);
  expect(await chatJson(z.object({}), [])).toMatchObject({ ok: false, usage: { promptTokens: 20, completionTokens: 6 } });
 });
+
+it.each(["test-model", "anthropic.claude-3-5-sonnet-20241022-v2:0", "openai.gpt-oss-20b-1:0"])(
+  "el vencimiento cancela la petición en curso y evita reintentos en %s",
+  async (model) => {
+    const deadline = new AbortController();
+    const fetcher = vi.fn((_url: string, init: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new Error("prueba interrumpida")));
+      })
+    );
+    vi.stubGlobal("fetch", fetcher);
+    const result = chatJson(z.object({}), [], { signal: deadline.signal, model });
+    deadline.abort();
+    expect(await result).toMatchObject({ ok: false, error: "provider_error" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls[0]![1].signal?.aborted).toBe(true);
+  }
+);
+
+it("un plazo vencido no inicia una llamada", async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  expect(await chatJson(z.object({}), [], { signal: AbortSignal.abort() })).toMatchObject({ ok: false });
+  expect(fetcher).not.toHaveBeenCalled();
+});

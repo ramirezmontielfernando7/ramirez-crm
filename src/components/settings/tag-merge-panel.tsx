@@ -78,7 +78,7 @@ export function TagMergePanel({
           onChange={(e) => setTargetId(e.target.value)}
           className="h-9 w-full rounded-md border border-input bg-card px-2 text-sm"
         >
-          <option value="">Elige la etiqueta que se queda…</option>
+          <option value="">Elige la etiqueta de destino</option>
           {targets
             .filter((t) => t.id !== source.id)
             .map((t) => (

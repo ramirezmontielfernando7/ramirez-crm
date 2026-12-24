@@ -1,5 +1,5 @@
 import { Zip, ZipDeflate, strToU8 } from "fflate";
-import { and, asc, eq, gt, or, sql } from "drizzle-orm";
+import { asc, eq, gt, sql } from "drizzle-orm";
 import type { SessionContext } from "@/lib/auth/session";
 import { toCsv } from "@/lib/csv";
 import { getDb, schema } from "@/lib/db";
@@ -239,10 +239,10 @@ export function buildDataExportStream(session: Access): ReadableStream<Uint8Arra
         const msgs = new Sink(zip, "mensajes.csv", [
           "id_conversacion", "nombre", "telefono", "fecha", "quien", "tipo", "texto", "archivo", "estado",
         ]);
-        let cursor: { at: Date; id: string } | null = null;
+        let cursor: { at: string; id: string } | null = null;
         for (;;) {
           const rows: {
-            id: string; conversationId: string; name: string; phone: string | null; at: Date;
+            id: string; conversationId: string; name: string; phone: string | null; at: Date; cursorAt: string;
             direction: string; origin: string; aiGenerated: boolean; autoKind: string | null;
             type: string; text: string | null; media: boolean; status: string;
           }[] = await db
@@ -252,6 +252,9 @@ export function buildDataExportStream(session: Access): ReadableStream<Uint8Arra
               name: schema.contact.name,
               phone: schema.contact.phone,
               at: schema.message.createdAt,
+              // Date pierde los microsegundos de now(). El cursor debe conservar
+              // toda la precisión para no repetir el borde de la página.
+              cursorAt: sql<string>`to_char(${schema.message.createdAt}, 'YYYY-MM-DD HH24:MI:SS.US')`,
               direction: schema.message.direction,
               origin: schema.message.origin,
               aiGenerated: schema.message.aiGenerated,
@@ -271,10 +274,7 @@ export function buildDataExportStream(session: Access): ReadableStream<Uint8Arra
                 schema.conversation.contactId,
                 companyChat(),
                 cursor
-                  ? or(
-                      sql`${schema.message.createdAt} > ${cursor.at.toISOString()}::timestamp`,
-                      and(sql`${schema.message.createdAt} = ${cursor.at.toISOString()}::timestamp`, gt(schema.message.id, cursor.id))
-                    )
+                  ? sql`(${schema.message.createdAt}, ${schema.message.id}) > (${cursor.at}::timestamp, ${cursor.id})`
                   : undefined
               )
             )
@@ -289,7 +289,7 @@ export function buildDataExportStream(session: Access): ReadableStream<Uint8Arra
           );
           counts.mensajes += rows.length;
           const lastRow = rows[rows.length - 1]!;
-          cursor = { at: lastRow.at, id: lastRow.id };
+          cursor = { at: lastRow.cursorAt, id: lastRow.id };
           if (rows.length < PAGE) break;
         }
         msgs.end();

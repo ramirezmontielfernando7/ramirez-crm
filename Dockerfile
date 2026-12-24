@@ -7,7 +7,7 @@
 # (capa cacheada). Antes cada etapa lo bajaba de registry.npmjs.org al primer
 # `pnpm`, y un 503 de npm tumbaba el despliegue entero. Debe coincidir con
 # `packageManager` de package.json (la etapa deps lo comprueba).
-FROM node:22-alpine AS base
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS base
 ARG PNPM_VERSION=11.5.0
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable \
@@ -69,7 +69,7 @@ RUN pnpm exec esbuild scripts/seed/demo.ts --bundle --platform=node \
     --format=esm --outfile=seed-demo.bundle.mjs --alias:@=./src \
     --banner:js="import { createRequire } from 'module'; const require = createRequire(import.meta.url);"
 
-FROM node:22-alpine AS runner
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -132,7 +132,7 @@ ENV HOSTNAME=0.0.0.0
 # siguen cubriendo una migración pesada (hasta ~150 s, igual que antes con
 # 90 s + 5×15 s), pero el caso normal pasa en ~30 s en vez de 90 s.
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=12 \
-  CMD wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1
+  CMD wget -q -O /dev/null "http://127.0.0.1:3000/api/health?ready=1" || exit 1
 
 # Operación 1 — APAGADO LIMPIO (spec 043, apagado.md). Antes el PID 1 era la
 # shell de `sh -c`, que no reenvía SIGTERM: el contenedor moría por SIGKILL a

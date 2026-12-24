@@ -101,7 +101,7 @@ export function SalesSection({
 
             <div className="space-y-6">
               <div>
-                <Subhead>Dónde se atoran</Subhead>
+                <Subhead>Tiempo promedio por etapa</Subhead>
                 {data.timing.length === 0 ? (
                   <p className="text-sm text-text-3">
                     Todavía no hay movimientos suficientes para medir tiempos.
@@ -175,7 +175,7 @@ export function SalesSection({
             <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:max-w-xl">
               <StatCard label="Dinero en tratos abiertos" value={money(data.pipeline.openCents)} />
               <StatCard
-                label="Tratos sin monto"
+                label="Oportunidades sin monto"
                 value={String(data.pipeline.withoutAmount)}
                 hint={data.pipeline.withoutAmount > 0 ? "no suman al dinero abierto" : undefined}
               />

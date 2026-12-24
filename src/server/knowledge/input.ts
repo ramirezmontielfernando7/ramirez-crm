@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/bounded-body";
 import { z } from "zod";
 import { apiError } from "@/lib/api";
 import {
@@ -68,7 +69,9 @@ export async function readKnowledgeInput(
   let file: File | null = null;
 
   if (isJson) {
-    const json = (await req.json().catch(() => null)) as unknown;
+    const result = await boundedJson(req).catch(() => null);
+    if (result && !result.ok) return result;
+    const json = result?.data;
     if (!json || typeof json !== "object") {
       return { ok: false, response: apiError(422, "invalid_body", "El body debe ser JSON válido") };
     }

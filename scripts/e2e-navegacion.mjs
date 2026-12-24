@@ -230,7 +230,8 @@ async function main() {
   const previa = async () => await preview.locator("[data-preview-key]").evaluateAll((es) => es.map((e) => e.getAttribute("data-preview-key")));
   ok("la vista previa ya no muestra «Bandeja»", await hasta(async () => !(await previa()).includes("inbox")), (await previa()).join());
   ok("…y empieza por Ventas", (await previa())[0] === "pipeline", (await previa()).join());
-  ok("Resultados aparece como no disponible para el Asesor", (await ed.p.locator('li[data-nav-key="results"]').innerText()).includes("no puede abrirlo"));
+  ok("Resultados aparece como no disponible para el Asesor", (await ed.p.locator('li[data-nav-key="results"]').innerText()).includes("No visible. Módulo desactivado o sin permiso."));
+  ok("Resultados queda fuera de la vista previa del Asesor", !(await previa()).includes("results"));
   await ed.p.getByRole("button", { name: "Guardar" }).click();
   ok("guardado", await hasta(async () => (await ed.p.getByText(/guardado/).count()) > 0));
   const [fila] = await sql`select items from nav_layout where organization_id = ${N.orgId} and role = 'asesor'`;

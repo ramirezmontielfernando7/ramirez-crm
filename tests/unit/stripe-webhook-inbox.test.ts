@@ -110,9 +110,13 @@ beforeEach(() => {
         return { returning: async () => row ? [Object.assign(row, change, { attempts: Number(row.attempts) + 1 })] : [] };
       }
       if (row) Object.assign(row, change);
-      return Promise.resolve();
+      return { returning: async () => row ? [{ id: row.id }] : [] };
     } }) }),
-    delete: () => ({ where: async () => { rows.clear(); } }),
+    delete: () => ({ where: () => ({ returning: async () => {
+      const row = rows.values().next().value;
+      rows.clear();
+      return row ? [{ id: row.id }] : [];
+    } }) }),
   });
 });
 

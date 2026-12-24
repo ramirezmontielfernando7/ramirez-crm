@@ -85,9 +85,7 @@ export function OptOutSettings() {
       <CardHeader>
         <CardTitle>Bajas por WhatsApp</CardTitle>
         <CardDescription>
-          Si un cliente escribe SOLO una de estas palabras (por ejemplo «BAJA»), queda como «No acepta
-          mensajes masivos» (opt_out), se anota en su línea de tiempo y ninguna campaña futura le llega.
-          «Quiero cancelar mi cita» no da de baja a nadie: tiene que ser el mensaje completo.
+          Si el mensaje completo coincide con una palabra de baja, como «BAJA», el contacto deja de recibir campañas y la solicitud se registra en su historial. Una frase como «Quiero cancelar mi cita» no activa la baja.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">

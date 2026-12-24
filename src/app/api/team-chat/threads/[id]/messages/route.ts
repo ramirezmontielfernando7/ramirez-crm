@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/bounded-body";
 import { z } from "zod";
 import { apiError, withAuth } from "@/lib/api";
 import { TEAM_ATTACHMENT_MAX_BYTES, TEAM_MESSAGE_MAX, TEAM_PAGE_MAX } from "@/lib/team-chat";
@@ -86,7 +87,9 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
     } else {
       let raw: unknown;
       try {
-        raw = await req.json();
+        const read = await boundedJson(req);
+        if (!read.ok) return read.response;
+        raw = read.data;
       } catch {
         return apiError(422, "invalid_body", "El body debe ser JSON válido");
       }
