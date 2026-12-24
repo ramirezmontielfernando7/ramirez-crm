@@ -1,4 +1,4 @@
-import { apiError } from "@/lib/api";
+import { apiError, sessionUnavailable } from "@/lib/api";
 import { logger } from "@/lib/log";
 import { clientIp } from "@/lib/rate-limit";
 import { currentPlatformAdmin, type PlatformAdmin } from "./admins";
@@ -16,7 +16,9 @@ export function withPlatformAdmin<Args extends unknown[]>(
   handler: (admin: PlatformAdmin, ip: string, req: Request, ...args: Args) => Promise<Response>
 ): (req: Request, ...args: Args) => Promise<Response> {
   return async (req: Request, ...args: Args) => {
-    const admin = await currentPlatformAdmin();
+    const result = await currentPlatformAdmin().catch((error: unknown) => sessionUnavailable(error));
+    if (result instanceof Response) return result;
+    const admin = result;
     if (!admin) return new Response(null, { status: 404 });
     try {
       return await handler(admin, clientIp(req.headers), req, ...args);
