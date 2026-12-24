@@ -18,7 +18,7 @@ import { EXTRA_TOOLS } from "@/server/ai-connector/extra-tools";
 import { KNOWLEDGE_TOOLS } from "@/server/ai-connector/knowledge-tools";
 import { LIBRARY_TOOLS } from "@/server/ai-connector/library-tools";
 import { getConnectorSettings } from "@/server/ai-connector/settings";
-import { withDailySend } from "@/server/ai-connector/daily-send";
+import { unconfirmedSend, withDailySend } from "@/server/ai-connector/daily-send";
 import {
   aiNumberChat,
   aiNumberMessages,
@@ -78,6 +78,8 @@ export type ToolOutcome = {
   contactId?: string | null;
   /** true = la herramienta respondió «no encontrado» o similar. */
   isError?: boolean;
+  /** Se desconoce si el proveedor aceptó el envío. */
+  unconfirmed?: boolean;
   /** Para la bitácora: `limited` = tope diario; `denied` = no le toca. */
   outcome?: "limited" | "denied";
   /** DF-07: la herramienta ya dejó su fila en la bitácora (la reserva del envío). */
@@ -539,6 +541,7 @@ const sendMessage: ToolSpec<z.infer<typeof sendMessageArgs>> = {
           ...ids,
         };
       } catch (err) {
+        if (err instanceof SendError && err.timedOut) return unconfirmedSend(ids);
         if (err instanceof SendError) return fail(err.message, `no se envió (${err.code})`, ids);
         throw err;
       }

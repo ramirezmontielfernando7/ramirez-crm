@@ -95,6 +95,9 @@ jobs:
       # el primero, arreglar tres cosas costaría tres vueltas de ida y vuelta a
       # alguien que no puede reproducirlas en su máquina. Una corrida, la lista
       # completa.
+      - name: Pruebas de disponibilidad y publicación
+        run: node scripts/operacion.test.mjs
+
       - name: typecheck
         run: pnpm typecheck
 

@@ -5,13 +5,18 @@ import { checkDbRole, lastDbRoleCheck } from "@/server/db-role-check";
 
 export const dynamic = "force-dynamic";
 
+// Evitar que un proxy devuelva un 200 antiguo durante una incidencia.
+function healthResponse(body: unknown, status = 200) {
+  return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+}
+
 export async function GET(req: Request) {
   // Operación 1: apagándose, el contenedor deja de decirse sano (no se
   // consulta la base: sus pools están por cerrarse).
   if (isShuttingDown()) {
-    return Response.json(
+    return healthResponse(
       { ok: false, error: { code: "shutting_down", message: "Apagándose" } },
-      { status: 503 }
+      503
     );
   }
   try {
@@ -32,21 +37,21 @@ export async function GET(req: Request) {
     const { commit, verified } = resolveCommit();
     // DF-12: aislamiento entre empresas activo en la base (solo sí/no).
     // Los orquestadores pueden verificar el rol sin cambiar el contrato de salud básico.
-    const ready = new URL(req.url).searchParams.get("ready") === "1";
+    const ready = process.env.DB_ROLE_STRICT === "true" || new URL(req.url).searchParams.get("ready") === "1";
     const role = ready ? await checkDbRole() : lastDbRoleCheck();
-    if ((ready || process.env.DB_ROLE_STRICT === "true") && !role?.safe) {
-      return Response.json({ ok: false, rls: false, error: { code: "db_role_unverified" } }, { status: 503 });
+    if (ready && !role?.safe) {
+      return healthResponse({ ok: false, rls: false, error: { code: "db_role_unverified" } }, 503);
     }
-    return Response.json({
+    return healthResponse({
       ok: true,
       version: APP_VERSION,
       ...(commit ? { commit, commitVerified: verified } : {}),
       ...(role ? { rls: role.safe } : {}),
     });
   } catch {
-    return Response.json(
+    return healthResponse(
       { ok: false, error: { code: "db_unavailable", message: "Base de datos no disponible" } },
-      { status: 503 }
+      503
     );
   }
 }

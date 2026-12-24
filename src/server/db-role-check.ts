@@ -44,9 +44,15 @@ export async function checkDbRole(): Promise<DbRoleCheck | null> {
             and c.relname in ('contact', 'conversation', 'message', 'lead', 'organization')
             and c.relrowsecurity and c.relforcerowsecurity
             and p.polname = 'aislamiento_por_organizacion' and p.polcmd = '*'
+            and pg_catalog.row_security_active(c.oid)
             and p.polqual is not null and p.polwithcheck is not null
+            and exists (
+              select 1 from pg_catalog.unnest(p.polroles) as roles(role_oid)
+              where case when role_oid = 0 then true
+                         else pg_catalog.pg_has_role(role_oid, 'USAGE') end
+            )
         ) as policies
-      from pg_roles r where r.rolname = current_user
+      from pg_catalog.pg_roles r where r.rolname = current_user
     `;
   } catch (err) {
     log.error("no se pudo comprobar con qué usuario conecta la app a la base", { err });
@@ -58,7 +64,7 @@ export async function checkDbRole(): Promise<DbRoleCheck | null> {
     log.warn(message);
     return null;
   }
-  const result: DbRoleCheck = { user: row.user, superuser: row.superuser, bypassRls: row.bypass, safe: !row.superuser && !row.bypass && row.policies === true };
+  const result: DbRoleCheck = { user: row.user, superuser: row.superuser, bypassRls: row.bypass, safe: row.superuser === false && row.bypass === false && row.policies === true };
   globalForCheck.__voceroDbRole = result;
   if (!result.safe) {
     const msg = !row.superuser && !row.bypass

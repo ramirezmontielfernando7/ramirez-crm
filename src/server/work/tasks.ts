@@ -100,6 +100,16 @@ async function getTask(v: Viewer, id: string): Promise<Row | null> {
   return row ?? null;
 }
 
+/** Conciliar una creación interrumpida sin recrear una tarea que pudo eliminarse. */
+export async function createdTaskIds(v: Viewer, ids: string[]): Promise<Set<string>> {
+  const t = schema.workTask;
+  const rows = await getDb()
+    .select({ id: t.id })
+    .from(t)
+    .where(scoped(t.organizationId, v.access.organizationId, visibleTo(v), eq(t.createdBy, v.access.userId), inArray(t.id, ids)));
+  return new Set(rows.map(row => row.id));
+}
+
 export class TaskInputError extends Error {
   constructor(
     readonly code: "invalid_assignee" | "invalid_link" | "duplicate_id",

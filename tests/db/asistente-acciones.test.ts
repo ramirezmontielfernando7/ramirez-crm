@@ -162,6 +162,20 @@ describe("asistente — enviar mensajes solo con «Aplicar»", () => {
     expect(r.ok && r.proposals[0]?.result).toMatch(/ventana/i);
   });
 
+  it("un timeout queda sin confirmar y consultar o repetir la propuesta no reenvía", async () => {
+    const { SendError } = await import("@/server/inbox/send");
+    const timeout = new SendError("meta_unavailable", "Tiempo agotado");
+    timeout.timedOut = true;
+    send.sendText.mockRejectedValueOnce(timeout);
+    const { threadId, messageId } = await respuesta(envio());
+    const run = (action: "apply" | "check") => runWithOrganization(A.id, () =>
+      resolveProposals({ session: session(), threadId, messageId, action }));
+    expect(await run("apply")).toMatchObject({ ok: true, proposals: [{ status: "unconfirmed" }] });
+    expect(await run("check")).toMatchObject({ ok: true, proposals: [{ status: "unconfirmed" }] });
+    expect(await run("apply")).toMatchObject({ ok: false, status: 409 });
+    expect(send.sendText).toHaveBeenCalledOnce();
+  });
+
   it("con el envío apagado en la empresa (tope 0) no sale nada", async () => {
     await runWithOrganization(A.id, () => saveConnectorSettings(A.id, ownerId, { enabled: true, allowedRoles: ["coordinador", "asesor"], dailyMessageLimit: 0 }));
     try {
@@ -223,4 +237,19 @@ it("el reintento de una tarea del asistente conserva el ID aunque se perdiera la
   });
   const rows = await sys().select({ id: schema.workTask.id }).from(schema.workTask).where(eq(schema.workTask.organizationId, A.id));
   expect(rows).toEqual([{ id }]);
+});
+
+it("una reserva anterior sin confirmación se concilia con la tarea propia sin crear otra", async () => {
+  const p: AssistantProposal = {
+    id: "p1", tool: "create_task", label: "Revisar", args: { title: "Revisar" }, status: "failed",
+    result: "Resultado por verificar. Comprueba el CRM antes de repetir esta acción.",
+  };
+  const { threadId, messageId } = await respuesta([p]);
+  const id = proposalTaskId(A.id, messageId, p.id);
+  const check = () => runWithOrganization(A.id, () =>
+    resolveProposals({ session: session(), threadId, messageId, action: "check" }));
+  expect(await check()).toMatchObject({ ok: true, proposals: [{ status: "failed" }] });
+  await sys().insert(schema.workTask).values({ id, title: "Revisar", organizationId: A.id, createdBy: ownerId });
+  expect(await check()).toMatchObject({ ok: true, proposals: [{ status: "applied" }] });
+  expect(await check()).toMatchObject({ ok: true, proposals: [{ status: "applied" }] });
 });

@@ -5,7 +5,7 @@ import { getDb, schema } from "@/lib/db";
 import { companyChat, scoped, scopedContacts } from "@/lib/db/tenant";
 import { logActivitySafe } from "@/server/activity/log";
 import { getConnectorSettings } from "@/server/ai-connector/settings";
-import { withDailySend } from "@/server/ai-connector/daily-send";
+import { unconfirmedSend, withDailySend } from "@/server/ai-connector/daily-send";
 import type { ToolContext, ToolOutcome, ToolSpec } from "@/server/ai-connector/tools";
 import { getContactById } from "@/server/contacts";
 import { publish } from "@/server/events/bus";
@@ -325,6 +325,7 @@ const sendTemplateTool: ToolSpec<z.infer<typeof sendTemplateArgs>> = {
           ...ids,
         };
       } catch (err) {
+        if (err instanceof SendError && err.timedOut) return unconfirmedSend(ids);
         if (err instanceof TemplateError || err instanceof SendError) {
           return fail(err.message, `no se envió (${err.code})`, ids);
         }
@@ -470,6 +471,7 @@ const sendMaterialTool: ToolSpec<z.infer<typeof sendMaterialArgs>> = {
           ...ids,
         };
       } catch (err) {
+        if (err instanceof SendError && err.timedOut) return unconfirmedSend(ids);
         if (err instanceof KnowledgeDeliveryError || err instanceof MediaValidationError || err instanceof SendError) {
           return fail(err.message, "no se envió", ids);
         }
