@@ -1,3 +1,4 @@
+import { boundedText } from "@/lib/bounded-body";
 import { after } from "next/server";
 import { getEnv, isMockEnabled } from "@/lib/env";
 import {
@@ -58,7 +59,8 @@ export async function POST(req: Request, { params }: Params) {
     return new Response(null, { status: 503, headers: { "Retry-After": "5" } });
   }
 
-  const rawBody = await req.text();
+  const rawBody = await boundedText(req, 8 * 1024 * 1024);
+  if (typeof rawBody !== "string") return rawBody;
   const signature = req.headers.get("x-hub-signature-256");
   const check = checkWhatsAppSignature(rawBody, signature, env.META_APP_SECRET, {
     allowUnsignedDev: isMockEnabled(),

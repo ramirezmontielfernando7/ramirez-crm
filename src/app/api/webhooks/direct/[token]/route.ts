@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/bounded-body";
 import { after } from "next/server";
 import { parseDeviceMessages } from "@/lib/direct-inbound";
 import { logger } from "@/lib/log";
@@ -30,7 +31,10 @@ export async function POST(req: Request, { params }: Params) {
   if (!acceptsWebhooks()) return new Response(null, { status: 503, headers: { "Retry-After": "5" } });
   let body: { event?: unknown; data?: unknown };
   try {
-    body = await req.json();
+    const read = await boundedJson(req, 8 * 1024 * 1024);
+    if (!read.ok) return read.response;
+    if (!read.data || typeof read.data !== "object") return new Response(null, { status: 400 });
+    body = read.data as typeof body;
   } catch {
     return new Response(null, { status: 400 });
   }

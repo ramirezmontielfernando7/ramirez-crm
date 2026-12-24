@@ -73,14 +73,14 @@ jobs:
       AGENDA: ${{ matrix.config.agenda }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # Antes que setup-node, porque su caché necesita pnpm ya instalado.
       # La versión sale de `packageManager` en package.json y no se repite
       # aquí: duplicarla es tenerla desactualizada en uno de los dos lados.
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -110,7 +110,7 @@ jobs:
       # otros tres no ven: Next rechaza exports que no son handlers en un
       # `route.ts`, y eso solo aparece al construir.
       # Caché de Next: sin ella cada build recompila todo desde cero.
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .next/cache
           key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**') }}
@@ -132,7 +132,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -152,9 +152,9 @@ jobs:
       VOCERO_SYSTEM_DB_PASSWORD: system-ci-password-0123456789
       DB_TENANT_STRICT: "true"
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -174,9 +174,9 @@ jobs:
       CAMPAIGNS: "on"
       AGENDA: "on"
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -218,7 +218,7 @@ jobs:
             # Tech Provider: «Conectar con Facebook» (Registro insertado).
             echo "META_EMBEDDED_SIGNUP_CONFIG_ID=555444333"
           } > .env
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .next/cache
           key: next-e2e-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**') }}
@@ -231,7 +231,7 @@ jobs:
           pnpm build
       - name: empaquetar .next
         run: tar --exclude=.next/cache -cf next-build.tar .next
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: next-build
           path: next-build.tar
@@ -278,7 +278,7 @@ jobs:
             scripts: ""
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -291,9 +291,9 @@ jobs:
       CAMPAIGNS: "on"
       AGENDA: "on"
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -304,7 +304,7 @@ jobs:
       - name: versión de Playwright
         id: pw
         run: echo "v=$(pnpm exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         id: pwcache
         with:
           path: ~/.cache/ms-playwright
@@ -353,7 +353,7 @@ jobs:
             # Tech Provider: «Conectar con Facebook» (Registro insertado).
             echo "META_EMBEDDED_SIGNUP_CONFIG_ID=555444333"
           } > .env
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: next-build
       - name: desempaquetar .next

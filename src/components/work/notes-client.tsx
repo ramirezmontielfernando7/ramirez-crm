@@ -87,10 +87,13 @@ export function NotesClient({ initialNoteId, draftLink }: { initialNoteId: strin
   // `?nota=<id>`: abrir esa nota (también la de un chat, si se puede ver).
   useEffect(() => {
     if (!initialNoteId) return;
+    let live = true;
     void fetchJson<{ note: NoteDto }>(`/api/work/notes/${encodeURIComponent(initialNoteId)}`).then((res) => {
+      if (!live) return;
       if (res.ok) changeNote({ kind: "note", note: res.data.note });
       else setLinkError(res.status === 404 ? "Esa nota no existe o no la puedes ver" : res.error);
     });
+    return () => { live = false; };
   }, [initialNoteId, changeNote]);
 
   function replace(note: NoteDto) {
@@ -304,8 +307,23 @@ function NoteEditor({
       event.preventDefault();
       event.returnValue = true;
     };
+    // Next cambia de pantalla sin descargar la página. Interceptar solo
+    // enlaces internos que desmontan el editor en esta misma pestaña.
+    const leave = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const anchor = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+      if (!anchor || anchor.hasAttribute("download") || (anchor.target && anchor.target !== "_self")) return;
+      if (anchor.origin !== location.origin || (anchor.pathname === location.pathname && anchor.search === location.search)) return;
+      if (!saving && window.confirm("Hay cambios sin guardar. ¿Descartarlos y salir de la nota?")) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    document.addEventListener("click", leave, true);
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
+    return () => {
+      document.removeEventListener("click", leave, true);
+      window.removeEventListener("beforeunload", warn);
+    };
   }, [dirty, saving, editor]);
 
   const retry = useRef<{ key: string; id: string } | null>(null);
@@ -328,6 +346,7 @@ function NoteEditor({
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    if (saving || !editable) return;
     if (!title.trim() && !body.trim()) {
       setError("Escribe algo en la nota");
       return;
@@ -360,8 +379,12 @@ function NoteEditor({
   }
 
   async function remove() {
-    if (!note || !window.confirm("¿Borrar esta nota? No se puede deshacer.")) return;
+    if (!note || saving || !window.confirm(dirty
+      ? "¿Borrar esta nota y descartar tus cambios sin guardar? No se puede deshacer."
+      : "¿Borrar esta nota? No se puede deshacer.")) return;
+    setSaving(true);
     const res = await fetchJson(`/api/work/notes/${note.id}`, { method: "DELETE" });
+    setSaving(false);
     if (!res.ok) {
       setError(res.error);
       return;

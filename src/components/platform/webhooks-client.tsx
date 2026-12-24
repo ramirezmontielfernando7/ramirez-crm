@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import type { failedWebhookSummary } from "@/server/webhooks/inbox";
 import { api, fecha } from "./api";
 
 /**
@@ -36,20 +39,101 @@ const REASON_LABEL: Record<string, string> = {
   org_deleted: "Su organización está borrada",
 };
 
+type Snapshot = {
+  groups: Group[];
+  total: number;
+  retentionDays: number;
+  maxRows: number;
+  failed: Awaited<ReturnType<typeof failedWebhookSummary>>;
+};
+
 export function WebhooksClient() {
-  const [data, setData] = useState<{ groups: Group[]; total: number; retentionDays: number; maxRows: number } | null>(null);
+  const [data, setData] = useState<Snapshot | null>(null);
+  const [offset, setOffset] = useState(0);
+  const [revision, setRevision] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    void api<{ groups: Group[]; total: number; retentionDays: number; maxRows: number }>("/api/platform/webhooks").then((r) => {
+    let canceled = false;
+    void api<Snapshot>(`/api/platform/webhooks?offset=${offset}`).then((r) => {
+      if (canceled) return;
       if (r.data) setData(r.data);
       else setError(r.error);
+    }).catch(() => {
+      if (!canceled) setError("No se pudo consultar la bandeja. Revisa tu conexión.");
     });
-  }, []);
+    return () => { canceled = true; };
+  }, [offset, revision]);
 
-  if (!data) return <p className={error ? "text-sm text-destructive" : "text-sm text-text-2"}>{error ?? "Cargando…"}</p>;
+  function load(next: number) {
+    setError(null);
+    setSelected(null);
+    setData(null);
+    setOffset(next);
+    setRevision((v) => v + 1);
+  }
+
+  async function retry(id: string, form: HTMLFormElement) {
+    if (busy) return;
+    const password = new FormData(form).get("password");
+    form.reset();
+    setBusy(true);
+    setNotice("");
+    setError(null);
+    try {
+      const r = await api("/api/platform/webhooks", {
+        method: "POST", body: JSON.stringify({ id, password, confirmed: true }),
+      });
+      if (!r.ok) return setError(r.error);
+      setNotice("Reintento en cola. Actualiza la lista para comprobar el resultado.");
+      load(0);
+    } catch {
+      setError("No se confirmó el reintento. Actualiza la lista antes de continuar.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!data) return error
+    ? <div><p role="alert">{error}</p><Button onClick={() => load(offset)}>Reintentar</Button></div>
+    : <p className="text-sm text-text-2">Cargando…</p>;
+  const failed = data.failed;
   return (
     <div className="space-y-3" data-testid="platform-webhooks">
+      <section className="space-y-2 rounded-md border bg-card p-3 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">Procesamiento de eventos</h2>
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => { setNotice(""); load(offset); }}>Actualizar</Button>
+        </div>
+        <p>En cola o en curso: {failed.pending}{failed.oldestPendingMs !== null && ` · Antigüedad máxima: ${Math.floor(failed.oldestPendingMs / 60_000)} min`}</p>
+        {failed.events.length > 0 && <p role="alert" className="text-warning-text">Hay eventos con intentos agotados. Se eliminan a los {failed.retentionDays} días de su recepción.</p>}
+        {notice && <p role="status">{notice}</p>}
+        {failed.events.map((e) => (
+          <div key={e.id} className="space-y-1 border-t pt-2">
+            <p className="break-all">{SOURCE_LABEL[e.source] ?? e.source} · {fecha(e.receivedAt)} · {e.id}</p>
+            <p>{e.reason} · Intentos: {e.attempts}</p>
+            {!e.canRetry ? <p className="text-text-2">Revisión manual necesaria. Reintento no disponible.</p>
+              : selected !== e.id ? <Button size="sm" disabled={busy} onClick={() => { setSelected(e.id); setError(null); }}>Revisar reintento</Button>
+              : <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); void retry(e.id, event.currentTarget); }}>
+                <label className="block"><input type="checkbox" required /> Corregí la causa y verifiqué que la operación no se aplicó.</label>
+                <label className="block">Contraseña de administrador<Input name="password" type="password" autoComplete="current-password" required maxLength={200} /></label>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" type="submit" disabled={busy}>Reintentar una vez</Button>
+                  <Button size="sm" type="button" variant="secondary" disabled={busy} onClick={() => { setSelected(null); setError(null); }}>Cancelar</Button>
+                </div>
+                {error && <p role="alert" className="text-danger-text">{error}</p>}
+              </form>}
+          </div>
+        ))}
+        <div className="flex gap-2">
+          {offset > 0 && <Button disabled={busy} onClick={() => load(offset - 50)}>Anteriores</Button>}
+          {failed.hasMore && <Button disabled={busy} onClick={() => load(offset + 50)}>Siguientes</Button>}
+        </div>
+      </section>
+      <h2 className="font-semibold">Eventos sin organización</h2>
       <p className="text-xs text-text-3">
         {data.total.toLocaleString("es-MX")} evento(s) guardados · se borran a los {data.retentionDays} días · tope{" "}
         {data.maxRows.toLocaleString("es-MX")}. Solo la llave y cuándo llegó: el contenido no se muestra.

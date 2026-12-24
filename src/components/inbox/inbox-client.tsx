@@ -21,6 +21,7 @@ import { numberColorFor, numberLabelFor, useWhatsAppNumbers } from "@/components
 import { useEvents } from "@/components/use-events";
 import { ConversationList } from "./conversation-list";
 import { MessageThread } from "./message-thread";
+import { refreshWindow } from "@/lib/message-window";
 import { createChatDrafts } from "@/lib/chat-drafts";
 import { Composer } from "./composer";
 import { contactLabel } from "@/lib/phone-search";
@@ -448,17 +449,21 @@ export function InboxClient({
   const historyRequest = useRef(0);
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const olderRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => olderRequest.current?.abort(), [selectedId]);
   const firstLoaded = useRef<string | null>(null);
   const fetchOlder = useCallback(async () => {
     const id = selectedIdRef.current;
     const before = firstLoaded.current;
-    if (!id || !before || loadingOlder) return;
+    if (!id || !before || loadingOlder || olderRequest.current) return;
+    const controller = new AbortController();
+    olderRequest.current = controller;
     setLoadingOlder(true);
     try {
       const r = await fetchJson<{ messages: MessageDto[]; hasOlder: boolean }>(
-        `/api/conversations/${id}/messages?history=page&before=${encodeURIComponent(before)}`
+        `/api/conversations/${id}/messages?history=page&before=${encodeURIComponent(before)}`, { signal: controller.signal }
       );
-      if (selectedIdRef.current !== id || before !== firstLoaded.current) return;
+      if (controller.signal.aborted || selectedIdRef.current !== id || before !== firstLoaded.current) return;
       if (!r.ok) {
         setHeaderNotice("No pudimos cargar los mensajes anteriores. Intenta de nuevo.");
         return;
@@ -469,7 +474,12 @@ export function InboxClient({
         const ids = new Set(current.map((m) => m.id));
         return [...r.data.messages.filter((m) => !ids.has(m.id)), ...current];
       });
-    } finally { setLoadingOlder(false); }
+    } finally {
+      if (olderRequest.current === controller) {
+        olderRequest.current = null;
+        setLoadingOlder(false);
+      }
+    }
   }, [loadingOlder]);
   /** true solo si el historial de ESE chat llegó y se pintó. */
   const refetchMessages = useCallback(async (conversationId: string): Promise<boolean> => {
@@ -500,10 +510,7 @@ export function InboxClient({
         firstLoaded.current = first ?? null;
         setHasOlder(true);
       }
-      setMessages((current) => {
-        const index = current.findIndex((m) => m.id === first);
-        return index > 0 ? [...current.slice(0, index), ...data.messages] : data.messages;
-      });
+      setMessages((current) => refreshWindow(current, data.messages));
     }
     return true;
   }, []);
@@ -561,6 +568,9 @@ export function InboxClient({
       setSelectedId(id);
       setReplying(null);
       setOpenConv(conv ?? conversationsRef.current?.find((c) => c.id === id) ?? null);
+      olderRequest.current?.abort();
+      olderRequest.current = null;
+      setLoadingOlder(false);
       firstLoaded.current = null;
       setHasOlder(false);
       setMessages([]);

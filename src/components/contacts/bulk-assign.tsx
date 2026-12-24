@@ -1,5 +1,7 @@
 "use client";
 
+import { batchDate } from "@/lib/operation-date";
+
 import { useState } from "react";
 import { fetchJson, jsonInit } from "@/lib/fetch-json";
 import type { BulkOptions } from "@/lib/contact-bulk";
@@ -86,7 +88,7 @@ export function BulkAssign({ filters, assignees, tags, stages, options, selected
       <label className="block">Base importada
         <select className={field} value={batch} onChange={e => setBatch(e.target.value)}>
           <option value="">Todas las bases</option>
-          {options.batches.map(b => <option key={b.id} value={b.id}>{b.fileName} · {new Date(b.createdAt).toLocaleString("es-MX")} · {fmt(b.memberCount)}</option>)}
+          {options.batches.map(b => <option key={b.id} value={b.id}>{b.fileName} · {batchDate(b.createdAt)} · {fmt(b.memberCount)}</option>)}
         </select>
       </label>
       <details className="rounded-lg border p-3">

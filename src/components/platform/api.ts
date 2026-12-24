@@ -111,7 +111,7 @@ export type AuditEntry = {
 export async function api<T>(
   url: string,
   init?: RequestInit
-): Promise<{ ok: boolean; status: number; data: T | null; error: string | null }> {
+): Promise<{ ok: boolean; status: number; data: T | null; error: string | null; conflict?: T | null }> {
   const res = await fetch(url, {
     ...init,
     headers: init?.body ? { "content-type": "application/json" } : undefined,
@@ -121,6 +121,7 @@ export async function api<T>(
     ok: res.ok,
     status: res.status,
     data: res.ok ? json : null,
+    conflict: res.status === 409 ? json : null,
     error: res.ok ? null : json?.error?.message ?? `Error ${res.status}`,
   };
 }

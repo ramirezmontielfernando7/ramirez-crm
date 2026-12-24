@@ -76,14 +76,30 @@ export async function requesterInfo(organizationId: string, userId: string) {
   return { org: org ?? { id: organizationId, name: "(sin nombre)" }, user: who ?? null };
 }
 
-export async function listPlatformRequests(opts: { status?: RequestStatus; limit?: number; offset?: number; oldest?: boolean } = {}): Promise<RequestDto[]> {
+export async function listPlatformRequests(opts: { status?: RequestStatus; limit?: number; offset?: number; oldest?: boolean; after?: string } = {}): Promise<RequestDto[]> {
   const order = opts.oldest ? asc : desc;
-  const q = sys().select().from(schema.platformRequest);
-  const rows = await (opts.status ? q.where(eq(schema.platformRequest.status, opts.status)) : q)
-    .orderBy(order(schema.platformRequest.createdAt), order(schema.platformRequest.id))
-    .offset(opts.offset ?? 0)
+  const a = schema.platformRequest;
+  const cursor = opts.after ? sys().select({ at: a.createdAt, id: a.id }).from(a).where(eq(a.id, opts.after)) : undefined;
+  const key = sql`(${a.createdAt}, ${a.id})`;
+  const rows = await sys().select().from(a).where(and(
+    opts.status ? eq(a.status, opts.status) : undefined,
+    cursor ? (opts.oldest ? sql`${key} > ${cursor}` : sql`${key} < ${cursor}`) : undefined,
+  ))
+    .orderBy(order(a.createdAt), order(a.id))
+    .offset(cursor ? 0 : opts.offset ?? 0)
     .limit(Math.min(opts.limit ?? 200, 500));
   return rows.map(toDto);
+}
+
+export async function platformRequestById(id: string) {
+  const [row] = await sys().select().from(schema.platformRequest).where(eq(schema.platformRequest.id, id));
+  return row ? toDto(row) : null;
+}
+
+export async function requestTotal(status?: RequestStatus) {
+  const [row] = await sys().select({ n: count() }).from(schema.platformRequest)
+    .where(status ? eq(schema.platformRequest.status, status) : undefined);
+  return row?.n ?? 0;
 }
 
 /** Cuántas hay sin atender (nuevas + en proceso), para la insignia de la pestaña. */

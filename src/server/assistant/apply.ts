@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AssistantMessageMeta, AssistantProposal } from "@/lib/assistant-engine";
 import type { SessionContext } from "@/lib/auth/session";
 import { logger } from "@/lib/log";
@@ -40,35 +41,35 @@ export async function resolveProposals(input: {
     if (!meta.proposals.some(chosen)) return { ok: false, status: 409, code: "nothing_pending", message: "Esos cambios ya se aplicaron o se descartaron." };
 
     const tools = input.action === "apply" ? await assistantTools(session) : null;
-    // Reservar antes de ejecutar. Si cae el proceso, la propuesta queda
-    // fuera del conjunto pendiente hasta comprobar el efecto en el CRM.
-    const selected = new Set(meta.proposals.filter(chosen).map((p) => p.id));
-    const reserved: AssistantMessageMeta = {
-      ...meta,
-      proposals: meta.proposals.map((p) => chosen(p) ? {
-        ...p, status: input.action === "cancel" ? "cancelled" : "failed",
-        ...(input.action === "apply" ? { result: "Resultado por verificar. Comprueba el CRM antes de repetir esta acción." } : {}),
-      } : p),
-    };
     const conflict = { ok: false, status: 409, code: "proposal_changed", message: "La respuesta cambió. Actualiza el chat y comprueba los cambios." } as const;
-    if (!(await saveAnswerMeta(session.organizationId, input.threadId, input.messageId, reserved, meta))) return conflict;
-    if (input.action === "cancel") return { ok: true, proposals: reserved.proposals! };
-    for (const p of meta.proposals) {
-      if (!chosen(p)) continue;
+    const save = (next: AssistantMessageMeta, expected: AssistantMessageMeta) =>
+      saveAnswerMeta(session.organizationId, input.threadId, input.messageId, next, expected);
+    if (input.action === "cancel") {
+      const proposals = meta.proposals.map((p) => chosen(p) ? { ...p, status: "cancelled" as const } : p);
+      if (!(await save({ ...meta, proposals }, meta))) return conflict;
+      return { ok: true, proposals };
+    }
+
+    async function perform(p: AssistantProposal) {
       const tool = tools?.write.find((t) => t.name === p.tool);
       if (!tool) {
         p.status = "failed";
         p.result = "Ya no tienes permiso para este cambio.";
-        continue;
+        return;
       }
       try {
         const parsed = tool.parse.safeParse(p.args);
         if (!parsed.success) {
           p.status = "failed";
           p.result = "Los datos del cambio ya no son válidos.";
-          continue;
+          return;
         }
-        const out = await tool.run(assistantContext(session), parsed.data);
+        const context = assistantContext(session);
+        if (p.tool === "create_task") {
+          // ID estable de servidor. Ningún parámetro del modelo puede elegirlo.
+          context.taskId = proposalTaskId(session.organizationId, input.messageId, p.id);
+        }
+        const out = await tool.run(context, parsed.data);
         if (out.isError) {
           p.status = "failed";
           p.result = String((out.data as { error?: unknown }).error ?? out.summary ?? "No se pudo aplicar.").slice(0, 200);
@@ -82,21 +83,44 @@ export async function resolveProposals(input: {
         p.result = "Resultado por verificar. Comprueba el CRM antes de repetir esta acción.";
       }
     }
-    // Si otra réplica resolvió otra propuesta, conservar su resultado.
-    let previous = reserved;
-    for (let retry = 0; retry < 4; retry++) {
-      const proposals = previous.proposals!.map((p) =>
-        selected.has(p.id) ? meta.proposals!.find((x) => x.id === p.id)! : p
-      );
-      if (await saveAnswerMeta(session.organizationId, input.threadId, input.messageId, { ...previous, proposals }, previous)) {
-        return { ok: true, proposals };
+
+    // Reservar solo la siguiente acción y cerrar cada resultado antes de
+    // continuar. Si cae el proceso, las demás siguen pendientes.
+    let current = meta;
+    for (const original of meta.proposals.filter(chosen)) {
+      const target = current.proposals?.find(p => p.id === original.id);
+      if (!target || !chosen(target)) return conflict;
+      const reserved = {
+        ...current,
+        proposals: current.proposals!.map(p => p.id === target.id ? {
+          ...p, status: "failed" as const,
+          result: "Resultado por verificar. Comprueba el CRM antes de repetir esta acción.",
+        } : p),
+      };
+      if (!(await save(reserved, current))) return conflict;
+      const result = { ...target };
+      await perform(result);
+      let previous: AssistantMessageMeta = reserved;
+      for (let retry = 0; ; retry++) {
+        const proposals = previous.proposals!.map(p => p.id === target.id ? result : p);
+        const next = { ...previous, proposals };
+        if (await save(next, previous)) {
+          current = next;
+          break;
+        }
+        if (retry >= 3) return conflict;
+        const latest = await getAnswerMeta(session.organizationId, session.userId, input.threadId, input.messageId);
+        if (!latest?.proposals) return conflict;
+        previous = latest;
       }
-      const latest = await getAnswerMeta(session.organizationId, session.userId, input.threadId, input.messageId);
-      if (!latest?.proposals) return conflict;
-      previous = latest;
     }
-    return conflict;
+    return { ok: true, proposals: current.proposals! };
   } finally {
     enCurso.delete(key);
   }
+}
+
+export function proposalTaskId(org: string, message: string, proposal: string): string {
+  const id = createHash("sha256").update(JSON.stringify([org, message, proposal])).digest("hex");
+  return "tsk_" + id.slice(0, 20);
 }

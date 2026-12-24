@@ -94,7 +94,7 @@ export async function requestWhatsappConnection(input: {
 
 /** La última solicitud de esta organización (cuándo y de qué tipo), o null si nunca pidió. */
 export async function lastConnectionRequest(organizationId: string): Promise<{ at: string; kind: ConnectionRequestKind } | null> {
-  const rows = await listPlatformAudit({ organizationId, limit: 100 });
+  const rows = await listPlatformAudit({ organizationId, action: "connection.requested", limit: 1 });
   const hit = rows.find((r) => r.action === "connection.requested");
   if (!hit) return null;
   const tipo = (hit.detail as { tipo?: unknown } | null)?.tipo;

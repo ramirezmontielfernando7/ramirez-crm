@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/bounded-body";
 import { z } from "zod";
 import { requireSession, UnauthorizedError, type SessionContext } from "@/lib/auth/session";
 import { can, type Permission } from "@/lib/auth/permissions";
@@ -92,7 +93,9 @@ export async function parseBody<T>(
 ): Promise<{ ok: true; data: T } | { ok: false; response: Response }> {
   let raw: unknown;
   try {
-    raw = await req.json();
+    const read = await boundedJson(req);
+    if (!read.ok) return read;
+    raw = read.data;
   } catch {
     return {
       ok: false,

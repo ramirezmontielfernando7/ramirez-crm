@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/bounded-body";
 import { apiError } from "@/lib/api";
 import { splitFormToken } from "@/lib/forms";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
@@ -30,7 +31,9 @@ export async function POST(req: Request, { params }: Params) {
   }
   let body: unknown;
   try {
-    body = await req.json();
+    const read = await boundedJson(req);
+    if (!read.ok) return read.response;
+    body = read.data;
   } catch {
     return apiError(400, "bad_json", "No se pudo leer el envío.");
   }

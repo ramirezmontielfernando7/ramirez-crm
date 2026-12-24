@@ -63,6 +63,7 @@ export async function chatJsonForOrg<T>(
     model?: string;
     effort?: AiEffort;
     timeoutMs?: number;
+    signal?: AbortSignal;
     agentId?: string | null;
     /** Qué función responde (por defecto, la que corresponde a `kind`). */
     use?: AiUse;
@@ -99,6 +100,7 @@ export async function chatJsonForOrg<T>(
     log.error("no se pudo resolver el modelo de la organización; se usa el de la instancia", { org: organizationId, tipo: kind, err });
   }
 
+  opts?.signal?.throwIfAborted();
   const budget = reservationBudget(messages);
   const now = new Date();
   const reservado = true;

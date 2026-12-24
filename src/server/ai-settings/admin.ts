@@ -16,7 +16,7 @@ import { currentPeriod } from "@/server/ai-quota/quota";
 import { recordPlatformAudit, type AuditActor } from "@/server/platform-admin/audit";
 import { PlatformError } from "@/server/platform-admin/organizations";
 import { clearLegacyAssistantLimit } from "@/server/limits";
-import { getOrgAiState, orgEstSpend, saveOrgAiOverrides, type OrgAiOverrides, type OrgAiPatch } from "./org";
+import { getOrgAiState, orgSpendSnapshot, saveOrgAiOverrides, type OrgAiOverrides, type OrgAiPatch } from "./org";
 import {
   AI_DEFAULT_SCOPES,
   getModelPriceRows,
@@ -180,6 +180,7 @@ export type OrgAiView = {
   inherited: Record<AiFunction, FunctionView> & { monthlyUsdLimit: number | null };
   effective: Record<AiFunction, FunctionView> & { monthlyUsdLimit: number | null };
   spentThisMonth: number;
+  usagePending: boolean;
 };
 
 /** Uno solo por archivo, para que el guardarraíl lo cuente una vez. */
@@ -200,7 +201,7 @@ async function orgName(organizationId: string): Promise<{ id: string; name: stri
 export async function getOrgAiView(organizationId: string, now = new Date()): Promise<OrgAiView> {
   await orgName(organizationId);
   const [state, defaults, spent] = await runWithOrganization(organizationId, () =>
-    Promise.all([getOrgAiState(organizationId), getPlatformAiDefaults(), orgEstSpend(organizationId, currentPeriod(now))])
+    Promise.all([getOrgAiState(organizationId), getPlatformAiDefaults(), orgSpendSnapshot(organizationId, currentPeriod(now), now)])
   );
   const plan = state.plan ? (defaults[state.plan] ?? EMPTY_ROW) : EMPTY_ROW;
   const instance = defaults.instance ?? EMPTY_ROW;
@@ -217,7 +218,8 @@ export async function getOrgAiView(organizationId: string, now = new Date()): Pr
       ...functionsOf([{ origin: "empresa", values: state.overrides }, ...heredadas]),
       monthlyUsdLimit: state.overrides.monthlyUsdLimit ?? planUsd,
     },
-    spentThisMonth: spent,
+    spentThisMonth: spent.usd,
+    usagePending: spent.pending,
   };
 }
 

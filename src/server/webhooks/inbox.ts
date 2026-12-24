@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { and, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, lte, min, or, sql } from "drizzle-orm";
 import { getSystemDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { getEnv } from "@/lib/env";
@@ -142,6 +142,24 @@ export async function processWebhookEvent(id: string, now = new Date()): Promise
   if (!row) return "skipped";
   // Un trabajador cuyo apartado venció no debe modificar el intento siguiente.
   const ownAttempt = and(eq(w.id, id), eq(w.status, "pending"), eq(w.attempts, row.attempts));
+  // La renovación también queda ligada al intento. Una operación lenta no
+  // prolonga la concesión de otro trabajador ni retiene un socket de BD.
+  let refreshing = false;
+  const renew = setInterval(async () => {
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      const next = new Date(Date.now() + LOCK_MS);
+      const [held] = await sys().update(w).set({ lockedUntil: next })
+        .where(and(ownAttempt, lt(w.lockedUntil, next))).returning({ id: w.id });
+      if (!held) clearInterval(renew);
+    } catch {
+      log.warn("no se pudo renovar el apartado del webhook", { id, intento: row.attempts });
+    } finally {
+      refreshing = false;
+    }
+  }, LOCK_MS / 3);
+  renew.unref();
   let failure = "No se pudo descifrar el evento";
   try {
     const opened = openFromStorage(row.payloadCipher, row.payloadIv, row.payloadTag, row.keyVersion);
@@ -153,14 +171,8 @@ export async function processWebhookEvent(id: string, now = new Date()): Promise
     await handler(JSON.parse(opened.value));
   } catch (err) {
     const failed = row.attempts >= MAX_ATTEMPTS;
-    log[failed ? "error" : "warn"](
-      failed
-        ? "un webhook guardado agotó sus intentos: queda como fallido 7 días (Plataforma → revisar el log)"
-        : "un webhook guardado falló al procesarse: se reintentará",
-      { id, fuente: row.source, intento: row.attempts, err }
-    );
     try {
-      await sys()
+      const [saved] = await sys()
         .update(w)
         .set({
           status: failed ? "failed" : "pending",
@@ -170,15 +182,29 @@ export async function processWebhookEvent(id: string, now = new Date()): Promise
             ? "Aviso de Stripe pendiente de conciliación"
             : failure,
         })
-        .where(ownAttempt);
+        .where(ownAttempt).returning({ id: w.id });
+      if (!saved) {
+        log.warn("otro intento ya tomó el webhook", { id, intento: row.attempts });
+        return "skipped";
+      }
+      log[failed ? "error" : "warn"](
+        failed ? "webhook agotado, revisar en Plataforma" : "webhook pendiente de reintento",
+        { id, fuente: row.source, intento: row.attempts, fase: failure },
+      );
     } catch (e) {
       // Sin esto, el apartado vence solo y el trabajador lo retoma.
       log.error("no se pudo reprogramar un webhook guardado", { id, err: e });
     }
     return failed ? "failed" : "retry";
+  } finally {
+    clearInterval(renew);
   }
   try {
-    await sys().delete(w).where(ownAttempt);
+    const [removed] = await sys().delete(w).where(ownAttempt).returning({ id: w.id });
+    if (!removed) {
+      log.warn("otro intento ya tomó el webhook", { id, intento: row.attempts });
+      return "skipped";
+    }
   } catch (err) {
     // Se reprocesará cuando venza el apartado: es idempotente.
     log.warn("webhook procesado pero no se pudo borrar de la bandeja", { id, err });
@@ -213,15 +239,66 @@ export async function dueWebhookEvents(now = new Date(), limit = BATCH): Promise
   return rows.map((r) => r.id);
 }
 
+const recoverable = ["No se pudo descifrar el evento", "No se pudo cargar el manejador del evento"];
+const diagnostics = [...recoverable, "No se pudo procesar el evento", "Aviso de Stripe pendiente de conciliación"];
+const retentionStart = (now: Date) => new Date(now.getTime() - FAILED_RETENTION_DAYS * 86_400_000);
+
+/** Vista para administración. Nunca copiar un mensaje libre de una versión antigua. */
+export async function failedWebhookSummary(now = new Date(), offset = 0) {
+  const w = schema.webhookInbox;
+  const [pending] = await sys().select({
+    count: sql<number>`count(*)::int`, oldest: min(w.receivedAt),
+  }).from(w).where(eq(w.status, "pending"));
+  const rows = await sys().select({
+    id: w.id, receivedAt: w.receivedAt, source: w.source, attempts: w.attempts, lastError: w.lastError,
+  }).from(w).where(eq(w.status, "failed")).orderBy(w.receivedAt, w.id).limit(51).offset(offset);
+  return {
+    pending: pending?.count ?? 0,
+    oldestPendingMs: pending?.oldest ? Math.max(0, now.getTime() - pending.oldest.getTime()) : null,
+    retentionDays: FAILED_RETENTION_DAYS,
+    hasMore: rows.length > 50,
+    events: rows.slice(0, 50).map((r) => ({
+      id: r.id, receivedAt: r.receivedAt.toISOString(), attempts: r.attempts,
+      source: ["direct", "whatsapp", "stripe"].includes(r.source) ? r.source : "otra",
+      reason: r.lastError && diagnostics.includes(r.lastError) ? r.lastError : "Requiere revisión manual",
+      canRetry: r.receivedAt >= retentionStart(now) && r.attempts === MAX_ATTEMPTS && recoverable.includes(r.lastError ?? ""),
+    })),
+  };
+}
+
+/** Solo una reposición y solo si el último intento falló antes de invocar
+ * al consumidor. No reiniciamos el contador porque invalidaría el cerrojo. */
+export async function retryFailedWebhook(
+  id: string, actor: { userId: string; email: string }, ip: string, now = new Date(),
+) {
+  const w = schema.webhookInbox;
+  return sys().transaction(async (tx) => {
+    const [queued] = await tx.update(w).set({ status: "pending", nextAttemptAt: now, lockedUntil: null })
+      .where(and(eq(w.id, id), eq(w.status, "failed"), eq(w.attempts, MAX_ATTEMPTS),
+        inArray(w.lastError, recoverable), gte(w.receivedAt, retentionStart(now))))
+      .returning({ id: w.id });
+    if (!queued) return false;
+    await tx.insert(schema.platformAuditLog).values({
+      id: newId("platformAudit"), action: "webhook.retry_requested", actorUserId: actor.userId,
+      actorEmail: actor.email, ip, detail: { webhookId: id },
+    });
+    return true;
+  });
+}
+
 /** Borra los fallidos que pasaron la retención. */
 export async function purgeFailedWebhookEvents(now = new Date()): Promise<number> {
   const w = schema.webhookInbox;
-  const limite = new Date(now.getTime() - FAILED_RETENTION_DAYS * 24 * 60 * 60 * 1000);
-  const rows = await sys()
-    .delete(w)
-    .where(and(inArray(w.status, ["failed"]), lt(w.receivedAt, limite)))
-    .returning({ id: w.id });
-  return rows.length;
+  return sys().transaction(async (tx) => {
+    const rows = await tx.delete(w)
+      .where(and(eq(w.status, "failed"), lt(w.receivedAt, retentionStart(now))))
+      .returning({ id: w.id });
+    if (rows.length) await tx.insert(schema.platformAuditLog).values({
+      id: newId("platformAudit"), action: "webhook.purged",
+      detail: { count: rows.length, retentionDays: FAILED_RETENTION_DAYS },
+    });
+    return rows.length;
+  });
 }
 
 /** Una vuelta del trabajador: reintenta lo vencido y limpia lo viejo. */

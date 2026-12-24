@@ -1,3 +1,4 @@
+import { boundedText } from "@/lib/bounded-body";
 import { z } from "zod";
 import { apiError, withAuth } from "@/lib/api";
 import { isAiConfigured } from "@/lib/env";
@@ -33,7 +34,8 @@ export const POST = withAuth(async (session, req: Request) => {
   const limit = checkRateLimit(`lab-creator:${session.userId}`, { windowMs: 60_000, max: PER_MINUTE });
   if (!limit.allowed) return apiError(429, "creator_rate_limited", `Vas muy rápido: el creador admite ${PER_MINUTE} mensajes por minuto. Espera un momento.`);
 
-  const raw = await req.text();
+  const raw = await boundedText(req, MAX_BODY_CHARS * 4);
+  if (typeof raw !== "string") return raw;
   if (raw.length > MAX_BODY_CHARS) return apiError(413, "body_too_large", "La conversación es demasiado larga; empieza una nueva");
   let json: unknown;
   try {

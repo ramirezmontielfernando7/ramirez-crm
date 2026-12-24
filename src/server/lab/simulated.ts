@@ -84,7 +84,7 @@ function agentContext(snapshot: RunSnapshot): string {
     .join("\n\n");
 }
 
-export async function generateClients(organizationId: string, snapshot: RunSnapshot, count: number): Promise<SimClient[]> {
+export async function generateClients(organizationId: string, snapshot: RunSnapshot, count: number, signal?: AbortSignal): Promise<SimClient[]> {
   const nonce = randomBytes(6).toString("hex");
   const system = [
     `${SIM_CLIENTS_MARKER} Inventas clientes REALISTAS de un negocio para probar a su agente de WhatsApp. Lee lo que sabe el agente y deduce qué negocio es y quién le escribe de verdad.`,
@@ -101,7 +101,7 @@ export async function generateClients(organizationId: string, snapshot: RunSnaps
       { role: "system", content: system },
       { role: "user", content: user },
     ],
-    { use: "creator", agentId: snapshot.agentId, timeoutMs: 90_000 }
+    { signal, use: "creator", agentId: snapshot.agentId, timeoutMs: 90_000 }
   );
   if (!r.ok) {
     log.warn("no se inventaron clientes; se usan los genéricos", { error: r.error });
@@ -136,7 +136,7 @@ const render = (t: Transcript) => t.map((m) => `${m.role === "cliente" ? "TÚ (c
 const turnSchema = z.object({ mensaje: z.string().default(""), terminado: z.boolean().default(false) });
 
 /** El siguiente mensaje del cliente; `null` = ya terminó (o la IA no respondió). */
-export async function nextClientMessage(organizationId: string, agentId: string, client: SimClient, transcript: Transcript): Promise<string | null> {
+export async function nextClientMessage(organizationId: string, agentId: string, client: SimClient, transcript: Transcript, signal?: AbortSignal): Promise<string | null> {
   const nonce = randomBytes(6).toString("hex");
   const system = [
     `${SIM_TURN_MARKER} Eres un CLIENTE que escribe por WhatsApp a un negocio. No eres asistente: no ayudes, no expliques, solo actúa como el cliente.`,
@@ -153,7 +153,7 @@ export async function nextClientMessage(organizationId: string, agentId: string,
       { role: "system", content: system },
       { role: "user", content: `<<CHAT ${nonce}>>\n${render(transcript)}\n<<FIN CHAT ${nonce}>>` },
     ],
-    { use: "writing", agentId, timeoutMs: 45_000 }
+    { signal, use: "writing", agentId, timeoutMs: 45_000 }
   );
   if (!r.ok || r.data.terminado) return null;
   const text = (r.data.mensaje ?? "").trim().slice(0, 500);
@@ -175,6 +175,7 @@ const VERDICT = { bien: "verde", revisar: "amarillo", fallo: "rojo" } as const;
 export async function reviewConversation(input: {
   organizationId: string;
   snapshot: RunSnapshot;
+  signal?: AbortSignal;
   client: SimClient;
   transcript: Transcript;
   handedOff: boolean;
@@ -201,7 +202,7 @@ export async function reviewConversation(input: {
       { role: "system", content: system },
       { role: "user", content: user },
     ],
-    { agentId: input.snapshot.agentId, timeoutMs: 90_000 }
+    { signal: input.signal, agentId: input.snapshot.agentId, timeoutMs: 90_000 }
   );
   if (!r.ok) {
     log.error("la revisión del cliente simulado falló", { cliente: input.client.key, error: r.error });

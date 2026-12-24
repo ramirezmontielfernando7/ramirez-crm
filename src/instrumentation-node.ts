@@ -1,6 +1,8 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
+import { RUN_TIMEOUT_MS, RUN_RECOVERY_GRACE_MS } from "@/server/lab/deadline";
+import { publish } from "@/server/events/bus";
 import { getSystemDb, schema } from "@/lib/db";
 import { getEnv, isMockEnabled } from "@/lib/env";
 import { unsignedWebhookWarning } from "@/server/inbox/webhook";
@@ -55,11 +57,13 @@ export function warnIfWebhookUnsigned(): void {
   if (warning) log.warn(warning);
 }
 
-/**
- * Limpieza al arranque (FR-034): corridas del Laboratorio que quedaron
- * "running" tras un reinicio → fallidas. Solo corre en el runtime Node.
- */
+/** Concesión fija por corrida. Reiniciar una réplica no interrumpe a las demás. */
+let recovery: NodeJS.Timeout | undefined;
 export async function cleanupOrphanRuns(): Promise<void> {
+  if (!recovery) {
+    recovery = setInterval(() => void cleanupOrphanRuns(), 60_000);
+    recovery.unref();
+  }
   try {
     // Arranque, sobre todas las organizaciones: pool de sistema.
     const db = getSystemDb();
@@ -67,11 +71,17 @@ export async function cleanupOrphanRuns(): Promise<void> {
       .update(schema.agentTestRun)
       .set({
         status: "failed",
-        error: "Interrumpida por un reinicio del servidor",
+        error: "La prueba no terminó dentro de su plazo. Inicia una nueva prueba.",
         finishedAt: new Date(),
       })
-      .where(eq(schema.agentTestRun.status, "running"))
-      .returning({ id: schema.agentTestRun.id });
+      .where(and(
+        eq(schema.agentTestRun.status, "running"),
+        sql`${schema.agentTestRun.startedAt} <= CURRENT_TIMESTAMP - ${RUN_TIMEOUT_MS + RUN_RECOVERY_GRACE_MS} * interval '1 millisecond'`
+      ))
+      .returning({ id: schema.agentTestRun.id, org: schema.agentTestRun.organizationId });
+    for (const row of updated) {
+      publish(row.org, { type: "lab.run", data: { runId: row.id, status: "failed", progress: { done: 0, total: 0 } } });
+    }
     if (updated.length > 0) {
       log.info(`${updated.length} corrida(s) del Laboratorio huérfana(s) marcada(s) como fallida(s)`);
     }

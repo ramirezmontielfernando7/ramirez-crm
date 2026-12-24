@@ -253,4 +253,34 @@ describe("importación de contactos en segundo plano", () => {
     expect(await result(job.id)).toMatchObject({ created: 1, leadsCreated: 0 });
     expect(await latest()).toMatchObject({ status: "done", counts: { pipelineTotal: 1 } });
   });
+
+  it("una segunda organización puede terminar mientras la primera sigue en transacción", async () => {
+    vi.stubEnv("DB_POOL_MAX", "5");
+    const otherOwner = { organizationId: other, actorUserId };
+    await getSystemDb().insert(schema.member).values({
+      id: newId("member"), organizationId: other, userId: actorUserId, role: "owner",
+    });
+    const started = Promise.withResolvers<void>();
+    const resumeFirst = Promise.withResolvers<void>();
+    vi.spyOn(leads, "createImportLeads").mockImplementationOnce(async () => {
+      started.resolve();
+      await resumeFirst.promise;
+      throw new Error("Fallo simulado después de importar");
+    });
+    await submit();
+    const first = contactImportTick();
+    try {
+      await Promise.race([started.promise, first.then(() => { throw Error("La primera carga no arrancó"); })]);
+      await runWithOrganization(other, () => enqueueContactImport(otherOwner, randomUUID(), { ...file, createLeads: false }));
+      await contactImportTick();
+      expect(await runWithOrganization(other, () => latestContactImport(otherOwner))).toMatchObject({ status: "done" });
+      expect(await latest()).toMatchObject({ status: "pipeline" });
+    } finally {
+      resumeFirst.resolve();
+      await first;
+      vi.unstubAllEnvs();
+    }
+    expect(await latest()).toMatchObject({ status: "retry" });
+    expect(await within(() => getDb().$count(schema.contact, eq(schema.contact.organizationId, org)))).toBe(0);
+  });
 });

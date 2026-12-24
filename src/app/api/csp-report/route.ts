@@ -1,3 +1,4 @@
+import { boundedText } from "@/lib/bounded-body";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { logger } from "@/lib/log";
 
@@ -28,7 +29,8 @@ export async function POST(req: Request) {
   if (!checkRateLimit(`csp-report:${clientIp(req.headers)}`, LIMIT).allowed) {
     return new Response(null, { status: 204 });
   }
-  const text = (await req.text()).slice(0, 20_000);
+  const text = await boundedText(req, 80_000);
+  if (typeof text !== "string") return text;
   try {
     const body = JSON.parse(text) as unknown;
     const reports = Array.isArray(body) ? body : [body];

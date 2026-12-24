@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * usuario que respeta el aislamiento entre empresas (RLS).
  */
 
-const { fila } = vi.hoisted(() => ({ fila: { current: null as null | { user: string; superuser: boolean; bypass: boolean } } }));
-vi.mock("@/lib/db", () => ({ getSql: () => async () => (fila.current ? [fila.current] : []) }));
+const { fila } = vi.hoisted(() => ({ fila: { current: null as null | { user: string; superuser: boolean; bypass: boolean; policies?: boolean } } }));
+vi.mock("@/lib/db", () => ({ getSql: () => async () => (fila.current ? [{ policies: true, ...fila.current }] : []) }));
 
 import { checkDbRole, lastDbRoleCheck } from "@/server/db-role-check";
 
@@ -47,4 +47,11 @@ it("una comprobación inconclusa invalida el resultado previo y bloquea el modo 
   expect(lastDbRoleCheck()).toBeNull();
   process.env.DB_ROLE_STRICT = "true";
   await expect(checkDbRole()).rejects.toThrow(/no se pudo verificar/);
+});
+
+it("un usuario sin privilegios no basta si falta una política crítica", async () => {
+  fila.current = { user: "app", superuser: false, bypass: false, policies: false };
+  expect(await checkDbRole()).toMatchObject({ safe: false });
+  process.env.DB_ROLE_STRICT = "true";
+  await expect(checkDbRole()).rejects.toThrow(/políticas/);
 });

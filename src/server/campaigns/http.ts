@@ -1,3 +1,4 @@
+import { readUploadForm } from "@/server/uploads/body";
 import { z } from "zod";
 import { apiError } from "@/lib/api";
 import { SOURCE_FILTER_VALUES } from "@/server/contact-filter";
@@ -52,12 +53,9 @@ export async function formFile(
   if (declared > maxBytes + 64 * 1024) {
     return { ok: false, response: apiError(413, "too_large", `El archivo pesa más de ${mb} MB: divídelo en varios`) };
   }
-  let form: FormData;
-  try {
-    form = await req.formData();
-  } catch {
-    return { ok: false, response: apiError(422, "invalid_body", "Sube el archivo como formulario (campo `file`)") };
-  }
+  const upload = await readUploadForm(req, maxBytes, () => apiError(413, "too_large", `El archivo pesa más de ${mb} MB: divídelo en varios`));
+  if (!upload.ok) return upload;
+  const form = upload.form;
   const file = form.get("file");
   if (!(file instanceof File)) return { ok: false, response: apiError(422, "missing_file", "Falta el archivo (campo `file`)") };
   if (file.size === 0) return { ok: false, response: apiError(422, "empty", "El archivo está vacío") };

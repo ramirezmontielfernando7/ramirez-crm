@@ -17,6 +17,7 @@ import {
   type SimClient,
   type Transcript,
 } from "@/server/lab/simulated";
+import { RUN_TIMEOUT_MS } from "./deadline";
 import { logger } from "@/lib/log";
 
 const log = logger("lab");
@@ -37,7 +38,7 @@ const log = logger("lab");
  * en `agent_snapshot.clients` (sin migración); `persona` del caso es su clave.
  */
 
-const RUN_TIMEOUT_MS = 10 * 60 * 1000;
+
 
 export class RunConflictError extends Error {}
 
@@ -142,12 +143,14 @@ async function runAllCases(
   publishProgress(organizationId, runId, "running", 0, count);
 
   // 1. Los clientes: inventados con lo que sabe el agente (o el que se repite).
-  const clients = preset ?? (await generateClients(organizationId, snapshot, count));
+  const clients = preset ?? (await generateClients(organizationId, snapshot, count, signal));
   signal.throwIfAborted();
-  await db
+  const [active] = await db
     .update(schema.agentTestRun)
     .set({ agentSnapshot: { ...snapshot, clients } })
-    .where(eq(schema.agentTestRun.id, runId));
+    .where(scoped(schema.agentTestRun.organizationId, organizationId, eq(schema.agentTestRun.id, runId), eq(schema.agentTestRun.status, "running")))
+    .returning({ id: schema.agentTestRun.id });
+  if (!active) return;
   signal.throwIfAborted();
   const cases = await db
     .insert(schema.agentTestCase)
@@ -166,14 +169,14 @@ async function runAllCases(
     await db
       .update(schema.agentTestCase)
       .set({ status: "running" })
-      .where(eq(schema.agentTestCase.id, testCase.id));
+      .where(scoped(schema.agentTestCase.organizationId, organizationId, eq(schema.agentTestCase.id, testCase.id)));
 
     signal.throwIfAborted();
     const { transcript, conversationId, handedOff } = await runConversation(organizationId, client, clients.indexOf(client), snapshot, signal);
 
     // 2. Una revisión por conversación.
     signal.throwIfAborted();
-    const outcome = await reviewConversation({ organizationId, snapshot, client, transcript, handedOff });
+    const outcome = await reviewConversation({ organizationId, snapshot, client, transcript, handedOff, signal });
 
     signal.throwIfAborted();
     await db
@@ -185,7 +188,7 @@ async function runAllCases(
         veredicto: outcome.status === "done" ? outcome.veredicto : null,
         hallazgos: outcome.status === "done" ? outcome.review : null,
       })
-      .where(eq(schema.agentTestCase.id, testCase.id));
+      .where(scoped(schema.agentTestCase.organizationId, organizationId, eq(schema.agentTestCase.id, testCase.id)));
 
     signal.throwIfAborted();
     done += 1;
@@ -198,7 +201,7 @@ async function runAllCases(
       veredicto: schema.agentTestCase.veredicto,
     })
     .from(schema.agentTestCase)
-    .where(eq(schema.agentTestCase.runId, runId));
+    .where(scoped(schema.agentTestCase.organizationId, organizationId, eq(schema.agentTestCase.runId, runId)));
   signal.throwIfAborted();
   const score = computeScore(finalCases);
 
@@ -240,7 +243,7 @@ async function runConversation(
     const messages = await db
       .select()
       .from(schema.message)
-      .where(eq(schema.message.conversationId, convId))
+      .where(scoped(schema.message.organizationId, organizationId, eq(schema.message.conversationId, convId)))
       .orderBy(asc(schema.message.createdAt));
     return messages
       .filter((m) => m.text)
@@ -265,12 +268,13 @@ async function runConversation(
     await db
       .update(schema.conversation)
       .set({ lastInboundAt: now, lastMessageAt: now, updatedAt: now })
-      .where(eq(schema.conversation.id, convId));
+      .where(scoped(schema.conversation.organizationId, organizationId, eq(schema.conversation.id, convId)));
 
     // Turno REAL del agente, secuencial y sin debounce (FR-030), con la
     // config y el conocimiento del snapshot (031).
     signal.throwIfAborted();
     await runAgentTurn(convId, {
+      signal,
       agentOverride: { agentId: snapshot.agentId, config: snapshot.config, kb: snapshot.kb },
     });
 
@@ -278,13 +282,13 @@ async function runConversation(
     const convRows = await db
       .select({ handoffAt: schema.conversation.handoffAt })
       .from(schema.conversation)
-      .where(eq(schema.conversation.id, convId))
+      .where(scoped(schema.conversation.organizationId, organizationId, eq(schema.conversation.id, convId)))
       .limit(1);
     if (convRows[0]?.handoffAt) {
       handedOff = true;
       break;
     }
-    if (i + 1 < SIM_MAX_CLIENT_MESSAGES) line = await nextClientMessage(organizationId, snapshot.agentId, client, await readTranscript());
+    if (i + 1 < SIM_MAX_CLIENT_MESSAGES) line = await nextClientMessage(organizationId, snapshot.agentId, client, await readTranscript(), signal);
   }
 
   return { conversationId: convId, transcript: await readTranscript(), handedOff };

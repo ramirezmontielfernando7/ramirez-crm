@@ -16,9 +16,13 @@ type OrgAiResolution = AiChoice & { usdLimit: number | null; fnCap: FnCap; poolM
 
 /** 048 — El tope mensual de la bolsa SIN la IA extra del mes (lo que cuesta «restablecer»). */
 export async function orgBaseUsdLimit(organizationId: string): Promise<number | null> {
+  return (await orgBaseBudget(organizationId)).limit;
+}
+
+async function orgBaseBudget(organizationId: string) {
   const [state, defaults] = await Promise.all([getOrgAiState(organizationId), getPlatformAiDefaults()]);
   const plan = state.plan ? defaults[state.plan] : undefined;
-  return state.overrides.monthlyUsdLimit ?? plan?.monthlyUsdLimit ?? null;
+  return { limit: state.overrides.monthlyUsdLimit ?? plan?.monthlyUsdLimit ?? null, mode: state.overrides.poolMode };
 }
 
 /**
@@ -26,8 +30,12 @@ export async function orgBaseUsdLimit(organizationId: string): Promise<number | 
  * más la IA extra de ESTE mes que se vendió (048, «restablecer la IA»).
  */
 export async function orgUsdLimit(organizationId: string): Promise<number | null> {
-  const [base, bonus] = await Promise.all([orgBaseUsdLimit(organizationId), getAiBonusUsd(organizationId)]);
-  return base === null ? null : base + bonus;
+  return (await orgBudget(organizationId)).limit;
+}
+
+export async function orgBudget(organizationId: string) {
+  const [base, bonus] = await Promise.all([orgBaseBudget(organizationId), getAiBonusUsd(organizationId)]);
+  return { mode: base.mode, limit: base.limit === null ? null : base.limit + bonus };
 }
 
 export async function resolveAiChoice(organizationId: string, use: AiUse, mode?: AssistantMode): Promise<OrgAiResolution> {

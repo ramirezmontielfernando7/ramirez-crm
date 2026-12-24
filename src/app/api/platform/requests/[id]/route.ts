@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { apiError, parseBody } from "@/lib/api";
 import { NOTE_MAX, REQUEST_STATUSES } from "@/lib/platform-requests";
-import { updatePlatformRequest } from "@/server/platform-admin/requests";
+import { platformRequestById, updatePlatformRequest } from "@/server/platform-admin/requests";
 import { withPlatformAdmin } from "@/server/platform-admin/http";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,13 @@ export const PATCH = withPlatformAdmin(async (_admin, _ip, req, ctx: { params: P
   const parsed = await parseBody(req, patchSchema);
   if (!parsed.ok) return parsed.response;
   const row = await updatePlatformRequest(id, parsed.data);
-  if (!row && parsed.data.revision) return apiError(409, "request_changed", "La solicitud cambió. Copia tu nota y actualiza la lista para comparar.");
+  if (!row && parsed.data.revision) {
+    const current = await platformRequestById(id);
+    if (current) return Response.json({
+      error: { code: "request_changed", message: "La solicitud cambió. Revisa la versión del equipo antes de guardar." },
+      current,
+    }, { status: 409 });
+  }
   if (!row) return apiError(404, "not_found", "No existe esa solicitud");
   return Response.json({ request: row });
 });

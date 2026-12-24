@@ -133,7 +133,7 @@ function retryDelayMs(err: unknown, attempt: number): number {
 export async function chatJson<T>(
   schema: z.ZodType<T>,
   messages: ChatMessage[],
-  opts?: { model?: string; judge?: boolean; effort?: AiEffort; timeoutMs?: number }
+  opts?: { model?: string; judge?: boolean; effort?: AiEffort; timeoutMs?: number; signal?: AbortSignal }
 ): Promise<ChatJsonResult<T>> {
   assertNoOpenTransaction();
   if (!isAiConfigured()) {
@@ -165,6 +165,10 @@ export async function chatJson<T>(
   const invalidResponses = new Set<string>();
   const usage: LlmUsage = { promptTokens: 0, completionTokens: 0 };
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    if (opts?.signal?.aborted) {
+      lastDetail = "Prueba cancelada";
+      break;
+    }
     const attemptMessages: ChatMessage[] =
       attempt === 1
         ? messages
@@ -178,10 +182,10 @@ export async function chatJson<T>(
           ];
     try {
       const reply = isBedrockClaudeModel(model)
-        ? await callBedrockClaude(model, attemptMessages, effort === "none" ? "low" : effort, opts?.timeoutMs)
+        ? await callBedrockClaude(model, attemptMessages, effort === "none" ? "low" : effort, opts?.timeoutMs, opts?.signal)
         : isBedrockOpenAiModel(model)
-          ? await callProvider(model, attemptMessages, opts?.timeoutMs, { url: bedrockOpenAiUrl(getEnv().OPENROUTER_BASE_URL), effort })
-          : await callProvider(model, attemptMessages, opts?.timeoutMs);
+          ? await callProvider(model, attemptMessages, opts?.timeoutMs, opts?.signal, { url: bedrockOpenAiUrl(getEnv().OPENROUTER_BASE_URL), effort })
+          : await callProvider(model, attemptMessages, opts?.timeoutMs, opts?.signal);
       usage.promptTokens += reply.usage.promptTokens;
       usage.completionTokens += reply.usage.completionTokens;
       if (reply.usage.costUsd !== undefined) usage.costUsd = (usage.costUsd ?? 0) + reply.usage.costUsd;
@@ -209,7 +213,7 @@ export async function chatJson<T>(
       lastDetail = err instanceof Error ? err.message : String(err);
       if (err instanceof ProviderHttpError && err.status >= 400 && err.status < 500 && ![408, 429].includes(err.status)) break;
       if (attempt < MAX_ATTEMPTS) {
-        await sleep(retryDelayMs(err, attempt));
+        await sleep(retryDelayMs(err, attempt), opts?.signal);
       }
     }
   }
@@ -236,6 +240,7 @@ async function callProvider(
   model: string,
   messages: ChatMessage[],
   timeoutMs = 60_000,
+  signal?: AbortSignal,
   bedrock?: { url: string; effort: AiEffort }
 ): Promise<{ content: string; usage: LlmUsage; refusal?: boolean }> {
   const env = getEnv();
@@ -266,7 +271,7 @@ async function callProvider(
           ? { model, messages: wire, max_completion_tokens: 8192, reasoning_effort: bedrock.effort }
           : { model, messages: wire, max_tokens: 8192 }
       ),
-      signal: controller.signal,
+      signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal,
     });
     if (!res.ok) {
       const text = await res.text().catch(() => "");
@@ -308,7 +313,8 @@ async function callBedrockClaude(
   model: string,
   messages: ChatMessage[],
   effort: "low" | "medium" | "high",
-  timeoutMs = 60_000
+  timeoutMs = 60_000,
+  signal?: AbortSignal
 ): Promise<{ content: string; usage: LlmUsage; refusal?: boolean }> {
   const env = getEnv();
   const controller = new AbortController();
@@ -323,7 +329,7 @@ async function callBedrockClaude(
         "Content-Type": "application/json",
       },
       body: JSON.stringify(toMessagesBody(model, messages, effort, cacheTtlOf(env.AI_CACHE_TTL))),
-      signal: controller.signal,
+      signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal,
     });
     if (!res.ok) {
       const text = await res.text().catch(() => "");
@@ -414,6 +420,15 @@ function truncate(s: string, n = 300): string {
   return s.length > n ? `${s.slice(0, n)}…` : s;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener("abort", finish, { once: true });
+  });
 }

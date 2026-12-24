@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { eq, like } from "drizzle-orm";
 import { getSystemDb, schema } from "@/lib/db";
-import { countOpenRequests, createPlatformRequest, listPlatformRequests, updatePlatformRequest } from "@/server/platform-admin/requests";
+import { requestTotal, countOpenRequests, createPlatformRequest, listPlatformRequests, updatePlatformRequest } from "@/server/platform-admin/requests";
 
 /**
  * 053 — La bandeja de solicitudes contra Postgres real: crear, listar por
@@ -56,4 +56,23 @@ describe("053 — solicitudes de la plataforma", () => {
     ).rejects.toThrow();
     await getSystemDb().delete(schema.platformRequest).where(eq(schema.platformRequest.id, "prq_mal"));
   });
+});
+
+it("el cursor de solicitudes conserva los empates y el total después de resolver la fila límite", async () => {
+  const pending = await requestTotal("new");
+  const createdAt = new Date("2099-01-01T00:00:00.000Z");
+  const rows = Array.from({ length: 201 }, (_, n) => ({
+    id: "prq_cursor_" + String(n).padStart(3, "0"),
+    title: MARCA + " cursor " + n,
+    kind: "support" as const,
+    createdAt,
+  }));
+  await getSystemDb().insert(schema.platformRequest).values(rows);
+  expect(await requestTotal("new")).toBe(pending + 201);
+  const page = await listPlatformRequests({ status: "new", limit: 50 });
+  const after = page.at(-1)!.id;
+  await updatePlatformRequest(after, { status: "resolved" });
+  const next = await listPlatformRequests({ status: "new", limit: 50, after });
+  expect(next.map((r) => r.id)).toEqual(rows.slice(101, 151).reverse().map((r) => r.id));
+  expect(await requestTotal("new")).toBe(pending + 200);
 });

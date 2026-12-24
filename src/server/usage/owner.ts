@@ -9,8 +9,8 @@ import { countMembers, getEffectiveLimits, getUsageVisibility, moduleToggles } f
 import { listAlerts } from "@/server/limits/alerts";
 import { getOrgModules } from "@/server/modules";
 import { readOrgUsageDetail } from "./detail";
-import { orgUsdLimit } from "@/server/ai-quota/choice";
-import { orgEstSpend } from "@/server/ai-settings/org";
+import { orgBudget } from "@/server/ai-quota/choice";
+import { orgSpendSnapshot } from "@/server/ai-settings/org";
 
 /**
  * 036 (PR 6) — «Uso y plan» del Propietario: lo que su organización consume
@@ -56,6 +56,7 @@ export type OwnerUsage = {
   visibility: UsageVisibility;
   ai: {
     total: OwnerAiTotal;
+    budget?: { mode: "warn" | "block"; pending: boolean };
     embed: Gauge;
     /** El asistente interno: solo si la organización tiene el módulo. */
     assistant: Gauge | null;
@@ -126,8 +127,9 @@ export async function getOwnerUsage(organizationId: string, now = new Date()): P
   const porTurnos = projectGauge(visibility === "usd" ? "percent" : visibility, ai.turns, limits.aiTurns.value);
   // 0070: el tope en DÓLARES (propio o del plan) frena igual; al cliente solo le
   // llega como porcentaje o estado, nunca los dólares.
-  const usdLimit = await orgUsdLimit(organizationId);
-  const gastado = usdLimit === null ? 0 : await orgEstSpend(organizationId, detail.period);
+  const { limit: usdLimit, mode } = await orgBudget(organizationId);
+  const spend = usdLimit === null ? null : await orgSpendSnapshot(organizationId, detail.period, now);
+  const gastado = spend?.usd ?? 0;
   const porDolares = projectGauge(visibility === "tokens" || visibility === "usd" ? "percent" : visibility, gastado, usdLimit);
   // 0071: con bolsa en dólares el tope de tokens es una EQUIVALENCIA (lo usado × tope ÷ gastado).
   const equivalente = usdLimit !== null && gastado > 0 && ai.tokens > 0 ? Math.round((ai.tokens * usdLimit) / gastado) : null;
@@ -157,6 +159,7 @@ export async function getOwnerUsage(organizationId: string, now = new Date()): P
     visibility,
     ai: {
       total,
+      ...(spend ? { budget: { mode, pending: spend.pending } } : {}),
       embed: projectGauge(visibility === "usd" ? "percent" : visibility, embedTokens, limits.embedTokens.value),
       assistant,
       byKind: projectShares(visibility === "usd" ? "percent" : visibility, funciones),

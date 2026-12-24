@@ -225,12 +225,20 @@ export function UsagePlanClient({ embedded = false }: { embedded?: boolean } = {
           </div>
         )}
         <p className="mt-3 text-sm text-text-2">
-          {ai.total.state === "exhausted"
+          {ai.budget?.mode === "warn"
+            ? "El presupuesto mensual es informativo. Al alcanzarlo recibirás un aviso y la IA podrá seguir funcionando. Otros límites del plan siguen activos."
+            : ai.total.state === "exhausted"
             ? `Llegaste al 100\u00a0%: los agentes pasan los chats a tu equipo hasta el ${fin}.`
             : queda !== null
               ? `Te queda ${queda}\u00a0%. Si llegas al 100\u00a0%, los agentes pasan los chats a tu equipo hasta el ${fin}.`
               : "Si llegas al tope, los agentes pasan los chats a tu equipo hasta que se renueve."}
         </p>
+        {ai.budget && (
+          <p className="mt-2 text-xs text-text-2">
+            El gasto es estimado y puede variar por solicitudes en curso o consumo sin reportar.
+            {ai.budget.pending && <span role="status"> Hay consumo pendiente de contabilizar.</span>}
+          </p>
+        )}
       </section>
 
       <section className="grid gap-3 sm:grid-cols-3" data-testid="usage-plan-team">

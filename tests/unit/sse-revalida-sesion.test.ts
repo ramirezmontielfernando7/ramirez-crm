@@ -143,8 +143,38 @@ describe("/api/events vuelve a revisar la sesión", () => {
     canal = await abrir();
     await pasaUnMinuto();
     expect(canal.cerrado()).toBe(false);
+    publish("org_rev", mensaje);
+    await vi.advanceTimersByTimeAsync(5);
+    expect(canal.texto()).not.toContain("texto de un chat ajeno");
     state.fails = false;
     await pasaUnMinuto();
     expect(canal.cerrado()).toBe(true);
+  });
+
+  it("cierra si la sesión sigue sin poder comprobarse o se atasca la consulta", async () => {
+    state.session = ctx("owner");
+    state.fails = true;
+    canal = await abrir();
+    await pasaUnMinuto();
+    await pasaUnMinuto();
+    expect(canal.cerrado()).toBe(true);
+    await canal.cerrar();
+    state.fails = false;
+    state.now = new Promise(() => {});
+    canal = await abrir();
+    await vi.advanceTimersByTimeAsync(70_001);
+    expect(canal.cerrado()).toBe(true);
+  });
+
+  it("al recuperar la sesión pide sincronizar sin reenviar datos anteriores", async () => {
+    state.session = state.now = ctx("owner");
+    state.fails = true;
+    canal = await abrir();
+    await pasaUnMinuto();
+    publish("org_rev", mensaje);
+    state.fails = false;
+    await pasaUnMinuto();
+    expect(canal.texto()).toContain("event: sync.required");
+    expect(canal.texto()).not.toContain("texto de un chat ajeno");
   });
 });

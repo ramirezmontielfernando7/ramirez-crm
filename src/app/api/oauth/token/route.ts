@@ -1,3 +1,4 @@
+import { browserOAuth, oauthText, preflight } from "@/server/ai-connector/browser-oauth";
 import { logger } from "@/lib/log";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 
@@ -12,16 +13,18 @@ const TOKEN_BUDGET = { windowMs: 60_000, max: 60 };
 const NO_STORE = { "cache-control": "no-store", pragma: "no-cache" };
 
 /** El cuerpo del token endpoint: formulario (lo que pide OAuth) o JSON. */
-async function readParams(req: Request): Promise<URLSearchParams | null> {
+async function readParams(req: Request): Promise<URLSearchParams | Response | null> {
   const type = req.headers.get("content-type") ?? "";
   try {
+    const text = await oauthText(req);
+    if (typeof text !== "string") return text;
     if (type.includes("application/json")) {
-      const body = (await req.json()) as Record<string, unknown>;
+      const body = JSON.parse(text) as Record<string, unknown>;
       const p = new URLSearchParams();
       for (const [k, v] of Object.entries(body)) if (typeof v === "string") p.set(k, v);
       return p;
     }
-    return new URLSearchParams(await req.text());
+    return new URLSearchParams(text);
   } catch {
     return null;
   }
@@ -36,11 +39,12 @@ function oauthError(error: string, description: string, status = 400): Response 
  * uso (con PKCE) por llaves, y renueva rotando la de renovación. Clientes
  * públicos: sin secreto (`token_endpoint_auth_method: none`).
  */
-export async function POST(req: Request): Promise<Response> {
+async function handlePost(req: Request): Promise<Response> {
   if (!checkRateLimit(`oauth-token:${clientIp(req.headers)}`, TOKEN_BUDGET).allowed) {
     return oauthError("slow_down", "Demasiadas solicitudes", 429);
   }
   const p = await readParams(req);
+  if (p instanceof Response) return p;
   if (!p) return oauthError("invalid_request", "Cuerpo no válido");
   // Algunas apps (ChatGPT) mandan el client_id en `Authorization: Basic` en vez del cuerpo.
   let clientId = p.get("client_id") ?? "";
@@ -75,14 +79,5 @@ export async function POST(req: Request): Promise<Response> {
   return Response.json(out, { headers: NO_STORE });
 }
 
-/** Preflight CORS (clientes en navegador). */
-export async function OPTIONS(): Promise<Response> {
-  return new Response(null, {
-    status: 204,
-    headers: {
-      "access-control-allow-origin": "*",
-      "access-control-allow-methods": "POST, OPTIONS",
-      "access-control-allow-headers": "content-type, authorization",
-    },
-  });
-}
+export const POST = browserOAuth(handlePost);
+export const OPTIONS = preflight;

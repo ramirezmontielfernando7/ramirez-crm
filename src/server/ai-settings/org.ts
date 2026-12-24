@@ -1,3 +1,4 @@
+import { STALE_RESERVATION_MS } from "@/server/ai-quota/quota";
 import { and, eq } from "drizzle-orm";
 import { withTenant, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -125,12 +126,19 @@ export async function saveOrgAiOverrides(organizationId: string, patch: OrgAiPat
 
 /** Gasto ESTIMADO de IA de la organización en un mes (`YYYY-MM`). */
 export async function orgEstSpend(organizationId: string, period: string): Promise<number> {
+  return (await orgSpendSnapshot(organizationId, period)).usd;
+}
+
+export async function orgSpendSnapshot(organizationId: string, period: string, now = new Date()) {
   return withTenant(organizationId, async (tx) => {
     const [row] = await tx
-      .select({ usd: schema.aiUsage.estCostUsd })
+      .select({ usd: schema.aiUsage.estCostUsd, reserved: schema.aiUsage.reservedTokens, updated: schema.aiUsage.updatedAt })
       .from(schema.aiUsage)
       .where(scoped(schema.aiUsage.organizationId, organizationId, and(eq(schema.aiUsage.period, period), eq(schema.aiUsage.kind, "total"))))
       .limit(1);
-    return Number(row?.usd ?? 0);
+    return {
+      usd: Number(row?.usd ?? 0),
+      pending: !!row && row.reserved > 0 && row.updated.getTime() >= now.getTime() - STALE_RESERVATION_MS,
+    };
   });
 }

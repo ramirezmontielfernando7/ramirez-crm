@@ -154,7 +154,8 @@ export async function sessionForPage() {
 export async function getSessionOrNull(): Promise<SessionContext | null> {
   try {
     return await requireSession();
-  } catch {
-    return null;
+  } catch (error) {
+    if (error instanceof UnauthorizedError) return null;
+    throw error;
   }
 }

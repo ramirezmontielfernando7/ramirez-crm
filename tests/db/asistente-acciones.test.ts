@@ -5,7 +5,7 @@ import { newId } from "@/lib/db/ids";
 import { sessionContext } from "@/lib/auth/session";
 import type { AssistantProposal } from "@/lib/assistant-engine";
 import { runWithOrganization } from "@/lib/request-context";
-import { resolveProposals } from "@/server/assistant/apply";
+import { proposalTaskId, resolveProposals } from "@/server/assistant/apply";
 import { getAnswerMeta, saveAnswerMeta, saveExchange } from "@/server/assistant/threads";
 import { saveConnectorSettings } from "@/server/ai-connector/settings";
 import { forgetOrgModules } from "@/server/modules/store";
@@ -207,4 +207,20 @@ it("dos procesos que parten de la misma propuesta solo pueden reservarla una vez
   const saved = await Promise.all([1, 2].map(() => runWithOrganization(A.id,
     () => saveAnswerMeta(A.id, threadId, messageId, next, meta!))));
   expect(saved.filter(Boolean)).toHaveLength(1);
+});
+
+it("el reintento de una tarea del asistente conserva el ID aunque se perdiera la confirmación", async () => {
+  const p: AssistantProposal = { id: "p1", tool: "create_task", label: "Agendar", args: { title: "Llamada de seguimiento" }, status: "pending" };
+  const { threadId, messageId } = await respuesta([p]);
+  const id = proposalTaskId(A.id, messageId, p.id);
+  await runWithOrganization(A.id, async () => {
+    const before = (await getAnswerMeta(A.id, ownerId, threadId, messageId))!;
+    const apply = () => resolveProposals({ session: session(), threadId, messageId, action: "apply" });
+    expect(await apply()).toMatchObject({ ok: true, proposals: [{ status: "applied" }] });
+    const after = (await getAnswerMeta(A.id, ownerId, threadId, messageId))!;
+    expect(await saveAnswerMeta(A.id, threadId, messageId, before, after)).toBe(true);
+    expect(await apply()).toMatchObject({ ok: true, proposals: [{ status: "applied" }] });
+  });
+  const rows = await sys().select({ id: schema.workTask.id }).from(schema.workTask).where(eq(schema.workTask.organizationId, A.id));
+  expect(rows).toEqual([{ id }]);
 });

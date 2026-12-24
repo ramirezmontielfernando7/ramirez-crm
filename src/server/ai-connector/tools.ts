@@ -61,6 +61,8 @@ import { createTask, listTasks, TaskInputError, viewerOf } from "@/server/work/t
  */
 
 export type ToolContext = {
+  /** Id de tarea de una propuesta del asistente, nunca del modelo. */
+  taskId?: string;
   session: SessionContext;
   scopes: readonly Scope[];
   connectionId: string;
@@ -731,9 +733,10 @@ const createTaskTool: ToolSpec<z.infer<typeof createTaskArgs>> = {
   parse: createTaskArgs,
   scope: "write",
   available: (org) => orgHasModule(org, "trabajo"),
-  run: async ({ session }, args) => {
+  run: async ({ session, taskId }, args) => {
     try {
       const task = await createTask(viewerOf(session), {
+        id: taskId,
         title: args.title,
         description: args.description ?? null,
         dueAt: args.due_at ? new Date(args.due_at) : null,

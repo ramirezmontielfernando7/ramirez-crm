@@ -1,3 +1,4 @@
+import { boundedText } from "@/lib/bounded-body";
 import { after } from "next/server";
 import { apiError } from "@/lib/api";
 import { logger } from "@/lib/log";
@@ -22,7 +23,8 @@ export async function POST(req: Request, { params }: Params) {
   if (!/^org_[a-z0-9]{10,40}$/.test(orgId)) return new Response(null, { status: 404 });
   if (!acceptsWebhooks()) return new Response(null, { status: 503, headers: { "Retry-After": "5" } });
   if (!(await isOrgActive(orgId)) || !(await orgHasPagos(orgId))) return new Response(null, { status: 404 });
-  const raw = await req.text();
+  const raw = await boundedText(req, 8 * 1024 * 1024);
+  if (typeof raw !== "string") return raw;
   if (raw.length > 512_000) return new Response(null, { status: 413 });
   return runWithOrganization(orgId, async () => {
     const creds = await getOrgCredentials(orgId, "stripe");
