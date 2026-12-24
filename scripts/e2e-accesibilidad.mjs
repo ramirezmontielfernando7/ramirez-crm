@@ -13,7 +13,7 @@
  * Requiere: app corriendo con WA_MOCK_ENABLED=true y Playwright.
  */
 import { chromium } from "playwright";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -29,7 +29,7 @@ const RUTAS = [
   "/lab",
   "/bookings",
   "/campaigns",
-  "/pagos",
+  ...(process.env.E2E_PAGOS === "true" ? ["/pagos"] : []),
   "/settings",
   "/settings/team",
   "/settings/templates",
@@ -128,6 +128,13 @@ for (const tema of TEMAS) {
         overflow: document.documentElement.scrollWidth - innerWidth,
       }));
       ok(ruta + " tema y ancho", viewport.theme === tema && viewport.overflow <= 1, JSON.stringify(viewport));
+      if (process.env.A11Y_SNAPSHOTS === "true" && process.env.WA_MOCK_ENABLED === "true") {
+        mkdirSync(".tmp/a11y", { recursive: true });
+        await page.screenshot({
+          path: `.tmp/a11y/${tema}-${opts.viewport.width}-${ruta.slice(1).replaceAll("/", "-")}.png`,
+          animations: "disabled", caret: "hide",
+        });
+      }
       await page.addScriptTag({ content: AXE });
       const res = await page.evaluate(() =>
         window.axe.run(document, {

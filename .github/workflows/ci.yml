@@ -316,6 +316,9 @@ jobs:
           else
             pnpm exec playwright install --with-deps chromium
           fi
+      - name: Activar evidencia de interfaz en los datos de prueba
+        if: contains(matrix.shard.scripts, 'e2e-accesibilidad')
+        run: echo 'A11Y_SNAPSHOTS=true' >> "$GITHUB_ENV"
       - name: .env de pruebas (mocks, secretos desechables)
         run: |
           {
@@ -433,3 +436,12 @@ jobs:
       - name: logs de la app
         if: ${{ failure() }}
         run: tail -n 200 app1.log app2.log app3.log || true
+      - name: Capturas para revisión de diseño
+        if: always() && contains(matrix.shard.scripts, 'e2e-accesibilidad')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: interfaz-${{ github.sha }}
+          path: .tmp/a11y/*.png
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: error
