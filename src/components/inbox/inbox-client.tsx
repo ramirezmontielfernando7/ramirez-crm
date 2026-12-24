@@ -1039,7 +1039,7 @@ export function InboxClient({
                 onReply={setReplying} onReact={selected.channel === "whatsapp" ? reactToMessage : undefined} />
             </m.div>
             <Composer
-              key={selected.id}
+              key={`composer:${selected.id}`}
               drafts={drafts}
               conversation={selected}
               freeTextOutsideWindow={freeTextOutsideWindow(direct, selected)}
