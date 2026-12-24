@@ -798,10 +798,13 @@ function EditDialog({
 
   useLayoutEffect(() => {
     const el = dialog.current;
+    const trigger = document.activeElement;
     el?.showModal();
     nameInput.current?.focus();
-    // Cerrar antes de desmontar permite al navegador devolver el foco al botón Editar.
-    return () => el?.close();
+    return () => {
+      el?.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
+    };
   }, []);
 
   function requestClose() {
@@ -842,6 +845,20 @@ function EditDialog({
       aria-labelledby="edit-contact-title"
       className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-lg border bg-popover p-0 text-foreground shadow-xl backdrop:bg-overlay"
       onCancel={(e) => { e.preventDefault(); requestClose(); }}
+      onKeyDown={(e) => {
+        if (e.key !== "Tab" || e.defaultPrevented) return;
+        const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(
+          "button, input, select, textarea, a[href], [tabindex]"
+        )).filter((element) => element.tabIndex >= 0 && !element.matches(":disabled") &&
+          element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible");
+        const first = controls[0];
+        const last = controls.at(-1);
+        if (!first || !last) return;
+        if (document.activeElement === (e.shiftKey ? first : last)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
+      }}
       onClick={(e) => { if (e.target === e.currentTarget) requestClose(); }}
     >
       <div className="p-5">
