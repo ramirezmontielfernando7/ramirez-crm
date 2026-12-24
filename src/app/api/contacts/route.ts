@@ -72,23 +72,18 @@ export const GET = withAuth(async (session, req: Request) => {
   const countInPage = !!search && page === 1;
   const pageIds = db.select({
     id: schema.contact.id,
+    matches: (countInPage ? sql<number>`count(*) over ()` : sql<number>`0`).as("matches"),
   }).from(schema.contact)
     .where(scopedContacts(schema.contact.organizationId, scope, schema.contact.id, ...conditions))
     .orderBy(desc(schema.contact.updatedAt), desc(schema.contact.id))
     .limit(pageSize)
     .offset((page - 1) * pageSize)
     .as("page_ids");
-  // El recuento exacto comparte la instantánea de la página en una búsqueda
-  // inicial. Un agregado aparte evita ordenar todas las coincidencias antes
-  // de aplicar LIMIT, como ocurría con count(*) over ().
-  const matches = db.select({ n: count() })
-    .from(schema.contact)
-    .where(scopedContacts(schema.contact.organizationId, scope, schema.contact.id, ...conditions));
   const [rows, totals] = await Promise.all([
     db
       .select({
         contact: schema.contact,
-        matches: countInPage ? sql<number>`(${matches})` : sql<number>`0`,
+        matches: pageIds.matches,
         // Quién lo atiende y cuándo fue el último mensaje del chat de la
         // EMPRESA (los de «Mi número» no cuentan): columnas «Asesor» y
         // «Último mensaje» de la tabla. Columnas con su tabla escrita a mano:
@@ -109,7 +104,12 @@ export const GET = withAuth(async (session, req: Request) => {
       .innerJoin(pageIds, eq(pageIds.id, schema.contact.id))
       .where(scopedContacts(schema.contact.organizationId, scope, schema.contact.id))
       .orderBy(desc(schema.contact.updatedAt), desc(schema.contact.id)),
-    countInPage ? [] : matches,
+    countInPage ? [] : db
+      .select({ n: count() })
+      .from(schema.contact)
+      .where(
+        scopedContacts(schema.contact.organizationId, scope, schema.contact.id, ...conditions)
+      ),
   ]);
   const total = Number(countInPage ? rows[0]?.matches ?? 0 : totals[0]?.n ?? 0);
 
