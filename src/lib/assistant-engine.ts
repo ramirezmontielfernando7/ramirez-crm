@@ -124,7 +124,7 @@ export type AssistantProposal = {
   label: string;
   /** Parámetros ya validados, con los datos reales. */
   args: Record<string, unknown>;
-  status: "pending" | "applied" | "failed" | "cancelled";
+  status: "pending" | "applied" | "failed" | "cancelled" | "unconfirmed";
   /** Qué pasó al aplicarla (resumen corto de la herramienta o el motivo del fallo). */
   result?: string;
 };

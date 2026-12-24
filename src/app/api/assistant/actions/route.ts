@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 const body = z.object({
   threadId: z.string().min(1).max(64),
   messageId: z.string().min(1).max(64),
-  action: z.enum(["apply", "cancel"]),
+  action: z.enum(["apply", "cancel", "check"]),
   ids: z.array(z.string().min(1).max(20)).max(20).optional(),
 });
 

@@ -2,6 +2,11 @@ import type { SessionContext } from "@/lib/auth/session";
 import { reserveDailySend, settleDailySend, type SENDING_TOOLS } from "@/server/ai-connector/log";
 import type { ToolOutcome } from "@/server/ai-connector/tools";
 
+export function unconfirmedSend(ids: { conversationId: string; contactId: string }): ToolOutcome {
+  const summary = "Envío sin confirmar. Revisa la conversación antes de volver a enviar.";
+  return { ...ids, isError: true, unconfirmed: true, data: { error: summary }, summary };
+}
+
 /**
  * Auditoría DF-07 — Envuelve un envío de la IA conectada con la reserva
  * atómica del tope diario (`reserveDailySend`): todas las herramientas que

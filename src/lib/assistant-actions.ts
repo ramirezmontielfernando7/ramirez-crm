@@ -28,6 +28,12 @@ export const SENDING_TEXT_MAX = 4096;
 /** Tope de la etiqueta de un envío: el texto entero más «Enviar a <nombre>: «…»». */
 export const SENDING_LABEL_MAX = SENDING_TEXT_MAX + 300;
 
+/** Las reservas anteriores al estado explícito quedaron grabadas como fallos. */
+export function needsVerification(p: { status: string; result?: string }): boolean {
+  return p.status === "unconfirmed" ||
+    (p.status === "failed" && p.result === "Resultado por verificar. Comprueba el CRM antes de repetir esta acción.");
+}
+
 export function isSendingTool(name: string): boolean {
   return (SENDING_TOOLS as readonly string[]).includes(name);
 }
