@@ -29,3 +29,19 @@ it("un resultado desconocido bloquea el modo estricto sin cambiar la respuesta b
   vi.stubEnv("DB_ROLE_STRICT", "false");
   expect((await GET(new Request("http://localhost/api/health"))).status).toBe(200);
 });
+
+it("en modo estricto vuelve a comprobar el rol al cambiar de estado y evita respuestas en caché", async () => {
+  vi.stubEnv("DB_ROLE_STRICT", "true");
+  const req = new Request("http://localhost/api/health");
+  role.mockResolvedValueOnce({ safe: true })
+    .mockResolvedValueOnce({ safe: false })
+    .mockRejectedValueOnce(new Error("detalle privado del servidor"))
+    .mockResolvedValueOnce({ safe: true });
+  for (const status of [200, 503, 503, 200]) {
+    const res = await GET(req);
+    expect(res.status).toBe(status);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.text()).not.toContain("detalle privado");
+  }
+  expect(role).toHaveBeenCalledTimes(4);
+});

@@ -55,3 +55,9 @@ it("un usuario sin privilegios no basta si falta una política crítica", async 
   process.env.DB_ROLE_STRICT = "true";
   await expect(checkDbRole()).rejects.toThrow(/políticas/);
 });
+
+it("no afirma aislamiento si faltan los indicadores de privilegios del catálogo", async () => {
+  fila.current = { user: "app", superuser: false, bypass: false };
+  Reflect.deleteProperty(fila.current, "bypass");
+  expect(await checkDbRole()).toMatchObject({ safe: false });
+});

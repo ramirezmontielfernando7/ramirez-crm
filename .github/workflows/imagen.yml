@@ -2,12 +2,12 @@ name: Imagen
 
 # La imagen Docker de la instancia.
 #
-# - En cada PR y en cada push a main se CONSTRUYE sin publicar. Atrapa lo que
+# - En cada PR se construye sin publicar. En main se publica tras los controles. Atrapa lo que
 #   `pnpm build` no ve: el Dockerfile, el entrypoint y la etapa runner. Hasta
 #   ahora el CI nunca construía la imagen, y el primero en enterarse de un
 #   Dockerfile roto era quien desplegaba.
 # - Al crear un tag `vX.Y.Z` se PUBLICA en GitHub Container Registry:
-#   ghcr.io/kevinrivm/vocero-crm:X.Y.Z (y X.Y, y `latest` si no es
+#   ghcr.io/<propietario>/<repositorio>:X.Y.Z (y X.Y, y `latest` si no es
 #   prerelease). Es lo que instala el starter: Coolify descarga la imagen en
 #   vez de construirla en el VPS (minutos de build y RAM que un VPS chico no
 #   tiene).
@@ -23,6 +23,9 @@ on:
       - ".claude/**"
       - "**/*.png"
       - "**/*.jpg"
+      - "**/*.md"
+      - "docs/**"
+      - "specs/**"
   push:
     branches: [main]
     tags: ["v*"]
@@ -33,6 +36,9 @@ on:
       - ".claude/**"
       - "**/*.png"
       - "**/*.jpg"
+      - "**/*.md"
+      - "docs/**"
+      - "specs/**"
 
 # Tres pushes seguidos a un PR no necesitan tres builds: manda el último. En
 # main y en los tags no se cancela nada.
@@ -42,9 +48,7 @@ concurrency:
 
 permissions:
   contents: read
-  # Solo se usa al publicar (tags). En un PR desde un fork GitHub lo baja a
-  # lectura por su cuenta.
-  packages: write
+  packages: read
 
 jobs:
   # Operación 1 (spec 043): la SEÑAL llega a Node dentro de la imagen real.
@@ -111,6 +115,9 @@ jobs:
           docker logs app 2>&1 | grep -q "apagado limpio terminado"
 
   imagen:
+    permissions:
+      contents: read
+      packages: write
     name: docker build${{ startsWith(github.ref, 'refs/tags/v') && ' · publicar' || '' }}
     runs-on: ubuntu-latest
     # Tope por si algo se cuelga: sin él GitHub espera 6 horas.
@@ -242,6 +249,8 @@ jobs:
           KEY=$(openssl rand -base64 32)
           mkdir -p "$RUNNER_TEMP/data/media/org_ci"
           echo hola > "$RUNNER_TEMP/data/media/org_ci/archivo.txt"
+          mkdir -p "$RUNNER_TEMP/data/media/otra_org"
+          head -c 2048 /dev/urandom > "$RUNNER_TEMP/data/media/otra_org/archivo.txt"
           app() {
             docker run --rm --network host -v "$RUNNER_TEMP/data:/data" \
               -e DATABASE_URL_MIGRATE="$DB" -e DATABASE_URL="$DB" -e ENCRYPTION_KEY="$KEY" \
@@ -261,6 +270,13 @@ jobs:
           # La carpeta es 700 y del usuario de la app: se revisa como root.
           sudo sh -c "cd '$RUNNER_TEMP/data/backups' && ls -l && sha256sum -c ./*.sha256 && tar -tzf ./*-media.tar.gz" | tee revisar.log
           grep -q "media/org_ci/archivo.txt" revisar.log
+          # Extraer la copia sintética en un volumen nuevo y cotejar el contenido.
+          restored=$(mktemp -d "$RUNNER_TEMP/media-restaurado.XXXXXX")
+          sudo bash -euc '
+            cd "$1/data/backups"
+            tar -xzf ./*-media.tar.gz -C "$2"
+            diff -r "$1/data/media" "$2/media"
+          ' _ "$RUNNER_TEMP" "$restored"
           app node ops/probar-restauracion.mjs | tee prueba.log
           grep -q "PRUEBA APROBADA" prueba.log
           # La base temporal no se queda.
@@ -275,9 +291,13 @@ jobs:
   # Publica la imagen de `main` en GHCR para que Coolify solo la BAJE (sin
   # construir en el VPS). Corre solo en push a main y SOLO si el build, el
   # apagado limpio y la prueba de respaldos pasaron. Reconstruye con la caché
-  # del job `imagen` (segundos). Etiquetas: `main` (la última) y `sha-<commit>`
+  # del job `imagen` excepto la etapa final. Etiquetas: `main` (la última) y `sha-<commit>`
   # (para volver a una versión exacta). Ver docs/imagen-ghcr.md.
   publicar-main:
+    permissions:
+      actions: read
+      contents: read
+      packages: write
     name: publicar imagen de main (GHCR)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [apagado, imagen, respaldos]
@@ -332,6 +352,10 @@ jobs:
         run: |
           test "$(jq -er '.Metadata.ImageID' trivy-image.json)" = "$(docker image inspect dashfort:candidate --format '{{.Id}}')"
           jq -e '[.Results[]?.Vulnerabilities[]? | select((.Severity == "HIGH" or .Severity == "CRITICAL") and (.FixedVersion // "") != "")] | length == 0' trivy-image.json
+      - name: Confirmar CI y seguridad para el mismo commit de main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/verificar-publicacion.mjs
       - name: Publicar exclusivamente la imagen revisada
         env:
           TAGS: ${{ steps.meta.outputs.tags }}

@@ -1,0 +1,21 @@
+name: Disponibilidad
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    if: vars.HEALTH_ORIGIN != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Comprobar disponibilidad y aislamiento sin iniciar sesión
+        env:
+          HEALTH_ORIGIN: ${{ vars.HEALTH_ORIGIN }}
+          EXPECTED_COMMIT: ${{ vars.HEALTH_EXPECTED_COMMIT }}
+        run: node scripts/vigilar-salud.mjs
